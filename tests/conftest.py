@@ -1,0 +1,49 @@
+import dataclasses
+import shutil
+from pathlib import Path
+
+import pytest
+
+from hearth.config import load_settings
+
+REPO = Path(__file__).resolve().parents[1]
+HEARTH_VARS = [
+    "ANTHROPIC_API_KEY",
+    "HEARTH_HOME",
+    "HEARTH_LLM_MODE",
+    "HEARTH_MODEL_PLANNER",
+    "HEARTH_MODEL_EXTRACTOR",
+    "HEARTH_PLANNER_EFFORT",
+    "HEARTH_EXTRACTOR_EFFORT",
+    "HEARTH_APPROVAL_SECRET",
+    "HEARTH_DASHBOARD_PORT",
+    "HEARTH_SANDBOX_PORT",
+    "HEARTH_FAULTS",
+]
+TEST_SECRET = "test-approval-secret-not-real-0123456789"
+TEST_API_KEY = (
+    "sk-ant-" + "test-key-not-real-0123456789abcdef"
+)  # split so the secret scan stays quiet
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in HEARTH_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def home(tmp_path):
+    shutil.copytree(REPO / "config", tmp_path / "config")
+    shutil.copyfile(REPO / ".env.example", tmp_path / ".env.example")
+    return tmp_path
+
+
+@pytest.fixture
+def settings(home):
+    return dataclasses.replace(
+        load_settings(home),
+        llm_mode="replay",
+        approval_secret=TEST_SECRET,
+        anthropic_api_key=TEST_API_KEY,
+    )

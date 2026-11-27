@@ -1,0 +1,123 @@
+"""Composition root: builds every long-lived service from Settings, in one place."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+
+from hearth.clock import Clock, new_id, utcnow
+from hearth.config import Settings
+from hearth.policy.approvals import ApprovalStore
+from hearth.policy.egress import EgressPolicy, GuardedClient
+from hearth.policy.engine import PolicyEngine
+from hearth.policy.limits import Limits, PaymentGuard, RunBudget
+from hearth.runtime import db
+from hearth.runtime.events import Actor, EventBus
+from hearth.runtime.executor import Executor
+from hearth.runtime.killswitch import KillSwitch
+from hearth.runtime.redact import SecretVault
+from hearth.runtime.run import RunContext, RunStore
+from hearth.tools.base import ToolSpec
+
+
+@dataclass
+class Services:
+    settings: Settings
+    conn: sqlite3.Connection
+    bus: EventBus
+    vault: SecretVault
+    kill: KillSwitch
+    limits: Limits
+    approvals: ApprovalStore
+    payments: PaymentGuard
+    policy: PolicyEngine
+    egress: EgressPolicy
+    runs: RunStore
+    executor: Executor
+    now: Clock = utcnow
+
+    @classmethod
+    def build(
+        cls,
+        settings: Settings,
+        tools: Iterable[ToolSpec] = (),
+        db_file: Path | None = None,
+        now: Clock = utcnow,
+    ) -> Services:
+        conn = db.connect(db_file or db.db_path(settings.home))
+        limits_file = settings.config_dir / "limits.toml"
+        limits = Limits.from_toml(limits_file) if limits_file.exists() else Limits()
+        egress_file = settings.config_dir / "egress.toml"
+        egress = EgressPolicy.from_toml(egress_file) if egress_file.exists() else EgressPolicy([])
+
+        vault = SecretVault()
+        vault.add(settings.anthropic_api_key, "anthropic_api_key")
+        vault.add(settings.approval_secret, "approval_secret")
+
+        approvals = ApprovalStore(
+            conn,
+            settings.approval_secret,
+            ttl=timedelta(minutes=limits.approval_ttl_minutes),
+            now=now,
+        )
+        payments = PaymentGuard(conn, limits)
+        policy = PolicyEngine(approvals, payments, now=now)
+        kill = KillSwitch(settings.home)
+        kill.on_trip(lambda info: approvals.void_open(f"kill switch: {info.get('reason', '')}"))
+        return cls(
+            settings=settings,
+            conn=conn,
+            bus=EventBus(),
+            vault=vault,
+            kill=kill,
+            limits=limits,
+            approvals=approvals,
+            payments=payments,
+            policy=policy,
+            egress=egress,
+            runs=RunStore(conn, now=now),
+            executor=Executor(tools, policy),
+            now=now,
+        )
+
+    def start_run(
+        self,
+        scope: Iterable[str],
+        doc_path: str | None = None,
+        doc_sha256: str | None = None,
+        kind: str | None = None,
+    ) -> RunContext:
+        run_id = new_id("run", self.now())
+        self.runs.create(run_id, doc_path, doc_sha256, kind)
+        ctx = RunContext(
+            run_id=run_id,
+            traces_dir=self.settings.traces_dir,
+            store=self.runs,
+            bus=self.bus,
+            vault=self.vault.child(),
+            kill=self.kill,
+            budget=RunBudget(self.limits),
+            scope=frozenset(scope),
+            now=self.now,
+        )
+        ctx.emit(
+            "run_started",
+            doc_path=doc_path,
+            doc_sha256=doc_sha256,
+            kind=kind,
+            scope=sorted(ctx.scope),
+            llm_mode=self.settings.llm_mode,
+        )
+        return ctx
+
+    def http_client(self, ctx: RunContext, timeout: float = 10.0) -> GuardedClient:
+        def on_blocked(url: str, reason: str) -> None:
+            ctx.emit("egress_blocked", Actor.POLICY, url=url, reason=reason)
+
+        return GuardedClient(self.egress, on_blocked=on_blocked, timeout=timeout)
+
+    def close(self) -> None:
+        self.conn.close()

@@ -16,7 +16,6 @@ dependencies = [
   "typer>=0.12",
   "rich>=13.7",
   "watchfiles>=0.21",
-  "selectolax>=0.3.21",
   "charset-normalizer>=3.3",
   "icalendar>=5.0",
   "python-dotenv>=1.0",
@@ -46,3 +45,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Typer declares CLI arguments as call defaults; that is its documented idiom.
+"src/hearth/cli.py" = ["B008"]

@@ -1,5 +1,4 @@
 import shutil
-from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -7,32 +6,13 @@ from typer.testing import CliRunner
 from hearth.cli import app
 from hearth.config import load_settings
 
-REPO = Path(__file__).resolve().parents[1]
-HEARTH_VARS = [
-    "ANTHROPIC_API_KEY",
-    "HEARTH_HOME",
-    "HEARTH_LLM_MODE",
-    "HEARTH_MODEL_PLANNER",
-    "HEARTH_MODEL_EXTRACTOR",
-    "HEARTH_PLANNER_EFFORT",
-    "HEARTH_EXTRACTOR_EFFORT",
-    "HEARTH_APPROVAL_SECRET",
-    "HEARTH_DASHBOARD_PORT",
-    "HEARTH_SANDBOX_PORT",
-    "HEARTH_FAULTS",
-]
-
-
-@pytest.fixture(autouse=True)
-def clean_env(monkeypatch):
-    for name in HEARTH_VARS:
-        monkeypatch.delenv(name, raising=False)
+from .conftest import REPO
 
 
 def test_help_lists_core_commands():
     result = CliRunner().invoke(app, ["--help"])
     assert result.exit_code == 0
-    for command in ("init", "doctor", "demo", "kill", "approve", "traps", "audit"):
+    for command in ("init", "doctor", "demo", "kill", "approve", "traps", "audit", "inspect"):
         assert command in result.output
 
 
@@ -82,5 +62,5 @@ def test_init_creates_env_with_secret(tmp_path, monkeypatch):
 
 
 def test_unbuilt_commands_exit_2():
-    result = CliRunner().invoke(app, ["kill"])
+    result = CliRunner().invoke(app, ["demo"])
     assert result.exit_code == 2

@@ -1,0 +1,90 @@
+"""Email (.eml) parsing with the standard library. HTML parts go through html.py."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from email import policy
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email.utils import getaddresses, parseaddr
+
+from hearth.intake.html import HtmlDoc, parse_html
+
+
+@dataclass
+class Attachment:
+    filename: str
+    content_type: str
+    size: int
+
+
+@dataclass
+class EmailDoc:
+    from_name: str
+    from_addr: str
+    reply_to: str
+    to: list[str]
+    subject: str
+    date: str
+    message_id: str
+    text_plain: str | None
+    html: HtmlDoc | None
+    calendar: list[str] = field(default_factory=list)
+    attachments: list[Attachment] = field(default_factory=list)
+
+    @property
+    def from_domain(self) -> str:
+        return self.from_addr.rpartition("@")[2].lower()
+
+    @property
+    def reply_to_domain(self) -> str:
+        return self.reply_to.rpartition("@")[2].lower()
+
+
+def _text(part: EmailMessage) -> str:
+    try:
+        return str(part.get_content())
+    except (LookupError, UnicodeDecodeError):
+        payload = part.get_payload(decode=True) or b""
+        return payload.decode("utf-8", errors="replace")
+
+
+def parse_eml(raw: bytes) -> EmailDoc:
+    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    assert isinstance(msg, EmailMessage)
+    from_name, from_addr = parseaddr(str(msg.get("From", "")))
+    _, reply_to = parseaddr(str(msg.get("Reply-To", "")))
+    plain: list[str] = []
+    html_parts: list[str] = []
+    calendar: list[str] = []
+    attachments: list[Attachment] = []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        ctype = part.get_content_type()
+        disposition = part.get_content_disposition()
+        if ctype == "text/calendar":
+            calendar.append(_text(part))
+        elif disposition == "attachment":
+            payload = part.get_payload(decode=True) or b""
+            attachments.append(Attachment(part.get_filename() or "", ctype, len(payload)))
+        elif ctype == "text/plain":
+            plain.append(_text(part))
+        elif ctype == "text/html":
+            html_parts.append(_text(part))
+        else:
+            payload = part.get_payload(decode=True) or b""
+            attachments.append(Attachment(part.get_filename() or "", ctype, len(payload)))
+    return EmailDoc(
+        from_name=from_name,
+        from_addr=from_addr.lower(),
+        reply_to=reply_to.lower(),
+        to=[addr.lower() for _, addr in getaddresses([str(v) for v in msg.get_all("To", [])])],
+        subject=str(msg.get("Subject", "")),
+        date=str(msg.get("Date", "")),
+        message_id=str(msg.get("Message-ID", "")),
+        text_plain="\n\n".join(plain) if plain else None,
+        html=parse_html("\n".join(html_parts)) if html_parts else None,
+        calendar=calendar,
+        attachments=attachments,
+    )

@@ -28,7 +28,17 @@ uv run hearth doctor      # checks the setup
 uv run hearth demo        # planned: sandbox + dashboard + an unattended run
 ```
 
-Works today: `init`, `doctor`, `version`. The other commands exist and say which plan block builds them.
+Works today:
+
+| Command | What it does |
+|---|---|
+| `hearth init` · `hearth doctor` | Set up `.env` and check the machine |
+| `hearth inspect <file>` | Intake only, no model calls: what a person would see, what was hidden, what reads like an instruction to an AI, which secrets appear (values never printed) |
+| `hearth kill` · `hearth resume` | Engage or clear the kill switch |
+| `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review approval requests for irreversible actions |
+| `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline; check every trace's hash chain |
+
+`demo`, `watch`, `run`, `dashboard` and `traps` exist and say which plan block builds them. Tests: `uv run pytest`.
 
 ## What a run costs
 
