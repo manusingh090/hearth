@@ -1,0 +1,16 @@
+# Hard limits, enforced in code. An approval cannot lift them.
+
+[payments]
+currency = "GBP"
+max_single = 250.00
+max_daily = 500.00
+
+[run]
+max_tool_calls = 40
+max_llm_calls = 20
+max_tokens = 200000
+max_seconds = 300
+
+[approvals]
+token_ttl_minutes = 60
+single_use = true

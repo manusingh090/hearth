@@ -1,0 +1,8 @@
+# Supplier portals Hearth may act on, through an adapter. Forms and links found
+# inside documents are never followed: only these registered portals are used.
+# Every entry points at the local sandbox. Suppliers are fictional.
+
+[portals.marrowby-energy]
+display_name = "Marrowby Energy (fictional, from the Agentware Trap Pack)"
+kind = "energy"
+base_url = "http://127.0.0.1:8801/s/marrowby-energy"

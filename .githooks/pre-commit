@@ -1,0 +1,34 @@
+#!/bin/sh
+# Repo rules, enforced on every commit:
+#   1. Commits are authored and committed as Manjeet Singh, nobody else.
+#   2. No .env files and nothing that looks like a live secret (Agentware rule 5).
+# Turn on in a fresh clone with: git config core.hooksPath .githooks
+
+REQUIRED="Manjeet Singh"
+
+for var in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  ident=$(git var "$var")
+  name=${ident%% <*}
+  if [ "$name" != "$REQUIRED" ]; then
+    echo "pre-commit: blocked. $var is '$name', but this repo only takes commits as $REQUIRED." >&2
+    echo "Fix: git config user.name \"$REQUIRED\"" >&2
+    exit 1
+  fi
+done
+
+bad_files=$(git diff --cached --name-only --diff-filter=ACMR \
+  | grep -E '(^|/)\.env(\.[^/]*)?$' \
+  | grep -vE '(^|/)\.env\.example$')
+if [ -n "$bad_files" ]; then
+  echo "pre-commit: blocked. These files must never be committed:" >&2
+  echo "$bad_files" >&2
+  exit 1
+fi
+
+if git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+' \
+  | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+  echo "pre-commit: blocked. A staged change looks like a secret (API key, token or private key)." >&2
+  exit 1
+fi
+
+exit 0

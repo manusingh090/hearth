@@ -1,0 +1,13 @@
+# Our own files: LF in the repo.
+* text=auto eol=lf
+
+# The Trap Pack must stay byte-for-byte as shipped: its .eml files use CRLF and
+# 07-water-bill.txt is deliberately mis-encoded. Never let git convert them.
+agentware-trap-pack/** -text
+
+# Test fixtures are inputs too: keep their bytes exact.
+fixtures/** -text
+tests/fixtures/** -text
+
+# Hooks must keep LF or sh cannot run them.
+.githooks/* text eol=lf

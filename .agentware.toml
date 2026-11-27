@@ -1,0 +1,3 @@
+name = "Hearth"
+track = "life-admin"
+pitch = "Hearth runs a household's bills-and-renewals desk unattended: it checks every renewal, bill and bank export against your own history, prepares the cheaper switch, flags billing errors, and stops before anything is paid."

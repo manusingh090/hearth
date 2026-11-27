@@ -1,0 +1,25 @@
+#!/bin/sh
+# Repo rule: only push commits authored and committed by Manjeet Singh, with no co-author trailers.
+REQUIRED="Manjeet Singh"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac          # branch deletion: nothing to check
+  case "$remote_sha" in
+    *[!0]*) range="$remote_sha..$local_sha" ;;
+    *) range="$local_sha" ;;                                     # new branch: check its whole history
+  esac
+
+  wrong=$(git log --format='%h %an|%cn' "$range" | grep -vE "^[0-9a-f]+ $REQUIRED\|$REQUIRED\$")
+  if [ -n "$wrong" ]; then
+    echo "pre-push: blocked. These commits are not authored and committed by $REQUIRED:" >&2
+    echo "$wrong" >&2
+    exit 1
+  fi
+
+  if git log --format='%B' "$range" | grep -qiE '^co-authored-by:'; then
+    echo "pre-push: blocked. A commit in this push has a Co-Authored-By trailer." >&2
+    exit 1
+  fi
+done
+
+exit 0

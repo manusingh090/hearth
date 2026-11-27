@@ -1,0 +1,31 @@
+# Secrets: never committed (Agentware rule 5). .env.example is the template.
+.env
+.env.*
+!.env.example
+
+# Python and tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Runtime state: local only
+inbox/*
+!inbox/.gitkeep
+out/
+data/
+*.db
+*.db-journal
+*.sqlite3
+KILL
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
