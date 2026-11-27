@@ -1,0 +1,8 @@
+txn_id,date,description,amount_gbp,category
+N-2001,2026-11-01,Kestrel Broadband,-28.00,bills
+N-2002,2026-11-03,Larkfield Market groceries,-58.40,food
+N-2003,2026-11-05,Salary Quillfeather Labs,2410.00,income
+N-2004,2026-11-08,Council tax,-142.00,bills
+N-2005,2026-11-10,Larkfield Mobile,-21.60,bills
+N-2006,2026-11-14,Cinema,-19.00,leisure
+N-2007,2026-11-20,Marrowby Energy direct debit,-109.00,bills

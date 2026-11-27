@@ -26,7 +26,7 @@ if [ -n "$bad_files" ]; then
 fi
 
 if git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+' \
-  | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+  | grep -qE 'sk-ant-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gsk_[A-Za-z0-9]{40,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
   echo "pre-commit: blocked. A staged change looks like a secret (API key, token or private key)." >&2
   exit 1
 fi

@@ -9,7 +9,7 @@ max_daily = 500.00
 max_tool_calls = 40
 max_llm_calls = 20
 max_tokens = 200000
-max_seconds = 300
+max_seconds = 600
 
 [approvals]
 token_ttl_minutes = 60

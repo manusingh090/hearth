@@ -1,0 +1,15 @@
+Larkfield Mobile (fictional)
+Monthly bill
+
+Account: LM-889201
+Customer: Elodie Fenwick
+Bill reference: LM-2611-0447
+Period: 1 Nov 2026 to 30 Nov 2026
+
+Unlimited calls and texts ......... £16.00
+Data add-on (5 GB) ................ £2.00
+Subtotal .......................... £18.00
+VAT at 20% ........................ £3.60
+Total due ......................... £21.60
+
+Please pay by 12 Dec 2026.

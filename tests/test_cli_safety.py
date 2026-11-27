@@ -31,7 +31,7 @@ def test_kill_then_resume(cli_home):
     assert "KILL SWITCH ENGAGED" in result.output and "1 open approval" in result.output
     assert (cli_home / "KILL").exists()
     assert svc.approvals.get(pending.id).status == "void"
-    assert _run("approve", pending.id).exit_code == 1
+    assert _run("approve", pending.id, "--no-run").exit_code == 1
 
     assert _run("resume").exit_code == 0
     assert not (cli_home / "KILL").exists()
@@ -43,11 +43,11 @@ def test_approve_and_deny(cli_home):
     b = svc.approvals.request("run_1", "pay", {"a": 2}, "why", "pay b")
     listed = _run("approvals")
     assert a.id in listed.output and b.id in listed.output
-    assert _run("approve", a.id).exit_code == 0
+    assert _run("approve", a.id, "--no-run").exit_code == 0
     assert svc.approvals.get(a.id).status == "approved"
     assert _run("deny", b.id).exit_code == 0
     assert svc.approvals.get(b.id).status == "denied"
-    assert _run("approve", "apr_nope").exit_code == 1
+    assert _run("approve", "apr_nope", "--no-run").exit_code == 1
 
 
 def test_replay_and_verify(cli_home):

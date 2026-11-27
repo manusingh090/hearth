@@ -19,14 +19,15 @@ def test_help_lists_core_commands():
 def test_defaults(tmp_path):
     s = load_settings(tmp_path)
     assert s.llm_mode == "live"
-    assert s.model_planner == "claude-opus-5-5"
+    assert s.llm_provider == "gemini"
+    assert s.model_planner == "gemini-2.5-flash" and not s.models_pinned
     assert s.planner_effort == "high"
     assert s.dashboard_port == 8787
     assert s.faults == frozenset()
 
 
 def test_secrets_stay_out_of_repr(tmp_path, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
     monkeypatch.setenv("HEARTH_APPROVAL_SECRET", "test-secret-not-real")
     text = repr(load_settings(tmp_path))
     assert "test-key-not-real" not in text
@@ -62,5 +63,5 @@ def test_init_creates_env_with_secret(tmp_path, monkeypatch):
 
 
 def test_unbuilt_commands_exit_2():
-    result = CliRunner().invoke(app, ["demo"])
+    result = CliRunner().invoke(app, ["dashboard"])
     assert result.exit_code == 2

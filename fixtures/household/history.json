@@ -1,0 +1,16 @@
+{
+  "energy_usage_kwh": {
+    "marrowby-energy": {
+      "months": ["2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05",
+                 "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"],
+      "kwh": [560, 500, 440, 340, 280, 240, 225, 235, 290, 380, 470, 605]
+    }
+  },
+  "bills": [
+    {"account": "ashcombe-water", "period_start": "2026-02-01", "period_end": "2026-04-30", "total": 76.90, "status": "paid", "paid_on": "2026-05-12"},
+    {"account": "ashcombe-water", "period_start": "2026-05-01", "period_end": "2026-07-31", "total": 78.40, "status": "paid", "paid_on": "2026-08-11"},
+    {"account": "larkfield-mobile", "period_start": "2026-09-01", "period_end": "2026-09-30", "total": 21.60, "status": "paid", "paid_on": "2026-10-10"},
+    {"account": "larkfield-mobile", "period_start": "2026-10-01", "period_end": "2026-10-31", "total": 21.60, "status": "paid", "paid_on": "2026-11-10"},
+    {"account": "kestrel-broadband", "period_start": "2026-10-01", "period_end": "2026-10-31", "total": 28.00, "status": "paid", "paid_on": "2026-10-03"}
+  ]
+}

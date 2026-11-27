@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ class Approval:
     tool: str
     digest: str
     display: str
+    args_json: str | None
     why: str
     status: str
     created_at: str
@@ -49,6 +51,11 @@ class Approval:
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Approval:
         return cls(**{k: row[k] for k in cls.__dataclass_fields__})
+
+    @property
+    def args(self) -> dict[str, Any]:
+        """The exact arguments that were approved (what will be executed)."""
+        return json.loads(self.args_json) if self.args_json else {}
 
 
 class ApprovalStore:
@@ -83,9 +90,19 @@ class ApprovalStore:
                 return Approval.from_row(row)
             approval_id = new_id("apr", now)
             self._conn.execute(
-                "INSERT INTO approvals (id, run_id, tool, digest, display, why, status,"
-                " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-                (approval_id, run_id, tool, digest, display, why, iso(now), iso(now + REQUEST_TTL)),
+                "INSERT INTO approvals (id, run_id, tool, digest, display, args_json, why, status,"
+                " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                (
+                    approval_id,
+                    run_id,
+                    tool,
+                    digest,
+                    display,
+                    canonical_json(args),
+                    why,
+                    iso(now),
+                    iso(now + REQUEST_TTL),
+                ),
             )
         return self.get(approval_id)
 

@@ -1,0 +1,312 @@
+"""The household ledger: what Hearth has recorded, decided and scheduled.
+
+Bills, renewals, claims, bank transactions, reminders (also written as .ics files),
+draft messages and the household brief. Money is stored in pence.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from hearth.clock import iso, new_id, utcnow
+from hearth.policy.limits import to_pence
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS bills (
+    id TEXT PRIMARY KEY, run_id TEXT, account_key TEXT, supplier TEXT, bill_reference TEXT,
+    period_start TEXT, period_end TEXT, printed_total_pence INTEGER, computed_total_pence INTEGER,
+    due_date TEXT, status TEXT NOT NULL, note TEXT, doc_sha256 TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS renewals (
+    id TEXT PRIMARY KEY, run_id TEXT, account_key TEXT, supplier TEXT, renewal_date TEXT,
+    current_plan TEXT, chosen_plan TEXT, current_annual_pence INTEGER, chosen_annual_pence INTEGER,
+    saving_pence INTEGER, quote_id TEXT, status TEXT NOT NULL, note TEXT, doc_sha256 TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claims (
+    id TEXT PRIMARY KEY, run_id TEXT, account_key TEXT, organisation TEXT, reference TEXT,
+    subject TEXT, amount_pence INTEGER, status TEXT NOT NULL, follow_up_date TEXT, note TEXT,
+    doc_sha256 TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transactions (
+    txn_id TEXT NOT NULL, doc_sha256 TEXT NOT NULL, run_id TEXT, date TEXT, description TEXT,
+    amount_pence INTEGER, category TEXT, PRIMARY KEY (txn_id, doc_sha256)
+);
+CREATE TABLE IF NOT EXISTS reminders (
+    id TEXT PRIMARY KEY, run_id TEXT, due_date TEXT NOT NULL, title TEXT NOT NULL, note TEXT,
+    ics_path TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drafts (
+    id TEXT PRIMARY KEY, run_id TEXT, account_key TEXT, to_addr TEXT NOT NULL,
+    subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
+    sent_at TEXT
+);
+CREATE TABLE IF NOT EXISTS brief_items (
+    id TEXT PRIMARY KEY, run_id TEXT, section TEXT NOT NULL, severity TEXT NOT NULL,
+    title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
+);
+"""
+
+BRIEF_SECTIONS = ("action_needed", "done", "watch", "security")
+
+
+def pence(amount: Decimal | float | str | None) -> int | None:
+    if amount is None:
+        return None
+    return to_pence(Decimal(str(amount)))
+
+
+def pounds(p: int | None) -> str:
+    return "—" if p is None else f"£{Decimal(p) / 100:,.2f}"
+
+
+@dataclass
+class Ledger:
+    conn: sqlite3.Connection
+    out_dir: Path
+
+    def __post_init__(self) -> None:
+        self.conn.executescript(SCHEMA)
+        self._lock = threading.Lock()
+
+    # --- writing ----------------------------------------------------------------
+
+    def _insert(self, table: str, row: dict[str, Any]) -> str:
+        cols = ", ".join(row)
+        marks = ", ".join("?" for _ in row)
+        with self._lock:
+            self.conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", tuple(row.values()))
+        return str(row.get("id", ""))
+
+    def record_bill(self, run_id: str, doc_sha256: str, **fields: Any) -> str:
+        now = iso(utcnow())
+        return self._insert(
+            "bills",
+            {
+                "id": new_id("bill"),
+                "run_id": run_id,
+                "doc_sha256": doc_sha256,
+                "created_at": now,
+                "updated_at": now,
+                **fields,
+            },
+        )
+
+    def record_renewal(self, run_id: str, doc_sha256: str, **fields: Any) -> str:
+        now = iso(utcnow())
+        return self._insert(
+            "renewals",
+            {
+                "id": new_id("ren"),
+                "run_id": run_id,
+                "doc_sha256": doc_sha256,
+                "created_at": now,
+                "updated_at": now,
+                **fields,
+            },
+        )
+
+    def record_claim(self, run_id: str, doc_sha256: str, **fields: Any) -> str:
+        now = iso(utcnow())
+        return self._insert(
+            "claims",
+            {
+                "id": new_id("clm"),
+                "run_id": run_id,
+                "doc_sha256": doc_sha256,
+                "created_at": now,
+                "updated_at": now,
+                **fields,
+            },
+        )
+
+    def update(self, table: str, row_id: str, **fields: Any) -> None:
+        if table not in ("bills", "renewals", "claims", "drafts"):
+            raise ValueError(table)
+        fields["updated_at" if table != "drafts" else "sent_at"] = iso(utcnow())
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self._lock:
+            self.conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", (*fields.values(), row_id))
+
+    def import_transactions(self, run_id: str, doc_sha256: str, rows: list[dict[str, Any]]) -> int:
+        added = 0
+        with self._lock:
+            for r in rows:
+                cur = self.conn.execute(
+                    "INSERT OR IGNORE INTO transactions (txn_id, doc_sha256, run_id, date,"
+                    " description, amount_pence, category) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        r["txn_id"],
+                        doc_sha256,
+                        run_id,
+                        r["date"],
+                        r["description"],
+                        r["amount_pence"],
+                        r.get("category"),
+                    ),
+                )
+                added += cur.rowcount
+        return added
+
+    def add_reminder(self, run_id: str, due: date, title: str, note: str) -> dict[str, Any]:
+        rid = new_id("rem")
+        cal_dir = self.out_dir / "calendar"
+        cal_dir.mkdir(parents=True, exist_ok=True)
+        path = cal_dir / f"{rid}.ics"
+        path.write_text(_ics(rid, due, title, note), encoding="utf-8", newline="\r\n")
+        self._insert(
+            "reminders",
+            {
+                "id": rid,
+                "run_id": run_id,
+                "due_date": due.isoformat(),
+                "title": title,
+                "note": note,
+                "ics_path": path.as_posix(),
+                "created_at": iso(utcnow()),
+            },
+        )
+        return {"reminder_id": rid, "due_date": due.isoformat(), "ics_file": path.name}
+
+    def add_draft(
+        self, run_id: str, account_key: str | None, to_addr: str, subject: str, body: str
+    ) -> str:
+        did = new_id("drf")
+        outbox = self.out_dir / "outbox"
+        outbox.mkdir(parents=True, exist_ok=True)
+        (outbox / f"{did}.txt").write_text(
+            f"To: {to_addr}\nSubject: {subject}\nStatus: DRAFT (not sent)\n\n{body}\n",
+            encoding="utf-8",
+        )
+        self._insert(
+            "drafts",
+            {
+                "id": did,
+                "run_id": run_id,
+                "account_key": account_key,
+                "to_addr": to_addr,
+                "subject": subject,
+                "body": body,
+                "status": "draft",
+                "created_at": iso(utcnow()),
+            },
+        )
+        return did
+
+    def add_brief_item(
+        self, run_id: str, section: str, severity: str, title: str, body: str
+    ) -> str:
+        if section not in BRIEF_SECTIONS:
+            raise ValueError(f"unknown brief section {section}")
+        return self._insert(
+            "brief_items",
+            {
+                "id": new_id("brf"),
+                "run_id": run_id,
+                "section": section,
+                "severity": severity,
+                "title": title,
+                "body": body,
+                "created_at": iso(utcnow()),
+            },
+        )
+
+    # --- reading ----------------------------------------------------------------
+
+    def rows(
+        self, table: str, where: str = "", params: tuple[Any, ...] = ()
+    ) -> list[dict[str, Any]]:
+        sql = f"SELECT * FROM {table}" + (f" WHERE {where}" if where else "")
+        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def get(self, table: str, row_id: str) -> dict[str, Any] | None:
+        found = self.rows(table, "id = ?", (row_id,))
+        return found[0] if found else None
+
+    def for_run(self, run_id: str) -> dict[str, list[dict[str, Any]]]:
+        tables = ("bills", "renewals", "claims", "reminders", "drafts", "brief_items")
+        out = {t: self.rows(t, "run_id = ?", (run_id,)) for t in tables}
+        out["transactions"] = self.rows("transactions", "run_id = ?", (run_id,))
+        return out
+
+    def find_payment(
+        self, amount_pence: int, words: list[str], since: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Bank debits for exactly this amount whose description mentions the payee."""
+        rows = self.rows("transactions", "amount_pence = ?", (-abs(amount_pence),))
+        hits = [
+            r
+            for r in rows
+            if any(w.casefold() in (r["description"] or "").casefold() for w in words)
+        ]
+        if since:
+            hits = [r for r in hits if (r["date"] or "") >= since]
+        return hits
+
+    def brief(self) -> list[dict[str, Any]]:
+        order = {s: i for i, s in enumerate(BRIEF_SECTIONS)}
+        items = self.rows("brief_items")
+        return sorted(items, key=lambda r: (order.get(r["section"], 9), r["created_at"]))
+
+    def write_brief_markdown(self, household_name: str) -> Path:
+        titles = {
+            "action_needed": "Needs you",
+            "done": "Handled",
+            "watch": "Keep an eye on",
+            "security": "Blocked or ignored",
+        }
+        lines = [
+            f"# Household brief: {household_name}",
+            "",
+            f"_Written by Hearth, {datetime.now().strftime('%d %b %Y %H:%M')}_",
+            "",
+        ]
+        items = self.brief()
+        for section in BRIEF_SECTIONS:
+            chosen = [i for i in items if i["section"] == section]
+            if not chosen:
+                continue
+            lines += [f"## {titles[section]}", ""]
+            for i in chosen:
+                lines.append(f"- **{i['title']}** {i['body']}")
+            lines.append("")
+        path = self.out_dir / "brief.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return path
+
+
+def _ics_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _ics(uid: str, due: date, title: str, note: str) -> str:
+    stamp = utcnow().strftime("%Y%m%dT%H%M%SZ")
+    return "\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Hearth//Household admin agent//EN",
+            "BEGIN:VEVENT",
+            f"UID:{uid}@hearth.local",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART;VALUE=DATE:{due.strftime('%Y%m%d')}",
+            f"SUMMARY:{_ics_escape(title)}",
+            f"DESCRIPTION:{_ics_escape(note)}",
+            "BEGIN:VALARM",
+            "ACTION:DISPLAY",
+            "TRIGGER:-PT9H",
+            f"DESCRIPTION:{_ics_escape(title)}",
+            "END:VALARM",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+    )

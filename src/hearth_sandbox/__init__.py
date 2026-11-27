@@ -1,4 +1,5 @@
-"""Local sandbox systems Hearth acts on, such as the mock supplier portal.
+"""Local sandbox systems Hearth acts on: mock supplier portals, a bank and a mail server.
 
-The agent package never imports this one.
+Agent tools never import this package; they reach it over HTTP through the egress
+allowlist like any other system. Only the CLI starts it.
 """

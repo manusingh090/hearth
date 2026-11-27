@@ -1,12 +1,21 @@
 """Settings, read from the environment and from .env in the Hearth home folder.
 
 Secrets are kept out of reprs so they can never end up in a trace or a log line.
+
+Model providers (HEARTH_LLM_PROVIDER):
+  gemini        Google Gemini API, free tier, no card. Key: GEMINI_API_KEY (default)
+  groq          Groq, free tier. Key: GROQ_API_KEY
+  ollama        A local model through Ollama. No key, nothing leaves the machine
+  openai_compat Any OpenAI-compatible endpoint: HEARTH_LLM_BASE_URL + HEARTH_LLM_API_KEY
+  anthropic     Anthropic Claude. Key: ANTHROPIC_API_KEY
+HEARTH_LLM_MODE=replay plays back recorded responses instead and needs no key at all.
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,18 +25,87 @@ EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 
 @dataclass(frozen=True)
+class ProviderPreset:
+    name: str
+    base_url: str | None
+    key_env: str | None
+    planner: str
+    extractor: str
+    min_interval_s: float
+    model_hint: str
+
+
+PRESETS: dict[str, ProviderPreset] = {
+    "gemini": ProviderPreset(
+        "gemini",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "GEMINI_API_KEY",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash",
+        4.0,
+        "flash",
+    ),
+    "groq": ProviderPreset(
+        "groq",
+        "https://api.groq.com/openai/v1",
+        "GROQ_API_KEY",
+        "llama-3.3-70b-versatile",
+        "llama-3.3-70b-versatile",
+        2.0,
+        "70b",
+    ),
+    "ollama": ProviderPreset(
+        "ollama",
+        "http://127.0.0.1:11434/v1",
+        None,
+        "qwen2.5:7b-instruct",
+        "qwen2.5:7b-instruct",
+        0.0,
+        "qwen",
+    ),
+    "openai_compat": ProviderPreset(
+        "openai_compat",
+        None,
+        "HEARTH_LLM_API_KEY",
+        "",
+        "",
+        0.0,
+        "",
+    ),
+    "anthropic": ProviderPreset(
+        "anthropic",
+        None,
+        "ANTHROPIC_API_KEY",
+        "claude-opus-5-5",
+        "claude-opus-5-5",
+        0.0,
+        "claude",
+    ),
+}
+
+
+@dataclass(frozen=True)
 class Settings:
     home: Path
     llm_mode: str
+    llm_provider: str
+    llm_base_url: str | None
     model_planner: str
     model_extractor: str
+    models_pinned: bool
     planner_effort: str
     extractor_effort: str
+    llm_min_interval_s: float
     dashboard_port: int
     sandbox_port: int
     faults: frozenset[str]
-    anthropic_api_key: str | None = field(default=None, repr=False)
+    today: date | None = None
+    llm_api_key: str | None = field(default=None, repr=False)
     approval_secret: str | None = field(default=None, repr=False)
+
+    @property
+    def preset(self) -> ProviderPreset:
+        return PRESETS[self.llm_provider]
 
     @property
     def inbox_dir(self) -> Path:
@@ -49,6 +127,10 @@ class Settings:
     def trap_pack_dir(self) -> Path:
         return self.home / "agentware-trap-pack"
 
+    @property
+    def fixtures_dir(self) -> Path:
+        return self.home / "fixtures"
+
 
 def resolve_home(home: Path | None = None) -> Path:
     """The Hearth home folder: an explicit path, else $HEARTH_HOME, else the current folder."""
@@ -57,7 +139,7 @@ def resolve_home(home: Path | None = None) -> Path:
     return Path(os.environ.get("HEARTH_HOME") or Path.cwd()).resolve()
 
 
-def _choice(name: str, default: str, allowed: frozenset[str]) -> str:
+def _choice(name: str, default: str, allowed: frozenset[str] | set[str]) -> str:
     value = (os.environ.get(name) or default).strip().lower()
     if value not in allowed:
         raise ValueError(f"{name}={value!r} is not one of {sorted(allowed)}")
@@ -75,21 +157,53 @@ def _port(name: str, default: int) -> int:
     return port
 
 
+def _today(raw: str | None) -> date | None:
+    """HEARTH_TODAY pins the date for reproducible demos and replays."""
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"HEARTH_TODAY={raw!r} is not a YYYY-MM-DD date") from exc
+
+
+def _float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    try:
+        return max(0.0, float(raw))
+    except ValueError as exc:
+        raise ValueError(f"{name}={raw!r} is not a number") from exc
+
+
 def load_settings(home: Path | None = None) -> Settings:
     root = resolve_home(home)
     load_dotenv(root / ".env", override=False)
     env = os.environ.get
     faults = frozenset(f.strip() for f in (env("HEARTH_FAULTS") or "").split(",") if f.strip())
+    provider = _choice("HEARTH_LLM_PROVIDER", "gemini", set(PRESETS))
+    preset = PRESETS[provider]
+    base_url = (env("HEARTH_LLM_BASE_URL") or preset.base_url or "").rstrip("/") or None
+    if provider == "openai_compat" and not base_url:
+        raise ValueError("HEARTH_LLM_PROVIDER=openai_compat needs HEARTH_LLM_BASE_URL")
+    planner = env("HEARTH_MODEL_PLANNER") or ""
+    extractor = env("HEARTH_MODEL_EXTRACTOR") or ""
     return Settings(
         home=root,
         llm_mode=_choice("HEARTH_LLM_MODE", "live", LLM_MODES),
-        model_planner=env("HEARTH_MODEL_PLANNER") or "claude-opus-5-5",
-        model_extractor=env("HEARTH_MODEL_EXTRACTOR") or "claude-opus-5-5",
+        llm_provider=provider,
+        llm_base_url=base_url,
+        model_planner=planner or preset.planner,
+        model_extractor=extractor or planner or preset.extractor,
+        models_pinned=bool(planner or extractor),
         planner_effort=_choice("HEARTH_PLANNER_EFFORT", "high", EFFORTS),
         extractor_effort=_choice("HEARTH_EXTRACTOR_EFFORT", "low", EFFORTS),
+        llm_min_interval_s=_float("HEARTH_LLM_MIN_INTERVAL_S", preset.min_interval_s),
         dashboard_port=_port("HEARTH_DASHBOARD_PORT", 8787),
         sandbox_port=_port("HEARTH_SANDBOX_PORT", 8801),
         faults=faults,
-        anthropic_api_key=env("ANTHROPIC_API_KEY") or None,
+        today=_today(env("HEARTH_TODAY")),
+        llm_api_key=(env(preset.key_env) if preset.key_env else None) or None,
         approval_secret=env("HEARTH_APPROVAL_SECRET") or None,
     )

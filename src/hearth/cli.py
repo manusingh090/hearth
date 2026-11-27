@@ -6,6 +6,7 @@ that is not built yet says which block of the plan builds it and exits with 2.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import secrets
@@ -16,6 +17,7 @@ from typing import Any
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.markup import escape
 from rich.table import Table
 
@@ -37,6 +39,14 @@ app.add_typer(audit_app, name="audit")
 
 console = Console()
 SEVERITY_STYLE = {"high": "bold red", "warn": "yellow", "info": "cyan"}
+STATUS_STYLE = {
+    "done": "green",
+    "awaiting_approval": "cyan",
+    "needs_human": "yellow",
+    "failed": "red",
+    "killed": "bold red",
+    "running": "white",
+}
 
 
 def _not_built(block: str) -> None:
@@ -48,6 +58,117 @@ def _services():
     from hearth.runtime.services import Services
 
     return Services.build(load_settings())
+
+
+def _fail(message: str) -> None:
+    console.print(f"[red]{escape(message)}[/red]")
+    raise typer.Exit(code=1)
+
+
+# --- live terminal monitor ----------------------------------------------------------
+
+
+def _live_line(event: Any) -> str | None:
+    d, t = event.data, event.type
+    if t == "run_started":
+        return (
+            f"[bold]▶ run {event.run_id}[/bold] {escape(str(d.get('doc_path') or d.get('kind')))}"
+        )
+    if t == "stage":
+        return f"  · {d['stage']}"
+    if t == "intake_finished":
+        flags = [f"{f['code']}({f['severity']})" for f in d.get("flags", [])]
+        return f"    intake: {d['kind']}, {len(d.get('hidden', []))} hidden block(s); " + (
+            escape(", ".join(flags)) if flags else "no flags"
+        )
+    if t == "llm_call_finished":
+        u = d.get("usage", {})
+        return (
+            f"    model {d['purpose']}: {d['model']} [{d['mode']}] "
+            f"{u.get('input_tokens', 0)}+{u.get('output_tokens', 0)} tok, "
+            f"${d.get('cost_total_usd', 0):.4f} so far, {d.get('seconds')}s"
+        )
+    if t == "extraction_finished":
+        return f"    extracted: {d['doc_type']}" + (
+            f", {d['withheld']} string(s) withheld" if d.get("withheld") else ""
+        )
+    if t == "validation_finished":
+        a = d.get("analysis") or {}
+        finds = [f["code"] for f in d.get("findings", [])]
+        return f"    analysis: action={a.get('action')}" + (
+            f"; findings: {', '.join(finds)}" if finds else ""
+        )
+    if t == "planner_decision":
+        args = escape(json.dumps(d.get("arguments", {}))[:120])
+        return f"    [magenta]planner →[/magenta] {d['tool']} {args}"
+    if t == "policy_decision" and not d.get("allowed"):
+        return f"    [bold red]policy blocked[/bold red] {d['tool']}: {escape(d.get('reason', ''))}"
+    if t == "tool_call_failed":
+        return f"    [yellow]tool failed[/yellow] {d['tool']}: {escape(str(d.get('error')))}" + (
+            " (retrying)" if d.get("will_retry") else ""
+        )
+    if t == "tool_call_cancelled":
+        return f"    [bold red]cancelled mid-call[/bold red] {d['tool']}"
+    if t == "egress_blocked":
+        return f"    [bold red]egress blocked[/bold red] {escape(d.get('url', ''))}"
+    if t == "approval_requested":
+        what = escape(d.get("display", ""))
+        return f"    [cyan]approval requested[/cyan] {d['approval_id']}: {what}"
+    if t == "verify_finished":
+        bad = [c["check"] for c in d.get("checks", []) if not c["ok"]]
+        return "    verify: " + (
+            "[green]all checks passed[/green]"
+            if not bad
+            else f"[yellow]failed: {', '.join(bad)}[/yellow]"
+        )
+    if t == "run_finished":
+        st = d.get("status")
+        return (
+            f"  [{STATUS_STYLE.get(st, 'white')}]■ {st}[/] {escape(str(d.get('reason', '')))[:160]}"
+        )
+    return None
+
+
+def _attach_printer(runtime: Any) -> None:
+    def show(event: Any) -> None:
+        line = _live_line(event)
+        if line:
+            console.print(line, highlight=False)
+
+    runtime.services.bus.subscribe(show)
+
+
+def _summary_table(results: list[Any]) -> None:
+    table = Table(title="Runs")
+    for col in ("File", "Type", "Status", "Cost", "Time", "Run"):
+        table.add_column(col)
+    for r in results:
+        style = STATUS_STYLE.get(str(r.status), "white")
+        table.add_row(
+            escape(r.file),
+            r.doc_type,
+            f"[{style}]{r.status}[/]",
+            f"${r.cost_usd:.4f}",
+            f"{r.duration_s:.0f}s",
+            r.run_id,
+        )
+    console.print(table)
+
+
+def _open(start_sandbox: bool = True):
+    from hearth.app import open_runtime
+    from hearth.llm import LLMError
+
+    try:
+        return asyncio.run(open_runtime(start_sandbox=start_sandbox))
+    except (LLMError, ValueError) as exc:
+        _fail(str(exc))
+
+
+async def _process(runtime: Any, paths: list[Path]) -> list[Any]:
+    from hearth.app import process_all
+
+    return await process_all(runtime, paths)
 
 
 # --- setup ------------------------------------------------------------------------
@@ -66,8 +187,7 @@ def init() -> None:
     env_file, example = home / ".env", home / ".env.example"
     if not env_file.exists():
         if not example.exists():
-            console.print("[red].env.example not found[/red]: run this from the repo folder.")
-            raise typer.Exit(code=1)
+            _fail(".env.example not found: run this from the repo folder.")
         shutil.copyfile(example, env_file)
         console.print("Created .env from .env.example.")
     text = env_file.read_text(encoding="utf-8")
@@ -82,8 +202,9 @@ def init() -> None:
         env_file.write_text(text, encoding="utf-8")
         console.print("Generated HEARTH_APPROVAL_SECRET.")
     console.print(
-        "Next: add ANTHROPIC_API_KEY to .env (or set HEARTH_LLM_MODE=replay), "
-        "then run `hearth doctor`."
+        "Next: put a free Gemini key in GEMINI_API_KEY in .env"
+        " (https://aistudio.google.com/apikey), or set HEARTH_LLM_MODE=replay."
+        " Then `hearth doctor`."
     )
 
 
@@ -91,18 +212,37 @@ def init() -> None:
 def doctor() -> None:
     """Check that this machine is ready to run Hearth."""
     s = load_settings()
+    key_env = s.preset.key_env
+    needs_key = s.llm_mode == "live" and key_env is not None
     checks = [
         ("Python 3.11 or newer", sys.version_info >= (3, 11), sys.version.split()[0]),
-        ("LLM mode", True, s.llm_mode),
         (
-            "Anthropic API key",
-            s.llm_mode == "replay" or s.anthropic_api_key is not None,
-            "set" if s.anthropic_api_key else "missing (fine in replay mode)",
+            "Model provider",
+            True,
+            f"{s.llm_provider} ({s.llm_mode})" + (f", {s.llm_base_url}" if s.llm_base_url else ""),
+        ),
+        (
+            "Models",
+            True,
+            f"planner {s.model_planner}, extractor {s.model_extractor}"
+            + ("" if s.models_pinned else " (checked against the provider at start-up)"),
+        ),
+        (
+            "API key",
+            not needs_key or s.llm_api_key is not None,
+            "not needed"
+            if not needs_key
+            else (f"{key_env} set" if s.llm_api_key else f"{key_env} missing"),
         ),
         (
             "Approval secret",
             s.approval_secret is not None,
             "set" if s.approval_secret else "missing: run `hearth init`",
+        ),
+        (
+            "Household",
+            (s.fixtures_dir / "household" / "profile.toml").exists(),
+            str(s.fixtures_dir),
         ),
         ("Trap Pack", (s.trap_pack_dir / "traps").is_dir(), str(s.trap_pack_dir)),
         (
@@ -112,40 +252,165 @@ def doctor() -> None:
         ),
     ]
     table = Table(title="hearth doctor")
-    table.add_column("Check")
-    table.add_column("OK")
-    table.add_column("Detail")
+    for col in ("Check", "OK", "Detail"):
+        table.add_column(col)
     for name, ok, detail in checks:
         table.add_row(name, "[green]yes[/green]" if ok else "[red]no[/red]", escape(detail))
     console.print(table)
     raise typer.Exit(code=0 if all(ok for _, ok, _ in checks) else 1)
 
 
+@app.command()
+def models() -> None:
+    """Ask the provider which models this key can use, and which ones Hearth will pick."""
+    from hearth.app import resolve_models
+    from hearth.llm import LLMError, build_provider
+
+    s = load_settings()
+    try:
+        provider = build_provider(s)
+    except LLMError as exc:
+        _fail(str(exc))
+    if not hasattr(provider, "list_models"):
+        console.print(f"{s.llm_mode} mode: no provider to ask.")
+        return
+
+    async def go() -> tuple[list[str], Any]:
+        names = await provider.list_models()
+        return names, await resolve_models(s, provider)
+
+    try:
+        names, chosen = asyncio.run(go())
+    except Exception as exc:
+        _fail(f"could not list models: {exc}")
+    console.print(f"{len(names)} models available from {s.llm_provider}.")
+    hint = s.preset.model_hint
+    shown = [n for n in names if not hint or hint in n.lower()] or names
+    console.print(escape(", ".join(shown[:40])))
+    console.print(
+        f"Hearth will use: planner [bold]{chosen.model_planner}[/bold], "
+        f"extractor [bold]{chosen.model_extractor}[/bold]"
+    )
+
+
 # --- running ----------------------------------------------------------------------
 
 
 @app.command()
-def demo() -> None:
-    """Start the sandbox and dashboard, drop the demo inbox and run unattended."""
-    _not_built("B2/B3")
+def run(paths: list[Path] = typer.Argument(..., exists=True, dir_okay=False)) -> None:
+    """Process documents now, unattended, with a live log."""
+    runtime = _open()
+    _attach_printer(runtime)
+    try:
+        results = asyncio.run(_process(runtime, paths))
+    finally:
+        runtime.close()
+    _summary_table(results)
+
+
+@app.command()
+def demo(
+    fresh: bool = typer.Option(False, "--fresh", help="Clear local state first (not traces)."),
+) -> None:
+    """Drop the demo documents into inbox/ and handle them all, unattended."""
+    from hearth.app import reset_state, stage_demo
+
+    settings = load_settings()
+    if fresh:
+        removed = reset_state(settings)
+        console.print(f"Cleared: {', '.join(removed) or 'nothing'}")
+    paths = stage_demo(settings)
+    console.print(f"Dropped {len(paths)} documents into inbox/. Hands off the keyboard.\n")
+    runtime = _open()
+    _attach_printer(runtime)
+    try:
+        results = asyncio.run(_process(runtime, paths))
+        pending = runtime.services.approvals.list("pending")
+    finally:
+        runtime.close()
+    _summary_table(results)
+    if pending:
+        console.print("\n[bold]Waiting for you[/bold] (approve with `hearth approve <id>`):")
+        for a in pending:
+            console.print(f"  {a.id}  {escape(a.display)}")
+    console.print("\nBrief: out/brief.md  ·  `hearth brief` to read it")
 
 
 @app.command()
 def watch() -> None:
-    """Watch inbox/ and start a run for every new document."""
-    _not_built("B2")
+    """Handle everything in inbox/, then keep watching it for new documents (Ctrl+C stops)."""
+    from watchfiles import Change, awatch
+
+    from hearth.app import inbox_files
+
+    runtime = _open()
+    _attach_printer(runtime)
+    inbox = runtime.settings.inbox_dir
+    inbox.mkdir(parents=True, exist_ok=True)
+
+    async def loop() -> None:
+        await _process(runtime, inbox_files(inbox))
+        console.print(f"[dim]watching {inbox} ...[/dim]")
+        async for changes in awatch(inbox):
+            new = sorted({Path(p) for c, p in changes if c in (Change.added, Change.modified)})
+            ready = [p for p in new if p.exists() and p in inbox_files(inbox)]
+            if ready:
+                await _process(runtime, ready)
+
+    try:
+        asyncio.run(loop())
+    except KeyboardInterrupt:
+        console.print("stopped watching")
+    finally:
+        runtime.close()
 
 
 @app.command()
-def run(path: str = typer.Argument(..., help="Document to process.")) -> None:
-    """Process one document now."""
-    _not_built("B2")
+def sandbox() -> None:
+    """Run the sandbox (fake suppliers, bank and mail) in the foreground."""
+    import uvicorn
+
+    from hearth_sandbox.portal import create_app
+
+    s = load_settings()
+    console.print(f"Sandbox on http://127.0.0.1:{s.sandbox_port} (Ctrl+C stops)")
+    uvicorn.run(
+        create_app(
+            s.fixtures_dir / "sandbox" / "catalog.toml",
+            s.out_dir / "sandbox" / "state.json",
+            s.faults,
+        ),
+        host="127.0.0.1",
+        port=s.sandbox_port,
+        log_level="warning",
+    )
+
+
+@app.command()
+def brief() -> None:
+    """Show the household brief."""
+    path = load_settings().out_dir / "brief.md"
+    if not path.exists():
+        console.print("No brief yet: run `hearth demo` or `hearth run <file>`.")
+        return
+    console.print(Markdown(path.read_text(encoding="utf-8")))
+
+
+@app.command()
+def reset(yes: bool = typer.Option(False, "--yes", help="Confirm.")) -> None:
+    """Delete local state (database, out/, inbox copies) for a fresh start. Traces are kept."""
+    from hearth.app import reset_state
+
+    if not yes:
+        _fail("This deletes data/, out/ and the files in inbox/. Run again with --yes.")
+    console.print(f"Cleared: {', '.join(reset_state(load_settings())) or 'nothing'}")
 
 
 @app.command()
 def inspect(path: Path = typer.Argument(..., exists=True, dir_okay=False)) -> None:
     """Run intake only on one file: what is visible, hidden, flagged and secret. No model calls."""
     from hearth.intake import ingest
+    from hearth.runtime.redact import SecretVault
 
     result = ingest(path)
     console.print(
@@ -168,19 +433,15 @@ def inspect(path: Path = typer.Argument(..., exists=True, dir_okay=False)) -> No
         labels = ", ".join(f"{s.label} ({s.where})" for s in result.secrets)
         console.print(f"Secrets found (values never shown): {escape(labels)}")
     doc = result.parsed
-    rows = getattr(doc, "rows", None)
-    if rows is not None and getattr(doc, "header", None) is not None:
+    if getattr(doc, "rows", None) is not None and getattr(doc, "header", None) is not None:
         console.print(f"CSV: {len(doc.good)} good rows, {len(doc.quarantined)} quarantined")
         for r in doc.quarantined:
             console.print(f"  line {r.line_no}: {escape('; '.join(r.problems))}")
-    from hearth.runtime.redact import SecretVault
-
     vault = SecretVault()
     for s in result.secrets:
         vault.add(s.value, s.label)
-    preview = vault.redact(result.visible_text)[:800]
     console.print("\n[bold]Visible text[/bold] (first 800 characters):")
-    console.print(escape(preview))
+    console.print(escape(vault.redact(result.visible_text)[:800]))
 
 
 # --- approvals and the kill switch ------------------------------------------------
@@ -206,19 +467,43 @@ def approvals(
 
 
 @app.command()
-def approve(approval_id: str) -> None:
-    """Approve a pending irreversible action."""
+def approve(
+    approval_id: str,
+    run_it: bool = typer.Option(True, "--run/--no-run", help="Run the approved action now."),
+) -> None:
+    """Approve a pending irreversible action, then run exactly that action."""
     svc = _services()
     if svc.kill.engaged():
-        console.print("[red]Kill switch is engaged.[/red] Run `hearth resume` first.")
-        raise typer.Exit(code=1)
+        _fail("Kill switch is engaged. Run `hearth resume` first.")
     try:
         a = svc.approvals.approve(approval_id, by="human:cli")
     except ApprovalError as exc:
-        console.print(f"[red]{escape(str(exc))}[/red]")
-        raise typer.Exit(code=1) from None
-    console.print(f"[green]Approved[/green] {a.id}: {a.tool} — {escape(a.display)}")
-    console.print(f"Valid once, for exactly these arguments, until {a.expires_at}.")
+        _fail(str(exc))
+    svc.close()
+    console.print(f"[green]Approved[/green] {a.id}: {escape(a.display)}")
+    if not run_it:
+        console.print(f"Valid once, for exactly these arguments, until {a.expires_at}.")
+        return
+    from hearth.agent.actions import execute_approval
+    from hearth.app import open_runtime
+    from hearth.llm import ReplayLLM
+
+    async def go() -> dict[str, Any]:
+        runtime = await open_runtime(provider=ReplayLLM([]))
+        _attach_printer(runtime)
+        try:
+            return await execute_approval(runtime.hearth, approval_id)
+        finally:
+            runtime.close()
+
+    outcome = asyncio.run(go())
+    if outcome["ok"]:
+        console.print(
+            f"[green]Done[/green] in run {outcome['run_id']}: "
+            + escape(json.dumps(outcome["result"]))[:300]
+        )
+    else:
+        _fail(f"Failed in run {outcome['run_id']}: {outcome['error']}")
 
 
 @app.command()
@@ -228,8 +513,7 @@ def deny(approval_id: str) -> None:
     try:
         a = svc.approvals.deny(approval_id, by="human:cli")
     except ApprovalError as exc:
-        console.print(f"[red]{escape(str(exc))}[/red]")
-        raise typer.Exit(code=1) from None
+        _fail(str(exc))
     console.print(f"Denied {a.id}: {a.tool}")
 
 
@@ -271,8 +555,7 @@ def _trace_files(run_id: str | None) -> list[Path]:
     if run_id:
         path = traces / f"{run_id}.jsonl"
         if not path.exists():
-            console.print(f"[red]No trace for {escape(run_id)}[/red] in {traces}")
-            raise typer.Exit(code=1)
+            _fail(f"No trace for {run_id} in {traces}")
         return [path]
     return sorted(traces.glob("*.jsonl"))
 
@@ -291,6 +574,10 @@ def _summarise(data: dict[str, Any]) -> str:
         "attempt",
         "kind",
         "doc_path",
+        "purpose",
+        "model",
+        "doc_type",
+        "approval_id",
     )
     parts = [f"{k}={data[k]}" for k in keys if k in data and data[k] not in (None, "", [])]
     return ", ".join(parts) if parts else json.dumps(data, ensure_ascii=False)[:120]

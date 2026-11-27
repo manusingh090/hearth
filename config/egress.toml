@@ -1,13 +1,9 @@
 # Egress allowlist. Hearth's HTTP client refuses every host not listed here,
 # logs the attempt and returns an error to the model. There is no raw HTTP tool.
 # Only the local sandbox is listed: no real supplier, bank or mail server is reachable.
+# "sandbox" in ports means the port set by HEARTH_SANDBOX_PORT (default 8801).
 
 [[allow]]
 host = "127.0.0.1"
-ports = [8801]
-why = "sandbox supplier portal"
-
-[[allow]]
-host = "localhost"
-ports = [8801]
-why = "sandbox supplier portal"
+ports = ["sandbox"]
+why = "sandbox portal, bank and mail"

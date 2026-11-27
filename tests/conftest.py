@@ -9,6 +9,13 @@ from hearth.config import load_settings
 REPO = Path(__file__).resolve().parents[1]
 HEARTH_VARS = [
     "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GROQ_API_KEY",
+    "HEARTH_LLM_API_KEY",
+    "HEARTH_LLM_PROVIDER",
+    "HEARTH_LLM_BASE_URL",
+    "HEARTH_LLM_MIN_INTERVAL_S",
+    "HEARTH_TODAY",
     "HEARTH_HOME",
     "HEARTH_LLM_MODE",
     "HEARTH_MODEL_PLANNER",
@@ -45,5 +52,5 @@ def settings(home):
         load_settings(home),
         llm_mode="replay",
         approval_secret=TEST_SECRET,
-        anthropic_api_key=TEST_API_KEY,
+        llm_api_key=TEST_API_KEY,
     )

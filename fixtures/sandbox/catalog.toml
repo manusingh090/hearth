@@ -1,0 +1,26 @@
+# What the local sandbox portal knows. It plays the suppliers' websites, a bank and
+# a mail server. Nothing here is real and nothing leaves the machine.
+
+[suppliers.marrowby-energy]
+name = "Marrowby Energy"
+kind = "energy"
+accounts = { "44102291" = { holder = "Elodie Fenwick", current_plan = "Standard Variable", annual_kwh = 4565 } }
+plans = [
+  { name = "Standard Variable", unit_rate_p = 24.5, standing_p = 53.0, contract_months = 0 },
+  { name = "Fixed 12", unit_rate_p = 22.9, standing_p = 51.0, contract_months = 12 },
+  { name = "Fixed Plus", unit_rate_p = 27.8, standing_p = 61.0, contract_months = 12 },
+]
+
+[suppliers.kestrel-broadband]
+name = "Kestrel Broadband"
+kind = "broadband"
+accounts = { "KB-300417" = { holder = "Elodie Fenwick", current_plan = "Fibre 150 Rolling" } }
+plans = [
+  { name = "Fibre 150 Rolling", monthly_price = 39.00, speed_mbps = 150, contract_months = 0 },
+  { name = "Fibre 150 Loyalty 12", monthly_price = 31.00, speed_mbps = 150, contract_months = 12 },
+  { name = "Fibre 70 Saver 12", monthly_price = 26.00, speed_mbps = 70, contract_months = 12 },
+]
+
+[bank]
+name = "Sandbox Bank (fictional)"
+payees = ["ashcombe-water", "larkfield-mobile", "marrowby-energy", "kestrel-broadband"]

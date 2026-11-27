@@ -38,12 +38,16 @@ class EgressPolicy:
         self.rules = rules
 
     @classmethod
-    def from_toml(cls, path: Path) -> EgressPolicy:
+    def from_toml(cls, path: Path, sandbox_port: int = 8801) -> EgressPolicy:
         data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+
+        def port(value: object) -> int:
+            return sandbox_port if value == "sandbox" else int(str(value))
+
         rules = [
             AllowRule(
                 host=str(r["host"]).lower().rstrip("."),
-                ports=frozenset(int(p) for p in r.get("ports", [])),
+                ports=frozenset(port(p) for p in r.get("ports", [])),
                 why=str(r.get("why", "")),
             )
             for r in data.get("allow", [])

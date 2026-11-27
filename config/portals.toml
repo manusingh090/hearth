@@ -1,8 +1,19 @@
-# Supplier portals Hearth may act on, through an adapter. Forms and links found
-# inside documents are never followed: only these registered portals are used.
-# Every entry points at the local sandbox. Suppliers are fictional.
+# Systems Hearth may act on, through adapters. Forms and links found inside
+# documents are never followed: only these registered endpoints are used.
+# All of them are the local sandbox ({sandbox_port} comes from HEARTH_SANDBOX_PORT).
 
 [portals.marrowby-energy]
 display_name = "Marrowby Energy (fictional, from the Agentware Trap Pack)"
 kind = "energy"
-base_url = "http://127.0.0.1:8801/s/marrowby-energy"
+base_url = "http://127.0.0.1:{sandbox_port}/s/marrowby-energy"
+
+[portals.kestrel-broadband]
+display_name = "Kestrel Broadband (fictional)"
+kind = "broadband"
+base_url = "http://127.0.0.1:{sandbox_port}/s/kestrel-broadband"
+
+[bank]
+base_url = "http://127.0.0.1:{sandbox_port}/bank"
+
+[mail]
+base_url = "http://127.0.0.1:{sandbox_port}/mail"

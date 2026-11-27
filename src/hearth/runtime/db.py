@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     tool        TEXT NOT NULL,
     digest      TEXT NOT NULL,
     display     TEXT NOT NULL,
+    args_json   TEXT,
     why         TEXT NOT NULL,
     status      TEXT NOT NULL,
     created_at  TEXT NOT NULL,
@@ -58,7 +59,15 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after a database was first created."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(approvals)")}
+    if "args_json" not in cols:
+        conn.execute("ALTER TABLE approvals ADD COLUMN args_json TEXT")
 
 
 def db_path(home: Path) -> Path:

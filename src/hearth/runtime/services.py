@@ -51,10 +51,14 @@ class Services:
         limits_file = settings.config_dir / "limits.toml"
         limits = Limits.from_toml(limits_file) if limits_file.exists() else Limits()
         egress_file = settings.config_dir / "egress.toml"
-        egress = EgressPolicy.from_toml(egress_file) if egress_file.exists() else EgressPolicy([])
+        egress = (
+            EgressPolicy.from_toml(egress_file, settings.sandbox_port)
+            if egress_file.exists()
+            else EgressPolicy([])
+        )
 
         vault = SecretVault()
-        vault.add(settings.anthropic_api_key, "anthropic_api_key")
+        vault.add(settings.llm_api_key, "llm_api_key")
         vault.add(settings.approval_secret, "approval_secret")
 
         approvals = ApprovalStore(
@@ -82,6 +86,10 @@ class Services:
             executor=Executor(tools, policy),
             now=now,
         )
+
+    def register_tools(self, tools: Iterable[ToolSpec]) -> None:
+        """Tools need the services to exist first, so they are registered after build()."""
+        self.executor = Executor(list(tools), self.policy, self.executor.backoff_s)
 
     def start_run(
         self,

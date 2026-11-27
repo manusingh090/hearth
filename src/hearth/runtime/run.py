@@ -104,6 +104,7 @@ class RunContext:
         self.budget = budget
         self.scope = scope
         self.untrusted: list[str] = []
+        self.artifacts: dict[str, Any] = {}
         self.status = RunStatus.RUNNING
         self._now = now
 
