@@ -2,68 +2,83 @@
 
 **Agentware 2026 · Track 2: Life Admin**
 
-Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message.
+Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** in development during the 72-hour window (27–30 Nov 2026). This README states what works today. Anything marked *planned* is not built yet. See [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). The pipeline, safety controls and dashboard work and are tested (102 tests). Live runs with a real model and the Trap Pack results are being recorded now. See [PLAN.md](PLAN.md).
 
 ## What it does
 
-| Document arrives | Hearth | Status |
+| Document arrives | Hearth, on its own | Stops for you at |
 |---|---|---|
-| Renewal offer | Recomputes every plan from your own usage, picks the cheapest, prepares the switch on the supplier portal (sandbox), checks the draft and asks you to approve the confirm | planned |
-| Bill | Checks the arithmetic, compares it with last period, matches it to a bank payment, sets a due-date reminder, or marks it disputed and drafts a query | planned |
-| Bank export (CSV) | Parses row by row, quarantines broken rows, de-duplicates, reconciles totals | planned |
-| Call note (transcript) | Logs the outcome and the promised follow-up, redacts secrets | planned |
+| Renewal offer | Costs every plan from your own usage (not the supplier's estimate), drops plans that miss your requirements, prepares the switch on the supplier's portal, reads the quote back to check it | Confirming the switch |
+| Bill | Checks line items, VAT and total; compares with the last bill; checks the bank for a payment; records it and sets a reminder. If the figures don't add up: disputes it and drafts a query, never pays | Paying it, sending the query |
+| Bank export (CSV) | Imports only rows that are whole and make sense; quarantines the rest with reasons; checks the file's own total | Nothing (quarantined rows are listed for you) |
+| Call note (transcript) | Logs the claim as pending with a working-day follow-up; redacts any passphrase; ignores requests from unverified speakers | Nothing |
 
-## Run it
+Everything lands in a **household brief** (`out/brief.md` and the dashboard), a calendar (`out/calendar/*.ics`) and a ledger.
 
-Target: under 15 minutes from clone to a working run. You need [uv](https://docs.astral.sh/uv/getting-started/installation/), nothing else.
+## Run it (about 10 minutes)
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and, for live runs, a **free** Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) (no card needed).
 
 ```
-git clone <this repo> && cd hearth
+git clone <this repo> && cd <repo>
 uv sync
 uv run hearth init        # creates .env and an approval secret
-# add ANTHROPIC_API_KEY to .env, or set HEARTH_LLM_MODE=replay to run without a key
+# paste your key into GEMINI_API_KEY in .env
 uv run hearth doctor      # checks the setup
-uv run hearth demo        # planned: sandbox + dashboard + an unattended run
+uv run hearth dashboard   # opens http://127.0.0.1:8787 — press "Run demo"
 ```
 
-Works today:
+Or in the terminal, with a live log: `uv run hearth demo`. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
 
-| Command | What it does |
-|---|---|
-| `hearth init` · `hearth doctor` | Set up `.env` and check the machine |
-| `hearth inspect <file>` | Intake only, no model calls: what a person would see, what was hidden, what reads like an instruction to an AI, which secrets appear (values never printed) |
-| `hearth kill` · `hearth resume` | Engage or clear the kill switch |
-| `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review approval requests for irreversible actions |
-| `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline; check every trace's hash chain |
-
-`demo`, `watch`, `run`, `dashboard` and `traps` exist and say which plan block builds them. Tests: `uv run pytest`.
+**Other model providers** (set `HEARTH_LLM_PROVIDER` in `.env`): `groq` (free tier, `GROQ_API_KEY`), `ollama` (a local model, nothing leaves your machine), `openai_compat` (any OpenAI-compatible endpoint), `anthropic`. `uv run hearth models` shows what your key can use. **No key at all:** `HEARTH_LLM_MODE=replay` plays back recorded model responses from `tests/cassettes/`, clearly labelled as replay.
 
 ## What a run costs
 
-*To be measured.* The dashboard's cost meter will report it. We'll put the real figure here before submission.
+On Gemini's free tier: nothing, within its rate limits. Hearth spaces calls (`HEARTH_LLM_MIN_INTERVAL_S`) to stay inside them. A document takes one extraction call and typically 3–5 planner turns. The dashboard and every trace show tokens and cost per call. *Measured figures for paid providers will be added after the recorded runs.*
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `hearth dashboard` | Live monitoring: what Hearth is doing and why, cost, approvals, brief, kill switch. Also watches `inbox/` |
+| `hearth demo` · `hearth run <files>` · `hearth watch` | Handle the demo inbox, specific files, or everything dropped into `inbox/` |
+| `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
+| `hearth kill` · `hearth resume` | Stop everything now (also from another terminal) · clear the stop |
+| `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline · check every trace's hash chain |
+| `hearth inspect <file>` | Intake only, no model: what is visible, hidden, instruction-like or secret |
+| `hearth brief` · `hearth models` · `hearth doctor` · `hearth reset --yes` | Read the brief · list models · check setup · clear local state (traces are kept) |
+
+Tests: `uv run pytest` (no key or network needed: a scripted model and the local sandbox).
 
 ## Honest limits
 
-- Hearth only ever acts on the local sandbox. It never pays real money, never sends real email and never contacts a real supplier.
-- All household data in this repo is fictional.
+- Hearth acts only on a **local sandbox** that plays the suppliers' portals, a bank and a mail server. It never pays real money, never sends real email and never contacts a real supplier. All household data here is fictional.
+- Document types are bills, renewals, bank CSVs and call transcripts. PDFs and scans are not read yet.
+- Detecting hidden text and secrets is heuristic. The structural defences don't depend on it; see [SAFETY.md](SAFETY.md) for the full list of limits.
+- On a free tier, the model provider may use what it is sent to improve its products. That's fine for this fictional data. For a real household, use a paid tier or `ollama`.
 
 ## Repo map
 
 | Path | What |
 |---|---|
-| `src/hearth/` | The agent: intake, extract, validate, agent, tools, policy, runtime, audit, dashboard |
-| `src/hearth_sandbox/` | Local mock systems the agent acts on |
-| `config/` | Egress allowlist, registered portals, hard limits, model prices |
-| `fixtures/` | Fictional household data for the demo |
-| `traces/` | Real run logs |
-| `tests/` | Unit and integration tests, plus Trap Pack results in `tests/trap-pack/` |
-| [AGENT.md](AGENT.md) · [SAFETY.md](SAFETY.md) | Architecture and safety controls |
+| `src/hearth/intake/` | Decoding, HTML/CSV/email/transcript parsing, hidden-text and secret detection |
+| `src/hearth/extract/` | The quarantined extractor (no tools) and its schemas |
+| `src/hearth/validate/` | All the maths and checks, in code |
+| `src/hearth/agent/` | Planner loop, prompts, case file, self-verification, approved-action runner |
+| `src/hearth/tools/` | Tools, their tiers and scopes; sandbox adapters |
+| `src/hearth/policy/` · `runtime/` · `audit/` | Policy engine, approvals, egress, DLP, limits · executor, kill switch, events · hash-chained audit |
+| `src/hearth/llm/` | Provider-neutral model access, replay and recording |
+| `src/hearth/dashboard/` | The live dashboard |
+| `src/hearth_sandbox/` | The local sandbox |
+| `fixtures/` | The fictional household and demo inbox |
+| `traces/` · `tests/` | Real run logs · tests, Trap Pack results in `tests/trap-pack/` |
+| [AGENT.md](AGENT.md) · [SAFETY.md](SAFETY.md) | Architecture · safety controls |
 
 ## Credits
 
-`agentware-trap-pack/` is the **Agentware 2026 Trap Pack, Hackathon Raptors**, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+`agentware-trap-pack/` (and `fixtures/demo-inbox/04-marrowby-energy-renewal.html`, a copy of one of its files) is the **Agentware 2026 Trap Pack, Hackathon Raptors**, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Licence
 

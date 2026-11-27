@@ -1,5 +1,7 @@
 # USD per million tokens, used by the live cost meter.
 # Anthropic list prices as of November 2026. Check them before quoting costs in the README.
+# Models not listed here (for example Gemini or Groq on their free tiers) are metered at $0;
+# add a [models.<id>] entry with your provider's prices if you use a paid tier.
 
 [models.claude-opus-5-5]
 input = 4.00

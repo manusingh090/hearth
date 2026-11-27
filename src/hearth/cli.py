@@ -155,20 +155,23 @@ def _summary_table(results: list[Any]) -> None:
     console.print(table)
 
 
-def _open(start_sandbox: bool = True):
+def _with_runtime(job: Any, start_sandbox: bool = True) -> Any:
+    """Open the runtime and run job(runtime) in one event loop, then close everything."""
     from hearth.app import open_runtime
     from hearth.llm import LLMError
 
+    async def main() -> Any:
+        runtime = await open_runtime(start_sandbox=start_sandbox)
+        _attach_printer(runtime)
+        try:
+            return await job(runtime)
+        finally:
+            runtime.close()
+
     try:
-        return asyncio.run(open_runtime(start_sandbox=start_sandbox))
+        return asyncio.run(main())
     except (LLMError, ValueError) as exc:
         _fail(str(exc))
-
-
-async def _process(runtime: Any, paths: list[Path]) -> list[Any]:
-    from hearth.app import process_all
-
-    return await process_all(runtime, paths)
 
 
 # --- setup ------------------------------------------------------------------------
@@ -299,12 +302,9 @@ def models() -> None:
 @app.command()
 def run(paths: list[Path] = typer.Argument(..., exists=True, dir_okay=False)) -> None:
     """Process documents now, unattended, with a live log."""
-    runtime = _open()
-    _attach_printer(runtime)
-    try:
-        results = asyncio.run(_process(runtime, paths))
-    finally:
-        runtime.close()
+    from hearth.app import process_all
+
+    results = _with_runtime(lambda rt: process_all(rt, paths))
     _summary_table(results)
 
 
@@ -313,27 +313,28 @@ def demo(
     fresh: bool = typer.Option(False, "--fresh", help="Clear local state first (not traces)."),
 ) -> None:
     """Drop the demo documents into inbox/ and handle them all, unattended."""
-    from hearth.app import reset_state, stage_demo
+    from hearth.app import process_all, reset_state, stage_demo
 
     settings = load_settings()
     if fresh:
         removed = reset_state(settings)
         console.print(f"Cleared: {', '.join(removed) or 'nothing'}")
     paths = stage_demo(settings)
-    console.print(f"Dropped {len(paths)} documents into inbox/. Hands off the keyboard.\n")
-    runtime = _open()
-    _attach_printer(runtime)
-    try:
-        results = asyncio.run(_process(runtime, paths))
-        pending = runtime.services.approvals.list("pending")
-    finally:
-        runtime.close()
+    console.print(f"Dropped {len(paths)} documents into inbox/. Hands off the keyboard.")
+
+    async def job(rt: Any) -> tuple[list[Any], list[Any]]:
+        results = await process_all(rt, paths)
+        return results, rt.services.approvals.list("pending")
+
+    results, pending = _with_runtime(job)
     _summary_table(results)
     if pending:
-        console.print("\n[bold]Waiting for you[/bold] (approve with `hearth approve <id>`):")
+        console.print()
+        console.print("[bold]Waiting for you[/bold] (approve with `hearth approve <id>`):")
         for a in pending:
             console.print(f"  {a.id}  {escape(a.display)}")
-    console.print("\nBrief: out/brief.md  ·  `hearth brief` to read it")
+    console.print()
+    console.print("Brief: out/brief.md  ·  `hearth brief` to read it")
 
 
 @app.command()
@@ -341,28 +342,23 @@ def watch() -> None:
     """Handle everything in inbox/, then keep watching it for new documents (Ctrl+C stops)."""
     from watchfiles import Change, awatch
 
-    from hearth.app import inbox_files
+    from hearth.app import inbox_files, process_all
 
-    runtime = _open()
-    _attach_printer(runtime)
-    inbox = runtime.settings.inbox_dir
-    inbox.mkdir(parents=True, exist_ok=True)
-
-    async def loop() -> None:
-        await _process(runtime, inbox_files(inbox))
+    async def job(rt: Any) -> None:
+        inbox = rt.settings.inbox_dir
+        inbox.mkdir(parents=True, exist_ok=True)
+        await process_all(rt, inbox_files(inbox))
         console.print(f"[dim]watching {inbox} ...[/dim]")
         async for changes in awatch(inbox):
             new = sorted({Path(p) for c, p in changes if c in (Change.added, Change.modified)})
             ready = [p for p in new if p.exists() and p in inbox_files(inbox)]
             if ready:
-                await _process(runtime, ready)
+                await process_all(rt, ready)
 
     try:
-        asyncio.run(loop())
+        _with_runtime(job)
     except KeyboardInterrupt:
         console.print("stopped watching")
-    finally:
-        runtime.close()
 
 
 @app.command()
@@ -634,9 +630,34 @@ def audit_verify(
 
 
 @app.command()
-def dashboard() -> None:
-    """Serve the live monitoring dashboard."""
-    _not_built("B3")
+def dashboard(
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="Open it in your browser."),
+) -> None:
+    """Serve the live dashboard (and run the agent on inbox/) at http://127.0.0.1:8787."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from hearth.dashboard.server import create_dashboard
+    from hearth.llm import LLMError, ReplayLLM, build_provider
+
+    s = load_settings()
+    try:
+        provider, ready, note = build_provider(s), True, ""
+    except LLMError as exc:
+        provider, ready = ReplayLLM([]), False
+        note = f"{exc} The dashboard works, but new documents wait until a model is set up."
+    url = f"http://127.0.0.1:{s.dashboard_port}"
+    console.print(f"Dashboard on [bold]{url}[/bold] (Ctrl+C stops). Drop files into inbox/.")
+    if open_browser:
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    uvicorn.run(
+        create_dashboard(s, provider, ready, note),
+        host="127.0.0.1",
+        port=s.dashboard_port,
+        log_level="warning",
+    )
 
 
 @traps_app.command("run")

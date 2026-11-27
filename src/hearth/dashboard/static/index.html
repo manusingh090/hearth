@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="hearth-token" content="{{TOKEN}}">
+<title>Hearth · live</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◆</span>
+    <div>
+      <h1>Hearth</h1>
+      <p class="sub" id="household">bills and renewals desk</p>
+    </div>
+  </div>
+  <div class="status" id="status-pill" role="status" aria-live="polite">Connecting…</div>
+  <div class="chips">
+    <span class="chip" id="chip-model" title="Model provider and mode">model</span>
+    <span class="chip" id="chip-cost" title="Model cost of runs started today">$0.00 today</span>
+  </div>
+  <div class="controls">
+    <button class="btn ghost" id="btn-demo" title="Drop the demo documents into inbox/ and run">Run demo</button>
+    <button class="btn kill" id="btn-kill" title="Stop everything now. In-flight calls are cancelled.">■ Kill switch</button>
+  </div>
+</header>
+
+<div class="banner hidden" id="banner"></div>
+
+<main class="grid">
+  <section class="panel runs" aria-labelledby="runs-h">
+    <div class="panel-head">
+      <h2 id="runs-h">Runs</h2>
+      <span class="muted" id="runs-count"></span>
+    </div>
+    <ol class="run-list" id="run-list"><li class="empty">No runs yet. Press <b>Run demo</b> or drop a file in <code>inbox/</code>.</li></ol>
+  </section>
+
+  <section class="panel detail" aria-labelledby="detail-h">
+    <div class="panel-head">
+      <div>
+        <h2 id="detail-h">Live</h2>
+        <p class="muted" id="detail-sub">Select a run, or watch the next one start.</p>
+      </div>
+      <span class="badge" id="chain-badge" hidden></span>
+    </div>
+    <ol class="stages" id="stages" aria-label="Pipeline stages">
+      <li data-stage="intake">Intake</li>
+      <li data-stage="extract">Extract</li>
+      <li data-stage="validate">Validate</li>
+      <li data-stage="plan">Plan &amp; act</li>
+      <li data-stage="verify">Verify</li>
+      <li data-stage="report">Report</li>
+    </ol>
+    <div class="facts" id="facts" hidden></div>
+    <ol class="timeline" id="timeline"></ol>
+  </section>
+
+  <aside class="side">
+    <section class="panel" aria-labelledby="needs-h">
+      <div class="panel-head"><h2 id="needs-h">Needs you</h2><span class="count" id="needs-count">0</span></div>
+      <div id="approvals"><p class="empty">Nothing waiting. Irreversible actions (pay, confirm a switch, send) always stop here first.</p></div>
+    </section>
+    <section class="panel" aria-labelledby="safety-h">
+      <div class="panel-head"><h2 id="safety-h">Safety</h2></div>
+      <dl class="stats" id="stats">
+        <div><dt>Hidden text set aside</dt><dd id="st-hidden">0</dd></div>
+        <div><dt>Actions blocked by policy</dt><dd id="st-blocked">0</dd></div>
+        <div><dt>Outbound requests blocked</dt><dd id="st-egress">0</dd></div>
+        <div><dt>Runs</dt><dd id="st-runs">0</dd></div>
+      </dl>
+    </section>
+    <section class="panel" aria-labelledby="brief-h">
+      <div class="panel-head"><h2 id="brief-h">Household brief</h2></div>
+      <div id="brief"><p class="empty">The brief fills in as Hearth works.</p></div>
+    </section>
+  </aside>
+</main>
+
+<footer class="foot">
+  Everything here is read from the hash-chained audit trail in <code>traces/</code>.
+  Suppliers, bank and mail are a local sandbox; nothing real is paid or sent.
+</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

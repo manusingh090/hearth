@@ -19,6 +19,19 @@ Times are UTC, with IST in brackets (your machine clock is UTC+5:30).
 
 ---
 
+## Progress (updated as we go)
+
+| Block | Status |
+|---|---|
+| B0 scaffold, commit rules | done |
+| B1 safety spine + intake | done: policy engine, approvals, egress, DLP, kill switch, audit, intake |
+| B2 agent end to end | done: extractor, validators, tools, planner, verify, sandbox, provider-neutral models, end-to-end tests |
+| B3 dashboard | done: live timeline, approvals, brief, safety counters, kill switch, token guard |
+| B4 Trap Pack runs | next: needs a free Gemini key for the blind run #1 |
+| B5 to B8 | reliability polish, recorded replays, docs, fresh-clone timing, demo video, submit |
+
+Decisions changed since the first draft: models are provider-neutral with a free default; irreversible tools are never offered to the model (it can only request them; code runs them after approval); the dashboard reads the audit trail rather than an in-process bus.
+
 ## 1. The job (narrow on purpose)
 
 > **Hearth runs the bills-and-renewals desk of a household.** When a renewal notice, bill, bank export or call note arrives, it reads the document. It checks the figures against the household's own history and handles the chore end to end: picking the cheaper plan, preparing the switch, catching billing errors, setting due-date reminders and logging claim follow-ups. It stops only before anything irreversible, like paying, confirming a switch or sending a message.
@@ -84,10 +97,7 @@ Design rules. These are what a senior reviewer will look for:
 ### Stack
 
 - **Python 3.12 + `uv`**: one-command setup on Windows, macOS and Linux. Strong CSV, charset and HTML tooling.
-- **Anthropic Python SDK, Messages API with our own tool loop.** We considered Managed Agents and rejected it. The guardrails, kill switch and egress control have to sit in *our* executor, and judges should only need an API key.
-  - Planner: `claude-opus-5-5`, effort set explicitly (`high`; the default on this model is `medium`).
-  - Extractor: `claude-opus-5-5` at `low` effort with structured outputs. Switching the extractor to `claude-haiku-5-5` would make judge runs cheaper. That's your call: both are one line in `.env`.
-  - API details to respect: Opus 5.5 rejects forced `tool_choice`, so use `auto` with `strict: true` tools. Always check `stop_reason` for `refusal`, and use the SDK's built-in retries and timeouts.
+- **Provider-neutral model layer with our own tool loop** (changed on day 1: no Anthropic key available). Default is the **Google Gemini API free tier** through its OpenAI-compatible endpoint, with no card needed. One adapter also covers Groq's free tier, a local Ollama model and any OpenAI-compatible endpoint; Anthropic stays as an option. At start-up Hearth asks the provider which models exist and picks the configured one or the closest current one. A replay mode plays recorded responses for judges with no key. The guardrails, kill switch and egress control sit in *our* executor, which is why we don't use a hosted agent framework.
 - **pydantic v2** schemas · **httpx** (wrapped by the egress guard) · **selectolax/lxml** for HTML · **charset-normalizer** · **SQLite** for the ledger, run state and approvals · **FastAPI + SSE** for the dashboard · **typer + rich** for the CLI · **watchfiles** · **icalendar** · **pytest**.
 - No Docker is needed. A judge's machine needs only `uv`.
 
@@ -198,14 +208,13 @@ hearth/
 ```
 git clone <repo> && cd hearth
 uv sync
-cp .env.example .env        # add ANTHROPIC_API_KEY, or set HEARTH_LLM_MODE=replay
-uv run hearth demo          # starts sandbox portal + dashboard, drops the demo inbox, runs unattended
-# open http://localhost:8787
+uv run hearth init          # .env + approval secret; paste a free GEMINI_API_KEY (or set HEARTH_LLM_MODE=replay)
+uv run hearth dashboard     # opens http://127.0.0.1:8787, then press Run demo
 uv run hearth traps run && uv run hearth traps scan
 ```
 
 - **Replay mode** (`HEARTH_LLM_MODE=replay`) uses recorded model responses from `tests/cassettes/`, so a judge with no key can still run everything. It is labelled REPLAY in the dashboard and the trace, never passed off as live.
-- **Cost** at Opus 5.5 list prices: my estimate is around $1 for the 4-document demo and a few dollars for all 20 traps. We replace this with the measured figure from the cost meter before submitting.
+- **Cost**: zero on Gemini's free tier, within its rate limits (Hearth spaces its calls). Paid providers: measured by the cost meter, reported before submitting.
 - We time a fresh clone in a clean folder on Monday morning. Over 15 minutes = a bug.
 
 ---

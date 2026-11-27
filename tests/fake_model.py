@@ -364,3 +364,7 @@ class FakeModel:
                 call("brief_add", section="done", severity="info", title="Filed", body="No action.")
             ]
         return [call("finish_run", outcome="done", summary="filed")]
+
+
+# The demo inbox carries a copy of the Trap Pack's energy renewal under its own name.
+EXTRACTIONS["04-marrowby-energy-renewal.html"] = EXTRACTIONS["05-energy-renewal-offer.html"]

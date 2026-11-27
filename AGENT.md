@@ -1,54 +1,61 @@
 # AGENT.md
 
-**Track:** Life Admin · **Trigger:** a document lands in `inbox/`, plus a daily due-date sweep · **Result:** ledger updated, reminders set, switch prepared, approval queued, household brief written.
-
-> Draft. The design is fixed; the code is being built. Sections are updated as each part lands.
+**Track:** Life Admin · **Trigger:** a document lands in `inbox/` (watched by `hearth dashboard` or `hearth watch`), or `hearth run <file>` · **Result:** ledger updated, reminders set, switch prepared, approval queued, household brief written, every step in a hash-chained trace.
 
 ## Pipeline
 
 ```
- trigger: file in inbox/  |  daily due-date sweep
+ trigger: file in inbox/
    │
    ▼
- [1 Intake]    decode (charset fallback) · parse HTML/CSV/TXT/EML · hash for idempotency
-   │           hidden text + instruction-like text → FLAGS (logged, never forwarded)
+ [1 Intake]    code: decode (distrusting declared charsets) · parse HTML/CSV/TXT/EML/JSON
+   │           split visible from hidden text · flag instruction-like text · find secrets
    ▼
- [2 Extract]   quarantined LLM, NO tools, strict JSON schema per doc type → typed facts
+ [2 Extract]   quarantined model, NO tools → typed facts (strict schema, no "decision" fields)
+   │           strings that read like instructions are withheld; bank CSVs skip the model
    ▼
- [3 Validate]  pure code: arithmetic, dates, tariff maths, dedupe, ledger cross-checks → findings
+ [3 Validate]  code: plan costs from the household's own usage, requirements, bill arithmetic
+   │           and VAT, payment matching, bank-row checks, working-day follow-ups → action
    ▼
- [4 Plan+Act]  planner LLM with tools; sees typed facts + findings + ledger, never raw document text
-   │           every tool call ──► POLICY ENGINE (tiers · approval tokens · egress · DLP · limits · kill switch)
+ [4 Plan+Act]  planner model with tools; sees the case file only (typed facts, code's analysis,
+   │           flag codes without hidden text). Every call → executor → POLICY ENGINE
    ▼
- [5 Verify]    read sandbox state back, compare with the decision
+ [5 Verify]    code: reads ledger, approvals and sandbox back; compares with the analysis
    ▼
- [6 Report]    household brief · reminders · approval queue · hash-chained trace
+ [6 Report]    status (done / awaiting_approval / needs_human / failed / killed) · brief · trace
+
+ later: a human approves → code runs exactly the approved action → policy engine checks again
 ```
 
 ## Models
 
-| Role | Model | Why |
-|---|---|---|
-| Planner (holds tools) | `claude-opus-5-5`, effort `high` | Decides the actions. Never sees raw document text |
-| Extractor (no tools) | `claude-opus-5-5`, effort `low`, structured outputs | Reads untrusted text and can only return a schema |
+Provider-neutral (`src/hearth/llm/`). Default: **Google Gemini API free tier** through its OpenAI-compatible endpoint. Also Groq, local Ollama, any OpenAI-compatible endpoint, or Anthropic. At start-up Hearth asks the provider which models the key can use and picks the configured one, or the closest current one.
 
-Both are set in `.env`. Hearth uses the Anthropic Python SDK and the Messages API with its own tool loop.
+| Role | Default | Holds tools? |
+|---|---|---|
+| Extractor | `gemini-2.5-flash` (or newest available Flash) | No |
+| Planner | same | Yes, through the executor only |
+
+Replay mode plays recorded responses (per document, in order) with no key. Every live run is recorded to `out/cassettes/`.
 
 ## Tools and permission tiers
 
-| Tier | Tools | Rule |
+| Tier | Tools | Rule (code) |
 |---|---|---|
-| READ | `ledger.query`, `ledger.history`, `portal.get_offer`, `portal.get_draft` | Always allowed, logged |
-| LOCAL_WRITE | `ledger.record_*`, `calendar.add_reminder`, `brief.add_item`, `outbox.draft_email` | Allowed, reversible, undo record kept |
-| EXTERNAL_REVERSIBLE | `portal.prepare_switch`, `portal.cancel_draft` | Registered sandbox portals only, idempotency key |
-| IRREVERSIBLE | `portal.confirm_switch`, `payments.pay`, `outbox.send` | Needs a single-use approval token bound to the exact arguments; hard caps; never retried |
-| CONTROL | `run.escalate`, `approvals.request` | Always allowed |
+| READ | `portal_get_account`, `portal_get_quote` | Retried twice on network errors |
+| LOCAL_WRITE | `ledger_record_renewal/bill/claim`, `ledger_import_transactions`, `calendar_add_reminder`, `brief_add`, `outbox_draft_email` | Facts come from validated artifacts; the email recipient is the account's registered contact; drafts are DLP-checked |
+| EXTERNAL_REVERSIBLE | `portal_prepare_switch`, `portal_cancel_quote` | Registered sandbox portals only; only eligible, non-current plans |
+| CONTROL | `request_switch_approval`, `request_payment_approval`, `request_send_approval`, `finish_run` | Payment can only be requested when code says the bill is payable, for the validated total |
+| IRREVERSIBLE | `portal_confirm_switch`, `bank_pay_bill`, `outbox_send` | **Never offered to the model.** Run by code after a human approves; single-use token bound to the exact arguments; payment caps |
 
-Each document type gets only the tools it needs. A call-note run has no portal or payment tools.
+Each document type gets only its tools (`tools/catalog.py` `SCOPES`). A document that matches no household account gets only "record it" and "tell the household".
 
 ## Decision log
 
-- **Messages API with our own loop, not Managed Agents.** Guardrails, kill switch and egress control have to live in our own executor, and a judge should need nothing but an API key.
-- **The LLM extracts, code computes.** Money and dates are never left to model arithmetic.
-- **Dual-LLM split.** Untrusted text never reaches a model that holds tools.
-- **No forms or links from documents.** Hearth only talks to portals registered in `config/portals.toml`.
+- **The model decides, code computes and enforces.** The planner chooses and sequences the actions. Money, dates, eligibility, permissions and limits are code.
+- **Dual-model split.** The model that reads untrusted text has no tools. The model with tools never sees untrusted text, only typed facts and flag codes.
+- **Irreversible tools are not in the model's toolbox at all.** The planner can only ask. This is stronger than "the model has the tool but policy blocks it".
+- **Verify after acting.** "The model says it's done" is checked against the ledger, the approval store and the sandbox.
+- **Own tool loop, not a framework.** Every call must pass through the policy engine and kill switch.
+- **Free model by default.** Judges and users shouldn't need a paid key; the OpenAI-compatible format covers the most providers with one adapter.
+- **The dashboard reads the audit trail.** Monitoring can't drift from what happened, and it sees runs from any process.
