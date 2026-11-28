@@ -395,3 +395,23 @@ def test_a_kill_mid_send_leaves_the_draft_unsent(real_settings, monkeypatch):
     assert result["error"] == "kill switch engaged"
     assert sent == [] and not logged, "the supplier email never left"
     assert [d["status"] for d in drafts] == ["draft"], "released, not marked sent"
+
+
+def test_no_mail_is_read_while_the_kill_switch_is_engaged(real_settings):
+    from hearth.app import check_mail, follow_up
+    from hearth.runtime.killswitch import Killed
+
+    settings, _ = real_settings
+    settings = dataclasses.replace(settings, imap_password="app-password-not-real-0123")
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            rt.services.stop("test", by="human:test")
+            with pytest.raises(Killed):
+                await check_mail(rt)
+            return await follow_up(rt)
+        finally:
+            rt.close()
+
+    assert asyncio.run(go()) == [], "no follow-ups while stopped"

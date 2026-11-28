@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from hearth.clock import Clock, new_id, utcnow
 from hearth.config import Settings
@@ -15,6 +16,7 @@ from hearth.policy.egress import EgressPolicy, GuardedClient
 from hearth.policy.engine import PolicyEngine
 from hearth.policy.limits import Limits, PaymentGuard, RunBudget
 from hearth.runtime import db
+from hearth.runtime.control import ControlLog, control_path, last_actions
 from hearth.runtime.events import Actor, EventBus
 from hearth.runtime.executor import Executor
 from hearth.runtime.killswitch import KillSwitch
@@ -38,6 +40,7 @@ class Services:
     runs: RunStore
     executor: Executor
     now: Clock = utcnow
+    control: ControlLog | None = None
 
     @classmethod
     def build(
@@ -87,7 +90,54 @@ class Services:
             runs=RunStore(conn, now=now),
             executor=Executor(tools, policy),
             now=now,
+            control=ControlLog(control_path(settings), settings.traces_dir),
         )
+
+    # --- the kill switch, with a record of who pulled it and what it stopped ---------
+
+    def stop(self, reason: str, by: str) -> dict[str, Any]:
+        """Pull the kill switch and write the control record (see runtime/control.py)."""
+        if self.kill.engaged():
+            return self.kill.info() or {}
+        voided = [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT id FROM approvals WHERE status IN ('pending', 'approved')"
+                " AND used_at IS NULL"
+            )
+        ]
+        running = [r[0] for r in self.conn.execute("SELECT id FROM runs WHERE status = 'running'")]
+        info = self.kill.engage(reason, by=by)
+        if self.control is not None:
+            self.control.append(
+                "kill_engaged",
+                by,
+                info["reason"],
+                kill_ts=info["ts"],
+                runs_in_progress=running,
+                approvals_voided=voided,
+                last_actions=last_actions(self.settings.traces_dir),
+            )
+        return info
+
+    def resume(self, reason: str, by: str) -> bool:
+        """Clear the kill switch. Only a person does this, and must say why."""
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValueError("say why it is safe to resume (--reason)")
+        was = self.kill.info() or {}
+        cleared = self.kill.clear()
+        if cleared and self.control is not None:
+            self.control.append(
+                "kill_cleared",
+                by,
+                reason[:300],
+                kill_ts=was.get("ts"),
+                kill_reason=was.get("reason"),
+                kill_by=was.get("by"),
+                stopped_in_ms=was.get("stopped_in_ms"),
+            )
+        return cleared
 
     def register_tools(self, tools: Iterable[ToolSpec]) -> None:
         """Tools need the services to exist first, so they are registered after build()."""

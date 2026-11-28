@@ -92,7 +92,7 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 | `hearth questions` · `hearth answer <id> "<choice>"` | See what Hearth is asking · answer it, and Hearth finishes that document |
 | `hearth tick` | Follow up on everything open now (the dashboard and `watch` do it hourly). `--as-of DATE` fast-forwards, sandbox only |
 | `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
-| `hearth kill` · `hearth resume` | Stop everything now (also from another terminal) · clear the stop |
+| `hearth kill` · `hearth resume --reason "..."` | Stop everything now (also from another terminal) · clear the stop, saying why (kept in the control log) |
 | `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline · check every trace's hash chain |
 | `hearth mode sandbox\|trial\|real` · `hearth testmail add <file>` · `hearth testmail sent` | Switch modes · trial: deliver an email to the test mailbox · see what Hearth sent |
 | `hearth setup` · `hearth mail` | Set up your own household · check your mailbox now, read-only ([REAL_LIFE.md](REAL_LIFE.md)) |

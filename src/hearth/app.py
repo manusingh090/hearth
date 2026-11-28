@@ -127,6 +127,7 @@ async def check_mail(runtime: Runtime) -> FetchReport:
     settings = runtime.settings
     if not settings.real:
         raise SetupNeeded("the mailbox is only read in real mode (HEARTH_MODE=real)")
+    runtime.services.kill.check()  # stopped: nothing is read until a person resumes
     box = Mailbox(settings, runtime.hearth.household, settings.mail_state_path)
     return await asyncio.to_thread(box.fetch, settings.inbox_dir)
 

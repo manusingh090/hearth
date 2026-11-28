@@ -33,8 +33,28 @@ def test_kill_then_resume(cli_home):
     assert svc.approvals.get(pending.id).status == "void"
     assert _run("approve", pending.id, "--no-run").exit_code == 1
 
-    assert _run("resume").exit_code == 0
+    assert _run("resume").exit_code != 0, "resuming needs a reason"
+    assert _run("resume", "--reason", "  ").exit_code == 1
+    assert (cli_home / "KILL").exists(), "still stopped"
+    assert _run("resume", "--reason", "checked the runs").exit_code == 0
     assert not (cli_home / "KILL").exists()
+
+    from hearth.audit.chain import verify_file
+    from hearth.runtime.control import control_path
+
+    path = control_path(load_settings())
+    assert verify_file(path).ok
+    kill, cleared = [e["data"] for e in read_control(path)]
+    assert kill["by"] == "human:cli" and kill["reason"] == "demo stop"
+    assert kill["approvals_voided"] == [pending.id]
+    assert cleared["reason"] == "checked the runs" and cleared["kill_reason"] == "demo stop"
+    assert "control" in _run("audit", "verify").output
+
+
+def read_control(path):
+    from hearth.audit.chain import read_events
+
+    return read_events(path)
 
 
 def test_approve_and_deny(cli_home):

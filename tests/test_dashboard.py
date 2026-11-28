@@ -46,7 +46,10 @@ def test_page_state_and_token_guard(settings, home):
         assert (s.home / "KILL").exists()
         assert client.get("/api/state").json()["kill"]["reason"] == "test"
         assert client.post("/api/demo", headers=token).status_code == 409, "no demo while killed"
-        assert client.post("/api/resume", headers=token).json() == {"cleared": True}
+        assert client.post("/api/resume", json={}, headers=token).status_code == 400
+        assert client.get("/api/state").json()["kill"] is not None, "no reason, no resume"
+        resumed = client.post("/api/resume", json={"reason": "checked"}, headers=token)
+        assert resumed.json() == {"cleared": True}
 
 
 def test_demo_runs_and_approval_can_be_given_from_the_page(settings, home):

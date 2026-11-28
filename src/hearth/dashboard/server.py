@@ -57,6 +57,10 @@ class KillIn(BaseModel):
     reason: str = "stopped from the dashboard"
 
 
+class ResumeIn(BaseModel):
+    reason: str = ""
+
+
 class AnswerIn(BaseModel):
     answer: str
 
@@ -396,13 +400,16 @@ def create_dashboard(
     @app.post("/api/kill")
     def kill(body: KillIn, request: Request) -> dict[str, Any]:
         guard(request)
-        kill = rt["runtime"].services.kill
-        return {"kill": kill.engage(body.reason[:200], by="human:dashboard")}
+        svc = rt["runtime"].services
+        return {"kill": svc.stop(body.reason[:200], by="human:dashboard")}
 
     @app.post("/api/resume")
-    def resume(request: Request) -> dict[str, Any]:
+    def resume(body: ResumeIn, request: Request) -> dict[str, Any]:
         guard(request)
-        return {"cleared": rt["runtime"].services.kill.clear()}
+        try:
+            return {"cleared": rt["runtime"].services.resume(body.reason, by="human:dashboard")}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/approvals/{approval_id}/approve")
     async def approve(approval_id: str, request: Request) -> dict[str, Any]:

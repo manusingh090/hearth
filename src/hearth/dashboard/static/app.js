@@ -511,7 +511,12 @@ async function decide(id, verb) {
 
 $("btn-kill").addEventListener("click", async () => {
   try {
-    if (state && state.kill) { await api("/api/resume", "POST"); toast("Resumed. Voided approvals stay void."); }
+    if (state && state.kill) {
+      const why = window.prompt("Why is it safe to start again? (kept in the control log)");
+      if (!why || !why.trim()) { toast("Still stopped: resuming needs a reason.", true); return; }
+      await api("/api/resume", "POST", { reason: why.trim() });
+      toast("Resumed. Voided approvals stay void.");
+    }
     else { await api("/api/kill", "POST", { reason: "pressed in the dashboard" }); toast("Kill switch engaged. Everything is stopped.", true); }
   } catch (err) { toast(err.message, true); }
   refresh();

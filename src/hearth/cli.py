@@ -157,7 +157,7 @@ def _summary_table(results: list[Any]) -> None:
         if (resolve_home() / "KILL").exists():
             console.print(
                 "[bold red]Nothing ran: the kill switch is engaged.[/bold red]"
-                " `hearth resume` clears it."
+                " `hearth resume --reason '...'` clears it."
             )
         else:
             console.print("Nothing to do.")
@@ -315,7 +315,7 @@ def doctor() -> None:
         (
             "Kill switch",
             not (s.home / "KILL").exists(),
-            "engaged: run `hearth resume`" if (s.home / "KILL").exists() else "clear",
+            "engaged: run `hearth resume --reason`" if (s.home / "KILL").exists() else "clear",
         ),
     ]
     table = Table(title="hearth doctor")
@@ -417,7 +417,7 @@ def watch() -> None:
     async def poll_mail(rt: Any) -> None:
         from hearth.app import check_mail, refresh_mail
 
-        waiting_said = False
+        waiting_said = stopped_said = False
         while True:
             if not refresh_mail(rt):
                 if not waiting_said:
@@ -425,6 +425,13 @@ def watch() -> None:
                     waiting_said = True
                 await asyncio.sleep(30)
                 continue
+            if rt.services.kill.engaged():  # stopped: read nothing until a person resumes
+                if not stopped_said:
+                    console.print("[red]kill switch engaged[/red]: not reading mail")
+                    stopped_said = True
+                await asyncio.sleep(5)
+                continue
+            stopped_said = False
             try:
                 report = await check_mail(rt)
                 if report.saved:
@@ -908,7 +915,7 @@ def approve(
     """Approve a pending irreversible action, then run exactly that action."""
     svc = _services()
     if svc.kill.engaged():
-        _fail("Kill switch is engaged. Run `hearth resume` first.")
+        _fail("Kill switch is engaged. Run `hearth resume --reason '...'` first.")
     try:
         a = svc.approvals.approve(approval_id, by="human:cli")
     except ApprovalError as exc:
@@ -958,24 +965,29 @@ def kill(
     """Stop every run now. Pending tool calls are cancelled, not finished."""
     svc = _services()
     open_before = len(svc.approvals.list("pending")) + len(svc.approvals.list("approved"))
-    info = svc.kill.engage(reason, by="human:cli")
+    info = svc.stop(reason, by="human:cli")
     console.print(
         f"[bold red]KILL SWITCH ENGAGED[/bold red] at {info['ts']}: {escape(info['reason'])}"
     )
     console.print(
-        f"{open_before} open approval(s) voided. Run `hearth resume` to clear the switch."
+        f'{open_before} open approval(s) voided. Run `hearth resume --reason "..."`'
+        " to clear the switch."
     )
 
 
 @app.command()
 def resume(
-    run_id: str = typer.Argument(None, help="Run to resume; omit to clear the kill flag."),
+    reason: str = typer.Option(
+        ..., "--reason", help="Why it is safe to start again. Recorded in the control log."
+    ),
 ) -> None:
-    """Clear the kill flag, or resume a run from its last finished stage."""
-    if run_id:
-        _not_built("B5")
+    """Clear the kill switch. Nothing clears it by itself: a person must, and say why."""
     svc = _services()
-    if svc.kill.clear():
+    try:
+        cleared = svc.resume(reason, by="human:cli")
+    except ValueError as exc:
+        _fail(str(exc))
+    if cleared:
         console.print("Kill switch cleared. Voided approvals stay void; ask again if needed.")
     else:
         console.print("Kill switch was not engaged.")
@@ -990,7 +1002,10 @@ def _trace_files(run_id: str | None) -> list[Path]:
     settings = load_settings()
     traces = settings.traces_dir
     if not run_id:
-        return sorted(traces.glob("*.jsonl"))
+        from hearth.runtime.control import control_path
+
+        control = control_path(settings)
+        return sorted(traces.glob("*.jsonl")) + ([control] if control.exists() else [])
     given = Path(run_id)
     if given.is_dir():
         found = sorted(given.rglob("*.jsonl"))
