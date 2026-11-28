@@ -69,6 +69,14 @@ class Hearth:
         env = ToolEnv(services, self.household, self.ledger, self.endpoints, self.today)
         services.register_tools(build_tools(env))
 
+    def shown(self, path: Path) -> str:
+        """The path as recorded in traces: relative to the Hearth home, so traces never
+        carry the user's own folder names."""
+        try:
+            return Path(path).resolve().relative_to(self.settings.home.resolve()).as_posix()
+        except ValueError:
+            return Path(path).name
+
     def today(self) -> date:
         return self.settings.today or utcnow().date()
 
@@ -118,7 +126,7 @@ class Hearth:
         try:
             intake = ingest(path)
         except (IntakeError, OSError) as exc:
-            ctx = self.services.start_run(scope=[], doc_path=path.as_posix(), kind="unreadable")
+            ctx = self.services.start_run(scope=[], doc_path=self.shown(path), kind="unreadable")
             ctx.finish(RunStatus.FAILED, f"could not read the file: {exc}")
             return self._summary(ctx, path, "unknown", started)
 
@@ -126,7 +134,7 @@ class Hearth:
             "SELECT first_run_id FROM documents WHERE sha256 = ?", (intake.sha256,)
         ).fetchone()
         ctx = self.services.start_run(
-            scope=[], doc_path=path.as_posix(), doc_sha256=intake.sha256, kind=str(intake.kind)
+            scope=[], doc_path=self.shown(path), doc_sha256=intake.sha256, kind=str(intake.kind)
         )
         if seen:
             ctx.emit("duplicate_document", first_run_id=seen[0])
@@ -193,7 +201,11 @@ class Hearth:
             ctx.add_secret(secret.value, secret.label)
         for span in intake.untrusted_spans():
             ctx.add_untrusted(span)
-        ctx.emit("intake_finished", Actor.INTAKE, **intake.summary())
+        ctx.emit(
+            "intake_finished",
+            Actor.INTAKE,
+            **(intake.summary() | {"path": self.shown(Path(intake.path))}),
+        )
 
         # 2. extract -----------------------------------------------------------------------
         ctx.set_stage(Stage.EXTRACT)

@@ -356,3 +356,13 @@ def test_bundled_recordings_replay_the_demo_with_no_key(settings, home):
     ], [r.reason for r in results]
     plans = sorted(q["plan"] for q in _sandbox_state(rt)["quotes"].values())
     assert plans == ["Fibre 150 Loyalty 12", "Fixed 12"]
+
+
+def test_traces_do_not_record_local_folder_names(agent_settings):
+    staged = agent_settings.home / "inbox" / "bill.txt"
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(DEMO / "02-larkfield-mobile-bill.txt", staged)
+    rt, [r] = _run(agent_settings, FakeModel(), staged)
+    trace = (rt.settings.traces_dir / f"{r.run_id}.jsonl").read_text(encoding="utf-8")
+    assert '"doc_path":"inbox/bill.txt"' in trace
+    assert str(agent_settings.home.resolve().as_posix()) not in trace
