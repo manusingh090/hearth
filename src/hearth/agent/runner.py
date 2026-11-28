@@ -26,7 +26,14 @@ from hearth.clock import iso, utcnow
 from hearth.config import fallback_models
 from hearth.connectors.mail import Mailer
 from hearth.extract.extractor import extract
-from hearth.extract.schemas import BillFacts, CallFacts, RenewalFacts, ReplyFacts
+from hearth.extract.schemas import (
+    BillFacts,
+    CallFacts,
+    ReceiptFacts,
+    RenewalFacts,
+    ReplyFacts,
+    TravelFacts,
+)
 from hearth.household import Household
 from hearth.intake import IntakeError, IntakeResult, Kind, ingest
 from hearth.intake.csvparse import CsvDoc
@@ -47,8 +54,10 @@ from hearth.validate.bill import analyse_bill
 from hearth.validate.call import analyse_call
 from hearth.validate.common import Finding, set_currency
 from hearth.validate.filed import analyse_filed
+from hearth.validate.receipt import analyse_receipt
 from hearth.validate.renewal import analyse_renewal
 from hearth.validate.reply import analyse_reply
+from hearth.validate.travel import analyse_travel
 
 # When the model is down, a document is tried again after these many minutes, then left
 # for a person (`hearth run <file>`, or a dashboard restart, tries again).
@@ -429,6 +438,8 @@ class Hearth:
                 "bill": BillFacts,
                 "call_note": CallFacts,
                 "supplier_reply": ReplyFacts,
+                "travel_booking": TravelFacts,
+                "receipt": ReceiptFacts,
             }
             facts_obj = schema[doc_type].model_validate(ext["facts"]) if ext["facts"] else None
             self.ledger.resolve_brief([resume["run_id"]], f"You answered: {resume['answer']}.")
@@ -462,9 +473,19 @@ class Hearth:
                 "bill": ext.bill,
                 "call_note": ext.call,
                 "supplier_reply": ext.reply,
+                "travel_booking": ext.travel,
+                "receipt": ext.receipt,
             }.get(doc_type)
             if (
-                doc_type in ("renewal_offer", "bill", "call_note", "supplier_reply")
+                doc_type
+                in (
+                    "renewal_offer",
+                    "bill",
+                    "call_note",
+                    "supplier_reply",
+                    "travel_booking",
+                    "receipt",
+                )
                 and facts_obj is None
             ):
                 uncertainties = [*uncertainties, f"no {doc_type} details could be read"]
@@ -509,6 +530,10 @@ class Hearth:
                 )
         elif doc_type == "bank_statement":
             analysis = bank
+        elif doc_type == "travel_booking":
+            analysis = analyse_travel(facts_obj, self.household, today)
+        elif doc_type == "receipt":
+            analysis = analyse_receipt(facts_obj, self.ledger)
         elif doc_type == "supplier_reply":
             email = intake.parsed if isinstance(intake.parsed, EmailDoc) else None
             analysis = analyse_reply(

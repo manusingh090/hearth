@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from hearth.agent.planner import substitute
@@ -101,6 +102,29 @@ def bank_payment(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | None:
         bill["printed_total_pence"], _words(hearth, bill), since=since
     )
     return hits[0] if hits else None
+
+
+def bank_refund(ledger: Any, claim: dict[str, Any]) -> dict[str, Any] | None:
+    """The bank credit that is this refund: its exact amount, from the company, after the
+    refund was logged."""
+    if not claim.get("amount_pence"):
+        return None
+    words = [w for w in (claim.get("organisation") or "").split() if len(w) > 3]
+    hits = ledger.find_credit(claim["amount_pence"], words, since=claim["created_at"][:10])
+    return hits[0] if hits else None
+
+
+def grocery_spend(hearth: Hearth, month: str) -> Decimal:
+    """Money out to the household's grocery shops (or tagged food/groceries) this month."""
+    stores = [s.casefold() for s in hearth.household.grocery_stores]
+    total = 0
+    for t in hearth.ledger.rows("transactions", "substr(date, 1, 7) = ?", (month,)):
+        desc, cat = (t["description"] or "").casefold(), (t["category"] or "").casefold()
+        if (t["amount_pence"] or 0) < 0 and (
+            any(s in desc for s in stores) or cat in ("food", "groceries", "grocery")
+        ):
+            total += -t["amount_pence"]
+    return Decimal(total) / 100
 
 
 def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
@@ -271,6 +295,90 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                 {"claim_id": claim["id"]},
             )
         )
+
+    # 2b. travel refunds: received (the bank shows it) or overdue -----------------------------
+    for claim in ledger.rows("claims", "status = 'pending' AND account_key IS NULL"):
+        if not claim.get("amount_pence"):
+            continue
+        who = claim.get("organisation") or "the company"
+        amount = _pounds(claim["amount_pence"])
+        paid = bank_refund(ledger, claim)
+        if paid is not None:
+            add(
+                FollowUp(
+                    f"refund_received:{claim['id']}",
+                    "refund_received",
+                    f"Refund from {who} received",
+                    None,
+                    [
+                        _step("ledger_mark_refund_received", claim_id=claim["id"]),
+                        _brief(
+                            "done",
+                            "info",
+                            f"Refund from {who} received",
+                            f"{amount} arrived on {paid['date']}.",
+                        ),
+                        _finish("done", f"refund from {who} received"),
+                    ],
+                    "done",
+                )
+            )
+            continue
+        due = _date(claim.get("follow_up_date"))
+        if due is not None and due < today:
+            add(
+                FollowUp(
+                    f"refund_overdue:{claim['id']}",
+                    "refund_overdue",
+                    f"Refund from {who} overdue",
+                    None,
+                    [
+                        _brief(
+                            "action_needed",
+                            "warn",
+                            f"Refund from {who} is late",
+                            f"{amount} for {claim.get('reference') or 'the cancelled booking'}"
+                            f" was due by {due} and has not shown up in the bank exports. Chase"
+                            f" {who}, or tell Hearth if it arrived another way.",
+                        ),
+                        _finish("needs_human", f"refund from {who} overdue"),
+                    ],
+                    "needs_human",
+                )
+            )
+
+    # 2c. groceries: spending against the monthly budget ---------------------------------------
+    budget = hearth.household.grocery_budget
+    if budget:
+        month = today.strftime("%Y-%m")
+        spent = grocery_spend(hearth, month)
+        share = spent / Decimal(str(budget))
+        for level, section, sev in (
+            (Decimal("1"), "action_needed", "warn"),
+            (Decimal("0.8"), "watch", "info"),
+        ):
+            if share >= level:
+                add(
+                    FollowUp(
+                        f"grocery_budget:{month}:{int(level * 100)}",
+                        "grocery_budget",
+                        f"Groceries at {int(share * 100)}% of budget",
+                        None,
+                        [
+                            _brief(
+                                section,
+                                sev,
+                                f"Groceries: {int(share * 100)}% of this month's budget",
+                                f"{_pounds(int(spent * 100))} spent on groceries in {month}"
+                                f" (budget {_pounds(int(Decimal(str(budget)) * 100))}), from the"
+                                " bank exports Hearth has seen.",
+                            ),
+                            _finish("done", "grocery budget checked"),
+                        ],
+                        "done",
+                    )
+                )
+                break
 
     # 3. switches not confirmed close to the renewal date ------------------------------------
     for renewal in ledger.rows("renewals", "status = 'switch_requested'"):

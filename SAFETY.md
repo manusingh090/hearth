@@ -46,6 +46,13 @@ Every control below is enforced in code. The prompt explains the policy to the m
 
 Tests: `tests/test_real_mode.py` (fake IMAP and SMTP servers record every command Hearth sends).
 
+## Travel and groceries
+
+- No new outside actions: travel and receipts only write to the local ledger and calendar. Hearth never books, buys or pays.
+- Calendar dates, the check-in reminder, the passport check and the refund amount are computed in code from the extracted facts; the planner's tools take no dates or amounts.
+- A refund counts as received only when an imported bank credit matches its exact amount and the company's name.
+- Hearth keeps only each member's passport expiry date (no passport numbers), in the household profile. When a trip is affected, the planner sees a warning that includes that date; nothing else from the profile is sent for travel.
+
 ## Supplier replies
 
 - A reply settles a switch only if code finds: the sender's domain is the account's registered one, the account number is ours, a switch request is open, and the reply confirms the same plan. The planner's `ledger_settle_switch` call is refused for any outcome the check doesn't allow.

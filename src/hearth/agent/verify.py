@@ -16,8 +16,10 @@ from hearth.policy.approvals import ApprovalStore
 from hearth.validate.bank import BankAnalysis
 from hearth.validate.bill import BillAnalysis
 from hearth.validate.call import CallAnalysis
+from hearth.validate.receipt import ReceiptAnalysis
 from hearth.validate.renewal import RenewalAnalysis
 from hearth.validate.reply import ReplyAnalysis
+from hearth.validate.travel import TravelAnalysis
 
 QUOTE_TOLERANCE = Decimal("0.02")
 
@@ -118,6 +120,27 @@ def verify(
             )
         if analysis.action == "pay":
             report.check("payment approval requested", bool(pay_requests), "none requested")
+
+    elif isinstance(analysis, TravelAnalysis):
+        trips = records["trips"]
+        if analysis.action in ("itinerary", "refund", "cancelled"):
+            report.check("trip recorded", bool(trips), "trip_record was not called")
+        if analysis.action == "itinerary":
+            report.check(
+                "trip on the calendar",
+                any(t["ics_path"] for t in trips),
+                "no calendar file for the trip",
+            )
+        if analysis.action == "refund":
+            report.check(
+                "refund tracked",
+                any(c["status"] == "pending" and c["amount_pence"] for c in records["claims"]),
+                "no pending refund recorded",
+            )
+
+    elif isinstance(analysis, ReceiptAnalysis):
+        if analysis.action in ("record", "overcharged"):
+            report.check("receipt recorded", bool(records["receipts"]), "receipt not recorded")
 
     elif isinstance(analysis, ReplyAnalysis):
         if analysis.request is not None:

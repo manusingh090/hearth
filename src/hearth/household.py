@@ -82,6 +82,10 @@ class Household:
     history: dict[str, Any]
     # References the household answered about: reference -> account key ("" = not ours).
     aliases: dict[str, str] = field(default_factory=dict)
+    # Member name -> passport expiry (YYYY-MM-DD), for checking trips. Optional.
+    passports: dict[str, str] = field(default_factory=dict)
+    grocery_budget: float | None = None
+    grocery_stores: list[str] = field(default_factory=list)
 
     @classmethod
     def load(cls, household_dir: Path) -> Household:
@@ -108,7 +112,17 @@ class Household:
             )
             for a in profile.get("accounts", [])
         ]
+        groceries = profile.get("groceries", {})
         return cls(
+            passports={
+                str(p["member"]): str(p["expires"])
+                for p in profile.get("passports", [])
+                if p.get("member") and p.get("expires")
+            },
+            grocery_budget=float(groceries["monthly_budget"])
+            if groceries.get("monthly_budget") is not None
+            else None,
+            grocery_stores=[str(s) for s in groceries.get("stores", [])],
             name=hh.get("name", "household"),
             members=list(hh.get("members", [])),
             currency=hh.get("currency", "GBP"),

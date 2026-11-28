@@ -108,7 +108,58 @@ class ReplyFacts(_Facts):
     asks_household_to: str | None = None
 
 
-DocType = Literal["renewal_offer", "bill", "call_note", "supplier_reply", "bank_statement", "other"]
+class TravelSegment(_Facts):
+    kind: str | None = None  # flight, train, hotel, car, other
+    from_place: str | None = None
+    to_place: str | None = None
+    start: str | None = None  # "YYYY-MM-DD HH:MM" or "YYYY-MM-DD"
+    end: str | None = None
+    carrier: str | None = None
+    number: str | None = None
+
+
+class TravelFacts(_Facts):
+    """A travel booking, change or cancellation."""
+
+    provider_name: str | None = None
+    booking_reference: str | None = None
+    status: str | None = None  # confirmed, changed, cancelled
+    travellers: list[str] = []
+    segments: list[TravelSegment] = []
+    total_price: float | None = None
+    refund_amount: float | None = None
+    refund_promised_by: str | None = None
+    check_in_opens: str | None = None
+    currency: str | None = None
+
+
+class ReceiptItem(_Facts):
+    name: str
+    quantity: float | None = None
+    unit_price: float | None = None
+    line_total: float | None = None
+
+
+class ReceiptFacts(_Facts):
+    """A shop receipt (groceries)."""
+
+    store_name: str | None = None
+    purchase_date: str | None = None
+    items: list[ReceiptItem] = []
+    total: float | None = None
+    currency: str | None = None
+
+
+DocType = Literal[
+    "renewal_offer",
+    "bill",
+    "call_note",
+    "supplier_reply",
+    "travel_booking",
+    "receipt",
+    "bank_statement",
+    "other",
+]
 
 
 class Extraction(_Facts):
@@ -118,6 +169,8 @@ class Extraction(_Facts):
     bill: BillFacts | None = None
     call: CallFacts | None = None
     reply: ReplyFacts | None = None
+    travel: TravelFacts | None = None
+    receipt: ReceiptFacts | None = None
     uncertainties: list[str] = []
 
     _fold_type = field_validator("doc_type", mode="before")(_fold)

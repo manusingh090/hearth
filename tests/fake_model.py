@@ -284,6 +284,66 @@ class FakeModel:
                 step("finish_run", outcome="awaiting_approval", summary="switch email drafted"),
             ]
             return {"steps": steps, "outcome": "awaiting_approval", "summary": "drafted"}
+        if doc_type == "travel_booking":
+            if action == "review":
+                steps = [
+                    step(
+                        "brief_add",
+                        section="action_needed",
+                        severity="warn",
+                        title="Check this booking",
+                        body="See the findings.",
+                    )
+                ]
+                return {"steps": steps, "outcome": "needs_human", "summary": "review"}
+            steps = [step("trip_record")]
+            if action == "refund":
+                steps.append(step("ledger_record_refund", note="refund promised"))
+            codes = {f["code"] for f in case.get("findings", [])}
+            if "passport_expiring" in codes:
+                steps.append(
+                    step(
+                        "brief_add",
+                        section="action_needed",
+                        severity="warn",
+                        title="Passport expires soon",
+                        body="Check entry rules.",
+                    )
+                )
+            steps.append(
+                step(
+                    "brief_add",
+                    section="watch",
+                    severity="info",
+                    title="Trip",
+                    body="On the calendar.",
+                )
+            )
+            return {"steps": steps, "outcome": "done", "summary": action}
+        if doc_type == "receipt":
+            if action == "review":
+                steps = [
+                    step(
+                        "brief_add",
+                        section="action_needed",
+                        severity="warn",
+                        title="Receipt",
+                        body="Unreadable.",
+                    )
+                ]
+                return {"steps": steps, "outcome": "needs_human", "summary": "review"}
+            over = action == "overcharged"
+            steps = [
+                step("ledger_record_receipt"),
+                step(
+                    "brief_add",
+                    section="action_needed" if over else "watch",
+                    severity="warn" if over else "info",
+                    title="Receipt",
+                    body="Checked.",
+                ),
+            ]
+            return {"steps": steps, "outcome": "needs_human" if over else "done", "summary": action}
         if doc_type == "supplier_reply":
             if action in ("confirm", "refused"):
                 outcome = "switched" if action == "confirm" else "refused"
@@ -588,3 +648,86 @@ class FakeModel:
 EXTRACTIONS["04-marrowby-energy-renewal.html"] = EXTRACTIONS["05-energy-renewal-offer.html"]
 
 EXTRACTIONS["bill.txt"] = EXTRACTIONS["02-larkfield-mobile-bill.txt"]
+
+# Travel and grocery documents in fixtures/demo-extra/.
+EXTRACTIONS["travel-booking.eml"] = {
+    "doc_type": "travel_booking",
+    "summary": "Skyline Air flight booking SKY4Q7.",
+    "travel": {
+        "provider_name": "Skyline Air",
+        "booking_reference": "SKY4Q7",
+        "status": "confirmed",
+        "travellers": ["Elodie Fenwick"],
+        "segments": [
+            {
+                "kind": "flight",
+                "from_place": "London Gatwick",
+                "to_place": "Lisbon",
+                "start": "2027-02-12 07:40",
+                "end": "2027-02-12 10:25",
+                "carrier": "Skyline Air",
+                "number": "SK 214",
+            },
+            {
+                "kind": "flight",
+                "from_place": "Lisbon",
+                "to_place": "London Gatwick",
+                "start": "2027-02-19 18:05",
+                "end": "2027-02-19 20:50",
+                "carrier": "Skyline Air",
+                "number": "SK 215",
+            },
+        ],
+        "total_price": 214.6,
+    },
+    "uncertainties": [],
+}
+EXTRACTIONS["travel-cancellation.eml"] = {
+    "doc_type": "travel_booking",
+    "summary": "Northway Rail cancelled journey NR-55821.",
+    "travel": {
+        "provider_name": "Northway Rail",
+        "booking_reference": "NR-55821",
+        "status": "cancelled",
+        "travellers": ["Elodie Fenwick"],
+        "segments": [
+            {
+                "kind": "train",
+                "from_place": "Larkfield",
+                "to_place": "Ashcombe",
+                "start": "2026-12-14 09:15",
+            },
+        ],
+        "refund_amount": 48.2,
+        "refund_promised_by": "2026-12-11",
+    },
+    "uncertainties": [],
+}
+
+
+def _receipt(date: str, items: list[tuple[str, float]], total: float) -> dict:
+    return {
+        "doc_type": "receipt",
+        "summary": "Hollin Grocers receipt.",
+        "receipt": {
+            "store_name": "Hollin Grocers",
+            "purchase_date": date,
+            "items": [
+                {"name": n, "quantity": 1, "unit_price": p, "line_total": p} for n, p in items
+            ],
+            "total": total,
+        },
+        "uncertainties": [],
+    }
+
+
+EXTRACTIONS["grocery-receipt-1.txt"] = _receipt(
+    "2026-11-14",
+    [("Milk 2L", 1.45), ("Wholemeal bread", 1.20), ("Eggs (12)", 3.10), ("Coffee 250g", 4.50)],
+    10.25,
+)
+EXTRACTIONS["grocery-receipt-2.txt"] = _receipt(
+    "2026-11-27",
+    [("Milk 2L", 1.65), ("Wholemeal bread", 1.20), ("Coffee 250g", 4.95), ("Apples (6)", 2.30)],
+    11.10,
+)

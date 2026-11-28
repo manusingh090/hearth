@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS drafts (
     subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
     sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS trips (
+    id TEXT PRIMARY KEY, run_id TEXT, doc_sha256 TEXT, provider TEXT, reference TEXT,
+    status TEXT NOT NULL, start_date TEXT, end_date TEXT, travellers TEXT, ics_path TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipts (
+    id TEXT PRIMARY KEY, run_id TEXT, doc_sha256 TEXT, store TEXT, purchased TEXT,
+    total_pence INTEGER, items_pence INTEGER, overcharged_pence INTEGER, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipt_items (
+    receipt_id TEXT NOT NULL, store TEXT, item_key TEXT NOT NULL, name TEXT,
+    unit_pence INTEGER, line_pence INTEGER, purchased TEXT
+);
 CREATE TABLE IF NOT EXISTS follow_ups (
     key TEXT PRIMARY KEY, kind TEXT NOT NULL, run_id TEXT, done_at TEXT NOT NULL
 );
@@ -258,10 +271,108 @@ class Ledger:
         return found[0] if found else None
 
     def for_run(self, run_id: str) -> dict[str, list[dict[str, Any]]]:
-        tables = ("bills", "renewals", "claims", "reminders", "drafts", "brief_items")
+        tables = (
+            "bills",
+            "renewals",
+            "claims",
+            "reminders",
+            "drafts",
+            "brief_items",
+            "trips",
+            "receipts",
+        )
         out = {t: self.rows(t, "run_id = ?", (run_id,)) for t in tables}
         out["transactions"] = self.rows("transactions", "run_id = ?", (run_id,))
         return out
+
+    def find_credit(
+        self, amount_pence: int, words: list[str], since: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Bank credits (money in) for exactly this amount whose description names the payer."""
+        rows = self.rows("transactions", "amount_pence = ?", (abs(amount_pence),))
+        hits = [
+            r
+            for r in rows
+            if any(w.casefold() in (r["description"] or "").casefold() for w in words)
+        ]
+        if since:
+            hits = [r for r in hits if (r["date"] or "") >= since]
+        return hits
+
+    def record_trip(self, run_id: str, doc_sha256: str, analysis: Any) -> dict[str, Any]:
+        """Record a trip; a confirmed one also gets a calendar file with every segment."""
+        tid = new_id("trip")
+        ics_path = None
+        if analysis.status != "cancelled" and analysis.segments:
+            cal_dir = self.out_dir / "calendar"
+            cal_dir.mkdir(parents=True, exist_ok=True)
+            path = cal_dir / f"{tid}.ics"
+            path.write_text(_trip_ics(tid, analysis), encoding="utf-8", newline="\r\n")
+            ics_path = path.as_posix()
+        self._insert(
+            "trips",
+            {
+                "id": tid,
+                "run_id": run_id,
+                "doc_sha256": doc_sha256,
+                "provider": analysis.provider,
+                "reference": analysis.reference,
+                "status": analysis.status,
+                "start_date": analysis.trip_start.isoformat() if analysis.trip_start else None,
+                "end_date": analysis.trip_end.isoformat() if analysis.trip_end else None,
+                "travellers": ", ".join(analysis.travellers),
+                "ics_path": ics_path,
+                "created_at": iso(utcnow()),
+            },
+        )
+        return {
+            "trip_id": tid,
+            "status": analysis.status,
+            "calendar": Path(ics_path).name if ics_path else None,
+        }
+
+    def record_receipt(self, run_id: str, doc_sha256: str, analysis: Any) -> str:
+        rid = new_id("rcpt")
+        self._insert(
+            "receipts",
+            {
+                "id": rid,
+                "run_id": run_id,
+                "doc_sha256": doc_sha256,
+                "store": analysis.store,
+                "purchased": analysis.purchased,
+                "total_pence": pence(analysis.printed_total),
+                "items_pence": pence(analysis.items_sum),
+                "overcharged_pence": pence(analysis.difference),
+                "created_at": iso(utcnow()),
+            },
+        )
+        with self._lock:
+            self.conn.executemany(
+                "INSERT INTO receipt_items (receipt_id, store, item_key, name, unit_pence,"
+                " line_pence, purchased) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        rid,
+                        analysis.store.casefold(),
+                        i["key"],
+                        i["name"],
+                        pence(i["unit"]),
+                        pence(i["line"]),
+                        analysis.purchased,
+                    )
+                    for i in analysis.items
+                ],
+            )
+        return rid
+
+    def last_price(self, store: str, key: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT unit_pence, purchased FROM receipt_items WHERE store = ? AND item_key = ?"
+            " AND unit_pence IS NOT NULL ORDER BY purchased DESC LIMIT 1",
+            (store.casefold(), key),
+        ).fetchone()
+        return {"unit_pence": row[0], "purchased": row[1]} if row else None
 
     def find_payment(
         self, amount_pence: int, words: list[str], since: str | None = None
@@ -312,6 +423,30 @@ class Ledger:
 
 def _ics_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+def _trip_ics(uid: str, analysis: Any) -> str:
+    stamp = utcnow().strftime("%Y%m%dT%H%M%SZ")
+    booking = analysis.reference or ""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Hearth//Household admin agent//EN"]
+    for n, seg in enumerate(analysis.segments, start=1):
+        fmt = "%Y%m%dT%H%M%S" if seg.has_time else "%Y%m%d"
+        tag = "" if seg.has_time else ";VALUE=DATE"
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:{uid}-{n}@hearth.local",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART{tag}:{seg.start.strftime(fmt)}",
+        ]
+        if seg.end:
+            lines.append(f"DTEND{tag}:{seg.end.strftime(fmt)}")
+        lines += [
+            f"SUMMARY:{_ics_escape(seg.title)}",
+            "DESCRIPTION:" + _ics_escape(f"{analysis.provider} booking {booking}"),
+            "END:VEVENT",
+        ]
+    lines += ["END:VCALENDAR", ""]
+    return "\n".join(lines)
 
 
 def _ics(uid: str, due: date, title: str, note: str) -> str:

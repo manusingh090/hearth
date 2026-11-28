@@ -32,8 +32,10 @@ from hearth.validate.bank import BankAnalysis
 from hearth.validate.bill import BillAnalysis
 from hearth.validate.call import CallAnalysis
 from hearth.validate.common import add_working_days, cash, parse_date
+from hearth.validate.receipt import ReceiptAnalysis
 from hearth.validate.renewal import RenewalAnalysis
 from hearth.validate.reply import ReplyAnalysis
+from hearth.validate.travel import TravelAnalysis
 
 if TYPE_CHECKING:
     from hearth.runtime.run import RunContext
@@ -143,6 +145,10 @@ class ApprovalIdIn(_In):
     approval_id: str
 
 
+class NoteIn(_In):
+    note: str
+
+
 BASE = ["brief_add", "finish_run"]
 SCOPES: dict[str, list[str]] = {
     "renewal_offer": BASE
@@ -168,6 +174,8 @@ SCOPES: dict[str, list[str]] = {
     "bank_statement": BASE + ["ledger_import_transactions"],
     "call_note": BASE + ["calendar_add_reminder", "ledger_record_claim"],
     "supplier_reply": BASE + ["ledger_settle_switch"],
+    "travel_booking": BASE + ["trip_record", "ledger_record_refund"],
+    "receipt": BASE + ["ledger_record_receipt"],
     "other": BASE,
 }
 RECORD_ONLY = {
@@ -184,6 +192,7 @@ CODE_ONLY = [
     "ledger_reschedule_claim",
     "approvals_reask",
     "approvals_lapse",
+    "ledger_mark_refund_received",
 ]
 # Only the sandbox has a portal and a bank Hearth can drive.
 SANDBOX_ONLY = {
@@ -197,7 +206,7 @@ SANDBOX_ONLY = {
 
 
 def scope_for(doc_type: str, account_known: bool, real: bool = False) -> list[str]:
-    if account_known or doc_type in ("bank_statement", "other"):
+    if account_known or doc_type in ("bank_statement", "other", "travel_booking", "receipt"):
         scope = SCOPES.get(doc_type, BASE)
     elif doc_type == "call_note":
         scope = BASE  # a call about someone else's business: file it, log no claim
@@ -473,6 +482,78 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             display=display,
         )
         return {"approval_id": approval.id, "status": approval.status, "what": display}
+
+    # --- travel and groceries ---------------------------------------------------------------
+
+    async def trip_record(ctx: RunContext, a: NoArgs) -> dict[str, Any]:
+        """Record the trip; a confirmed one goes on the calendar with a check-in reminder.
+        Every date comes from the code's analysis, not from the model."""
+        analysis = _analysis(ctx, TravelAnalysis)
+        if analysis.action == "review":
+            raise ToolError("the trip has problems to sort out first; tell the household")
+        out = ledger.record_trip(ctx.run_id, _doc_sha(ctx), analysis)
+        if analysis.check_in and analysis.status != "cancelled":
+            out["check_in_reminder"] = ledger.add_reminder(
+                ctx.run_id,
+                analysis.check_in,
+                f"Check in: {analysis.provider} {analysis.reference or ''}".strip()[:90],
+                "Online check-in opens about now.",
+            )["due_date"]
+        ctx.artifacts["trip"] = out["trip_id"]
+        return out
+
+    async def ledger_record_refund(ctx: RunContext, a: NoteIn) -> dict[str, Any]:
+        analysis = _analysis(ctx, TravelAnalysis)
+        if analysis.action != "refund" or not analysis.refund:
+            raise ToolError("there is no refund to track for this booking")
+        row_id = ledger.record_claim(
+            ctx.run_id,
+            _doc_sha(ctx),
+            account_key=None,
+            organisation=analysis.provider,
+            reference=analysis.reference,
+            subject=f"refund for booking {analysis.reference or ''}".strip(),
+            amount_pence=pence(analysis.refund),
+            status="pending",
+            follow_up_date=analysis.refund_due.isoformat() if analysis.refund_due else None,
+            note=a.note.strip()[:400],
+        )
+        ctx.artifacts["refund_record"] = row_id
+        return {
+            "refund_id": row_id,
+            "amount": str(analysis.refund),
+            "expected_by": analysis.refund_due.isoformat() if analysis.refund_due else None,
+        }
+
+    async def ledger_record_receipt(ctx: RunContext, a: NoArgs) -> dict[str, Any]:
+        analysis = _analysis(ctx, ReceiptAnalysis)
+        if analysis.action == "review":
+            raise ToolError("the receipt could not be read well enough to record")
+        rid = ledger.record_receipt(ctx.run_id, _doc_sha(ctx), analysis)
+        ctx.artifacts["receipt_record"] = rid
+        return {
+            "receipt_id": rid,
+            "price_rises": len(analysis.price_rises),
+            "overcharged_by": str(analysis.difference) if analysis.difference else None,
+        }
+
+    async def ledger_mark_refund_received(ctx: RunContext, a: ClaimIdIn) -> dict[str, Any]:
+        """Code only: a refund counts as received only if the bank shows the money."""
+        from hearth.agent.followup import bank_refund
+
+        claim = ledger.get("claims", a.claim_id)
+        if claim is None or claim["status"] != "pending":
+            raise ToolError("no pending refund with that id")
+        paid = bank_refund(ledger, claim)
+        if paid is None:
+            raise ToolError("no matching credit in the imported bank exports")
+        ledger.update(
+            "claims",
+            a.claim_id,
+            status="received",
+            note=((claim.get("note") or "") + f" Received {paid['date']}.")[:400],
+        )
+        return {"refund_id": a.claim_id, "status": "received", "on": paid["date"]}
 
     # --- supplier replies -------------------------------------------------------------------
 
@@ -797,6 +878,35 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             "Ask the household to approve sending a draft email.",
             SendApprovalIn,
             request_send_approval,
+        ),
+        ToolSpec(
+            "trip_record",
+            W,
+            "Record this trip. A confirmed trip goes on the household calendar with every"
+            " segment and a check-in reminder; dates come from the analysis.",
+            NoArgs,
+            trip_record,
+        ),
+        ToolSpec(
+            "ledger_record_refund",
+            W,
+            "Track the refund for this cancelled booking; Hearth watches the bank for it.",
+            NoteIn,
+            ledger_record_refund,
+        ),
+        ToolSpec(
+            "ledger_record_receipt",
+            W,
+            "Record this receipt and its items, so later receipts can spot price rises.",
+            NoArgs,
+            ledger_record_receipt,
+        ),
+        ToolSpec(
+            "ledger_mark_refund_received",
+            W,
+            "Mark a refund received when the bank shows it (code only).",
+            ClaimIdIn,
+            ledger_mark_refund_received,
         ),
         ToolSpec(
             "ledger_settle_switch",

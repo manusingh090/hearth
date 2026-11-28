@@ -1,0 +1,10 @@
+HOLLIN GROCERS (fictional)
+Receipt  27/11/2026  17:05
+
+Milk 2L            1 x 1.65     1.65
+Wholemeal bread    1 x 1.20     1.20
+Coffee 250g        1 x 4.95     4.95
+Apples (6)         1 x 2.30     2.30
+
+TOTAL                          11.10
+Paid by card

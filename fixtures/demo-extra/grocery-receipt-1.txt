@@ -1,0 +1,10 @@
+HOLLIN GROCERS (fictional)
+Receipt  14/11/2026  16:42
+
+Milk 2L            1 x 1.45     1.45
+Wholemeal bread    1 x 1.20     1.20
+Eggs (12)          1 x 3.10     3.10
+Coffee 250g        1 x 4.50     4.50
+
+TOTAL                          10.25
+Paid by card

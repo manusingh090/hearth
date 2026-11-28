@@ -47,3 +47,13 @@ display = "Brightwell Home Cover"
 kind = "insurance"
 account = "BHC77124"
 contact_email = "claims@brightwell-home-cover.test"
+
+# Travel: Hearth checks each trip against passport expiry (fictional).
+[[passports]]
+member = "Elodie Fenwick"
+expires = "2027-06-20"
+
+# Groceries: monthly budget and the shops whose bank payments count as groceries.
+[groceries]
+monthly_budget = 400
+stores = ["Larkfield Market", "Hollin Grocers"]
