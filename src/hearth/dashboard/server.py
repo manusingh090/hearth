@@ -28,7 +28,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from hearth.agent.actions import execute_approval
-from hearth.app import Runtime, check_mail, inbox_files, open_runtime, process_all, stage_demo
+from hearth.app import (
+    Runtime,
+    check_mail,
+    inbox_files,
+    open_runtime,
+    process_all,
+    refresh_mail,
+    stage_demo,
+)
 from hearth.audit.chain import read_events, verify_file
 from hearth.clock import iso, utcnow
 from hearth.config import Settings
@@ -134,10 +142,16 @@ def create_dashboard(
             return dict(mail)
 
     async def poll_mail() -> None:
+        """Check the mailbox on a timer. Until the mailbox is set up, look in .env every
+        30 s, so pasting an app password there is enough: no restart needed."""
         while True:
-            if not rt["runtime"].services.kill.engaged():
+            runtime = rt["runtime"]
+            if not refresh_mail(runtime):
+                await asyncio.sleep(30)
+                continue
+            if not runtime.services.kill.engaged():
                 await read_mail()
-            await asyncio.sleep(settings.mail_poll_minutes * 60)
+            await asyncio.sleep(runtime.settings.mail_poll_minutes * 60)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
@@ -147,7 +161,7 @@ def create_dashboard(
             asyncio.create_task(watch_inbox()),
             asyncio.create_task(runtime.services.kill.watch()),
         ]
-        if settings.real and settings.mail_ready:
+        if settings.real:
             tasks.append(asyncio.create_task(poll_mail()))
         try:
             yield
@@ -348,8 +362,12 @@ def create_dashboard(
     @app.post("/api/mail/check")
     async def mail_check(request: Request) -> dict[str, Any]:
         guard(request)
-        if not (settings.real and settings.mail_ready):
+        if not settings.real:
             raise HTTPException(409, "the mailbox is read only in real mode; see REAL_LIFE.md")
+        if not refresh_mail(rt["runtime"]):
+            raise HTTPException(
+                409, "the mailbox is not set up: add HEARTH_IMAP_PASSWORD to .env (REAL_LIFE.md)"
+            )
         if rt["runtime"].services.kill.engaged():
             raise HTTPException(409, "kill switch is engaged")
         return await read_mail()

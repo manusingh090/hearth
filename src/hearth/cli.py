@@ -396,9 +396,16 @@ def watch() -> None:
     from hearth.app import inbox_files, process_all
 
     async def poll_mail(rt: Any) -> None:
-        from hearth.app import check_mail
+        from hearth.app import check_mail, refresh_mail
 
+        waiting_said = False
         while True:
+            if not refresh_mail(rt):
+                if not waiting_said:
+                    console.print("[dim]mailbox not set up yet: watching .env for it[/dim]")
+                    waiting_said = True
+                await asyncio.sleep(30)
+                continue
             try:
                 report = await check_mail(rt)
                 if report.saved:
@@ -412,11 +419,11 @@ def watch() -> None:
         inbox.mkdir(parents=True, exist_ok=True)
         await process_all(rt, inbox_files(inbox))
         mail_task = None
-        if rt.settings.real and rt.settings.mail_ready:
+        if rt.settings.real:
             mail_task = asyncio.create_task(poll_mail(rt))
             console.print(
-                f"[dim]checking {rt.settings.imap_user} every"
-                f" {rt.settings.mail_poll_minutes} min (read-only)[/dim]"
+                f"[dim]checking the mailbox every {rt.settings.mail_poll_minutes} min"
+                " (read-only)[/dim]"
             )
         console.print(f"[dim]watching {inbox} ...[/dim]")
         try:
@@ -521,7 +528,9 @@ def setup() -> None:
         name = typer.prompt("Household name", default="My household")
         members = [
             m.strip()
-            for m in typer.prompt("Who lives there (comma separated)", default="").split(",")
+            for m in typer.prompt(
+                "Who lives there (comma separated)", default="", show_default=False
+            ).split(",")
             if m.strip()
         ]
         currency = (
@@ -540,10 +549,13 @@ def setup() -> None:
             kind = typer.prompt(f"  Kind ({', '.join(KINDS)})", default="other").strip().lower()
             number = typer.prompt("  Your account or customer number")
             contact = typer.prompt("  Supplier email address").strip()
-            plan = typer.prompt("  Current plan name (blank if none)", default="").strip()
+            plan = typer.prompt(
+                "  Current plan name (blank if none)", default="", show_default=False
+            ).strip()
             senders = typer.prompt(
                 "  Other domains their bills come from (comma separated, blank if none)",
                 default="",
+                show_default=False,
             )
             acct: dict[str, Any] = {
                 "key": _slug(display),
@@ -591,7 +603,9 @@ def setup() -> None:
         "\n[bold]Email[/bold]: Hearth reads your mailbox read-only and emails you what needs"
         " you. For Gmail, use an app password (REAL_LIFE.md says how), not your normal one."
     )
-    address = typer.prompt("Your email address (blank to skip email for now)", default="").strip()
+    address = typer.prompt(
+        "Your email address (blank to skip email for now)", default="", show_default=False
+    ).strip()
     updates = {"HEARTH_MODE": "real", "HEARTH_HOUSEHOLD_DIR": "private/household"}
     if address:
         domain = address.rpartition("@")[2].lower()

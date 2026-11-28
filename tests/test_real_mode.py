@@ -301,3 +301,32 @@ def test_setup_writes_a_private_profile_and_turns_real_mode_on(home):
     assert "HEARTH_MODE=real" in env and "HEARTH_HOUSEHOLD_DIR=private/household" in env
     assert "HEARTH_IMAP_USER=me@example.test" in env
     assert "HEARTH_IMAP_HOST=imap.example.test" in env
+
+
+def test_an_app_password_added_later_is_picked_up_without_a_restart(real_settings):
+    settings, _ = real_settings
+    settings = dataclasses.replace(
+        settings, imap_user="me@example.test", imap_password=None, smtp_password=None
+    )
+    (settings.home / ".env").write_text("HEARTH_IMAP_PASSWORD=\n", encoding="utf-8")
+
+    async def go():
+        from hearth.app import refresh_mail
+
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            before = (refresh_mail(rt), rt.hearth.mailer)
+            password = "abcd efgh ijkl mnop"
+            (settings.home / ".env").write_text(
+                f"HEARTH_IMAP_PASSWORD={password}\n", encoding="utf-8"
+            )
+            after = refresh_mail(rt)
+            redacted = rt.services.vault.redact({"x": f"pw is {password}"})
+            return before, after, rt.hearth.mailer, rt.hearth.tool_env.mailer, redacted
+        finally:
+            rt.close()
+
+    before, after, mailer, tool_mailer, redacted = asyncio.run(go())
+    assert before == (False, None)
+    assert after is True and mailer is not None and tool_mailer is mailer
+    assert "abcd efgh" not in str(redacted), "the new password is a registered secret"

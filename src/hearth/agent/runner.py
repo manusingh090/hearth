@@ -85,7 +85,7 @@ class Hearth:
             else None
         )
         self.prices = PriceTable.load(self.settings.config_dir / "prices.toml")
-        env = ToolEnv(
+        self.tool_env = env = ToolEnv(
             services,
             self.household,
             self.ledger,
@@ -95,6 +95,21 @@ class Hearth:
             real=self.real,
         )
         services.register_tools(build_tools(env))
+
+    def enable_mail(self, settings: Any) -> None:
+        """Use mail settings that arrived after start-up (an app password added to .env)."""
+        self.settings = settings
+        self.services.settings = settings
+        self.services.vault.add(settings.imap_password, "mail_password")
+        self.services.vault.add(settings.smtp_password, "mail_password")
+        if self.real and settings.smtp_ready:
+            self.mailer = Mailer(
+                settings,
+                self.household,
+                self.services.conn,
+                max_per_day=self.services.limits.max_emails_per_day,
+            )
+            self.tool_env.mailer = self.mailer
 
     def shown(self, path: Path) -> str:
         """The path as recorded in traces: relative to the Hearth home, so traces never

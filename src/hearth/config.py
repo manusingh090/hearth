@@ -14,11 +14,11 @@ HEARTH_LLM_MODE=replay plays back recorded responses instead and needs no key at
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 LLM_MODES = frozenset({"live", "replay"})
 HEARTH_MODES = frozenset({"sandbox", "real"})
@@ -281,4 +281,28 @@ def load_settings(home: Path | None = None) -> Settings:
         mail_poll_minutes=max(1, int(_float("HEARTH_MAIL_POLL_MINUTES", 10))),
         imap_password=env("HEARTH_IMAP_PASSWORD") or None,
         smtp_password=env("HEARTH_SMTP_PASSWORD") or env("HEARTH_IMAP_PASSWORD") or None,
+    )
+
+
+def with_fresh_mail(settings: Settings) -> Settings:
+    """Mail settings as .env says now. Lets a running Hearth pick up an app password
+    added after start-up, without a restart. Only the mail fields change."""
+    raw = dotenv_values(settings.home / ".env")
+
+    def val(key: str) -> str | None:
+        value = raw.get(key)
+        return value.strip() if value and value.strip() else None
+
+    imap_user = val("HEARTH_IMAP_USER") or settings.imap_user
+    imap_password = val("HEARTH_IMAP_PASSWORD") or settings.imap_password
+    smtp_user = val("HEARTH_SMTP_USER") or imap_user
+    return replace(
+        settings,
+        imap_user=imap_user,
+        imap_password=imap_password,
+        imap_host=val("HEARTH_IMAP_HOST") or settings.imap_host,
+        smtp_host=val("HEARTH_SMTP_HOST") or settings.smtp_host,
+        smtp_user=smtp_user,
+        smtp_password=val("HEARTH_SMTP_PASSWORD") or imap_password,
+        household_email=val("HEARTH_HOUSEHOLD_EMAIL") or smtp_user,
     )

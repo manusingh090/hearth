@@ -26,7 +26,7 @@ The demo and the Trap Pack only run in sandbox mode, so they can never touch you
 2. **An app password for your mailbox.** Hearth signs in to your mailbox with an app password, not your normal password. For Gmail:
    - Turn on 2-Step Verification for your Google account if it is not on already.
    - Go to <https://myaccount.google.com/apppasswords>, create a password named "Hearth" and copy the 16 characters.
-   - Put it in `.env` yourself, as `HEARTH_IMAP_PASSWORD=...`, or type it into `hearth setup` (the input is hidden). It stays in `.env`, which is never committed.
+   - Put it in `.env` yourself, as `HEARTH_IMAP_PASSWORD=...`, or type it into `hearth setup` (the input is hidden). It stays in `.env`, which is never committed. A running dashboard or `hearth watch` looks in `.env` every 30 seconds until the mailbox is set up, so no restart is needed.
 
    Other providers that support app passwords over IMAP and SMTP (Yahoo, Zoho, Fastmail, many work accounts) work the same way. Set `HEARTH_IMAP_HOST` and `HEARTH_SMTP_HOST` in `.env`. Providers that only allow OAuth sign-in (such as personal Outlook.com accounts) are not supported yet.
 

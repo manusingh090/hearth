@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hearth.agent.runner import Hearth, RunSummary
-from hearth.config import Settings, load_settings
+from hearth.config import Settings, load_settings, with_fresh_mail
 from hearth.connectors.mail import FetchReport, Mailbox
 from hearth.llm import Provider, build_provider, pick_model
 from hearth.runtime.services import Services
@@ -76,6 +76,25 @@ async def open_runtime(
 
 class SetupNeeded(RuntimeError):
     pass
+
+
+def refresh_mail(runtime: Runtime) -> bool:
+    """Real mode: if the mailbox was not set up at start-up, look in .env again.
+    True when mail is ready to use now."""
+    if not runtime.settings.real:
+        return False
+    if runtime.settings.mail_ready and runtime.hearth.mailer is not None:
+        return True
+    fresh = with_fresh_mail(runtime.settings)
+    if fresh.mail_ready and (
+        fresh.imap_password != runtime.settings.imap_password
+        or fresh.imap_user != runtime.settings.imap_user
+        or (fresh.smtp_ready and runtime.hearth.mailer is None)
+    ):
+        runtime.settings = fresh
+        runtime.hearth.enable_mail(fresh)
+        log.info("mail settings picked up from .env")
+    return runtime.settings.mail_ready
 
 
 async def check_mail(runtime: Runtime) -> FetchReport:

@@ -233,7 +233,7 @@ function renderSafeguards(target, wide) {
 function mailLine() {
   const m = state.mail || {};
   if (state.hearth_mode !== "real") return "Sandbox mode: no real mailbox is read";
-  if (!m.reading) return "Real mode, mailbox not connected (see REAL_LIFE.md)";
+  if (!m.reading) return "Waiting for your app password in .env; connects by itself (REAL_LIFE.md)";
   if (m.error) return "Last check failed: " + m.error;
   const when = m.checked_at ? "checked " + time(m.checked_at) : "first check pending";
   return `Read-only, ${when} · ${m.saved || 0} saved, ${m.skipped || 0} private skipped` + (m.sending ? " · emails you" : "");
