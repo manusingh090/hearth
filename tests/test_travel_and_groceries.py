@@ -161,3 +161,28 @@ def test_a_trip_for_an_expired_passport_or_a_stranger_goes_to_a_person(tg_settin
 
     r = _go(tg_settings, job, exts)
     assert r.status == "needs_human", r.reason
+
+
+def test_a_shop_page_is_not_taken_for_a_receipt(tg_settings, tmp_path):
+    page = tmp_path / "listing.html"
+    page.write_text(
+        "<p>Hollin Grocers: coffee 4.95, milk 1.65. Add to basket.</p>", encoding="utf-8"
+    )
+    exts = dict(EXTRACTIONS)
+    exts["listing.html"] = {
+        "doc_type": "receipt",
+        "summary": "A shop's product page.",
+        "receipt": {
+            "store_name": "Hollin Grocers",
+            "items": [{"name": "Coffee", "unit_price": 4.95}],
+        },
+        "uncertainties": [],
+    }
+
+    async def job(rt):
+        r = await rt.hearth.process(page)
+        return r, rt.hearth.ledger.rows("receipts")
+
+    r, receipts = _go(tg_settings, job, exts)
+    assert r.doc_type == "other" and r.status == "done", (r.doc_type, r.reason)
+    assert receipts == []

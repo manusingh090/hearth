@@ -59,6 +59,18 @@ from hearth.validate.renewal import analyse_renewal
 from hearth.validate.reply import analyse_reply
 from hearth.validate.travel import analyse_travel
 
+
+def not_really_a(doc_type: str, facts: Any) -> str | None:
+    """Code's check on the extractor's label, for labels that would create records."""
+    if doc_type == "receipt" and facts is not None:
+        if facts.total is None or not facts.purchase_date or not facts.items:
+            return "not a receipt: no purchase date, items and total (a shop page or price list?)"
+    if doc_type == "travel_booking" and facts is not None:
+        if not facts.booking_reference and not facts.segments:
+            return "not a booking: no booking reference or journey"
+    return None
+
+
 # When the model is down, a document is tried again after these many minutes, then left
 # for a person (`hearth run <file>`, or a dashboard restart, tries again).
 RETRY_AFTER_MIN = (5, 15, 60, 240)
@@ -490,6 +502,11 @@ class Hearth:
             ):
                 uncertainties = [*uncertainties, f"no {doc_type} details could be read"]
                 doc_type = "other"
+            not_really = not_really_a(doc_type, facts_obj)
+            if not_really:
+                # A product page is not a receipt, a timetable is not a booking: file it.
+                uncertainties = [*uncertainties, not_really]
+                doc_type, facts_obj = "other", None
             ctx.emit(
                 "extraction_finished",
                 Actor.EXTRACTOR,
