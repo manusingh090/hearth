@@ -137,7 +137,7 @@ def stage_demo(settings: Settings) -> list[Path]:
 def reset_state(settings: Settings) -> list[str]:
     """Delete local runtime state (database, outputs, inbox copies). Traces are kept."""
     removed = []
-    data = settings.home / "data"
+    data = settings.state_dir / "data"
     if data.exists():
         shutil.rmtree(data)
         removed.append("data/")

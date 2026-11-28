@@ -169,6 +169,10 @@ def test_real_mode_ignores_a_pinned_date_and_never_uses_the_fictional_household(
     s = load_settings(home)
     assert s.real and s.today is None
     assert s.household_path == home / "private" / "household"
+    # Real runs, ledger and outputs never land in the committed traces/ or out/.
+    assert s.traces_dir == home / "private" / "traces"
+    assert s.out_dir == home / "private" / "out"
+    assert s.mail_state_path.is_relative_to(home / "private")
     with pytest.raises(SetupNeeded, match="hearth setup"):
         asyncio.run(open_runtime(s, provider=ScriptedLLM(FakeModel())))
 

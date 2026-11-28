@@ -47,7 +47,7 @@ class Services:
         db_file: Path | None = None,
         now: Clock = utcnow,
     ) -> Services:
-        conn = db.connect(db_file or db.db_path(settings.home))
+        conn = db.connect(db_file or db.db_path(settings.state_dir))
         limits_file = settings.config_dir / "limits.toml"
         limits = Limits.from_toml(limits_file) if limits_file.exists() else Limits()
         egress_file = settings.config_dir / "egress.toml"

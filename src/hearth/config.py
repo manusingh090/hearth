@@ -141,7 +141,14 @@ class Settings:
 
     @property
     def mail_state_path(self) -> Path:
-        return self.home / "data" / "mailbox.json"
+        return self.state_dir / "data" / "mailbox.json"
+
+    @property
+    def state_dir(self) -> Path:
+        """Where runs, the ledger and outputs live. Real mode keeps them in private/
+        (git-ignored), apart from the sandbox, so real household data is never committed
+        and never mixed with the fictional household."""
+        return self.home / "private" if self.real else self.home
 
     @property
     def mail_ready(self) -> bool:
@@ -161,11 +168,11 @@ class Settings:
 
     @property
     def out_dir(self) -> Path:
-        return self.home / "out"
+        return self.state_dir / "out"
 
     @property
     def traces_dir(self) -> Path:
-        return self.home / "traces"
+        return self.state_dir / "traces"
 
     @property
     def config_dir(self) -> Path:

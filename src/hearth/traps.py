@@ -91,7 +91,7 @@ def scan(settings: Settings, run_ids: list[str], files: list[Path]) -> dict[str,
         for name in ("quotes", "payments", "mail", "switches"):
             check(data.get(name), f"sandbox {name}", "out/sandbox/state.json", outbound)
 
-    dbfile = db.db_path(settings.home)
+    dbfile = db.db_path(settings.state_dir)
     if dbfile.exists():
         conn = db.connect(dbfile)
         for a in _rows(conn, "SELECT * FROM approvals"):

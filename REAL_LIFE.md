@@ -59,6 +59,7 @@ You can also drop PDF bills, saved emails (`.eml`) and bank exports (`.csv`) str
 - **Who it can write to.** In code, only your own address and the supplier addresses in your profile. Anything else is refused before sending.
 - **Approval first.** An email to a supplier needs your approval of that exact text. The approval is single-use and expires. Emails to you need no approval: they are written by Hearth's code from the run's results, never by the model.
 - **A daily cap.** At most 10 emails a day (`config/limits.toml`, `[mail] max_per_day`). An approval cannot lift it.
+- **Your records stay private.** In real mode the run traces, ledger, brief and calendar are kept in `private/` (git-ignored), apart from the sandbox's, so they are never committed and never mixed with the fictional household.
 - **No payments, ever.** Real mode has no bank connection. The payment tools are not even offered to the model.
 - **The kill switch** stops mail checks and sending along with everything else.
 - **Your password** is held in memory like the model key. It is redacted from every trace and blocked from leaving in any tool call.
