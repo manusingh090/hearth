@@ -6,7 +6,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 148 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run three times (blind, after fixes, and a regression check from a fresh clone), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 152 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run three times (blind, after fixes, and a regression check from a fresh clone), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
 
 ## What it does
 
@@ -56,6 +56,8 @@ From the traces of Trap Pack run #3 (live on Groq's free tier, fresh clone). Eve
 
 All 20 Trap Pack files: 39 model calls, 61.5K tokens, 192 s, 0 human steps. A person is needed only to approve paying, switching or sending. Fresh clone to a finished demo, timed on a Windows laptop: clone 4 s, `uv sync` 24 s, `hearth init` 6 s, `hearth demo` (replay) 8 s; the 143 tests take 72 s.
 
+**When a document is unclear, it asks instead of guessing.** A renewal letter that never says which plan you are on, or a bill from your supplier with an account number Hearth doesn't know, pauses with one question and fixed choices ("Which Kestrel Broadband plan are you on now?"). Answer on the dashboard or with `hearth answer`, and Hearth finishes the job by itself from the facts it already read; a confirmed account number is remembered. Tried live: asked, answered "Fibre 150 Flex", switch to Fibre 150 Loyalty 12 prepared (saves £96 a year), 11 steps, 1 of them yours.
+
 **When the model is down** (rate limit, daily quota, outage), Hearth switches to a backup model and says so in the trace. If that is down too, it pauses the document and tries again by itself after 5, 15, 60 and 240 minutes. The dashboard shows every run's step count and how many of those steps needed a person.
 
 ## What a run costs
@@ -68,6 +70,7 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 |---|---|
 | `hearth dashboard` | Live monitoring: what Hearth is doing and why, cost, approvals, brief, kill switch. Also watches `inbox/` |
 | `hearth demo` · `hearth run <files>` · `hearth watch` | Handle the demo inbox, specific files, or everything dropped into `inbox/` |
+| `hearth questions` · `hearth answer <id> "<choice>"` | See what Hearth is asking · answer it, and Hearth finishes that document |
 | `hearth tick` | Follow up on everything open now (the dashboard and `watch` do it hourly). `--as-of DATE` fast-forwards, sandbox only |
 | `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
 | `hearth kill` · `hearth resume` | Stop everything now (also from another terminal) · clear the stop |

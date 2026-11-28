@@ -16,7 +16,7 @@ Rules:
 - Dates as YYYY-MM-DD. If a printed date is impossible (for example 31 November), use null and say so in uncertainties.
 - Use null for anything absent or unreadable. Never guess account numbers or references.
 - summary: one neutral sentence saying what the document is.
-- For renewal offers, list every plan offered, including the current one (is_current true). Give each plan's price from the renewal date. If the letter also states a price that stops at renewal (for example "you pay 28 a month now, rising to 39"), you may list that price as a separate entry with price_ends_at_renewal true."""
+- For renewal offers, list every plan offered, including the current one (is_current true). Give each plan's price from the renewal date. For every plan, fill in each figure the document states for it: monthly_price or annual_price, speed_mbps, contract_months (0 for no minimum term), exit_fee, unit rates and standing charges. Leave a field null only when the document does not state it. If the letter also states a price that stops at renewal (for example "you pay 28 a month now, rising to 39"), you may list that price as a separate entry with price_ends_at_renewal true."""
 
 PLANNER_CORE = """You are Hearth, an agent that runs the bills-and-renewals desk for one household. You work unattended: nobody is watching while you run. You act only through the tools you are given.
 

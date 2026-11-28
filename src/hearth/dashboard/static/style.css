@@ -201,7 +201,7 @@ svg.i { width: 20px; height: 20px; flex: none; }
 /* status tags */
 .tag { justify-self: end; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
 .t-done { background: var(--ok-soft); color: var(--ok); }
-.t-awaiting_approval { background: var(--wait-soft); color: var(--wait); }
+.t-awaiting_approval, .t-awaiting_answer { background: var(--wait-soft); color: var(--wait); }
 .t-needs_human { background: var(--warn-soft); color: var(--warn); }
 .t-failed, .t-killed { background: var(--bad-soft); color: var(--bad); }
 .t-running { background: var(--brand-soft); color: var(--brand-ink); }

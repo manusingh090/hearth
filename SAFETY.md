@@ -45,6 +45,15 @@ Every control below is enforced in code. The prompt explains the policy to the m
 
 Tests: `tests/test_real_mode.py` (fake IMAP and SMTP servers record every command Hearth sends).
 
+## Questions (ask, then carry on)
+
+- Code decides when to ask and what the choices are; an answer must be one of them, so free text can't steer the agent. The planner never sees a question it could answer itself.
+- An answer is a fact, not a permission: paying, switching and sending still need their own approval.
+- "No, not my account" is remembered: later documents with that reference are filed with no action.
+- A document waiting for an answer is not marked handled, and the answer is recorded in the trace as a human step.
+
+Tests: `tests/test_questions.py`.
+
 ## Follow-ups (Hearth acting later, on its own)
 
 - Run by code from ledger facts, never by a model: the follow-up tools (`ledger_mark_bill_paid`, `ledger_reschedule_claim`, `approvals_reask`, `approvals_lapse`) are in no document's scope, so the planner never sees them.

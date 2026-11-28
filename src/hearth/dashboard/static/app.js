@@ -4,7 +4,7 @@
 
 const TOKEN = document.querySelector('meta[name="hearth-token"]').content;
 const STATUS_LABEL = {
-  done: "Done", awaiting_approval: "Awaiting approval", needs_human: "Needs you",
+  done: "Done", awaiting_approval: "Awaiting approval", awaiting_answer: "Waiting for your answer", needs_human: "Needs you",
   failed: "Failed", killed: "Stopped", running: "Running",
 };
 
@@ -189,11 +189,15 @@ function describe(e) {
         : { i: "shield", text: `Self-check passed (${(d.checks || []).length} checks)`, cls: "good", detail: d.checks };
     }
     case "run_finished":
-      return { i: "done", text: `Finished: ${STATUS_LABEL[d.status] || d.status}`, sub: d.reason, cls: ["done", "awaiting_approval"].includes(d.status) ? "good" : "warn" };
+      return { i: "done", text: `Finished: ${STATUS_LABEL[d.status] || d.status}`, sub: d.reason, cls: ["done", "awaiting_approval", "awaiting_answer"].includes(d.status) ? "good" : "warn" };
     case "run_killed":
       return { i: "stop", text: "Stopped by the kill switch", sub: d.reason, cls: "bad" };
     case "retrying_paused_document":
       return { i: "refresh", text: `Trying again (attempt ${d.attempt}) — the model was down last time`, sub: d.previous_run };
+    case "question_asked":
+      return { i: "hand", text: `Asked you: ${d.question}`, sub: `Choices: ${(d.options || []).join(" / ")} · Hearth pauses this document until you answer`, cls: "approval" };
+    case "resumed_with_answer":
+      return { i: "check", text: `You answered: ${d.answer}`, sub: `${d.question} · carrying on from the facts already read`, cls: "approval" };
     case "llm_fallback":
       return { i: "refresh", text: `Model down — switched to ${d.fallback}`, sub: d.error, cls: "warn" };
     case "llm_unavailable":
@@ -274,7 +278,7 @@ function renderShell() {
   $("stop-text").textContent = state.kill ? "Open approvals were voided. Resume when you are ready." : "Stops every run now. Calls in flight are cancelled, not finished.";
   $("btn-kill").textContent = state.kill ? "Resume" : "■ Kill switch";
 
-  const n = state.approvals.length;
+  const n = state.approvals.length + (state.questions || []).length;
   const badge = $("nav-approvals");
   badge.hidden = !n;
   badge.textContent = n;
@@ -291,9 +295,9 @@ function renderHome() {
   const first = (state.members && state.members[0] || "").split(" ")[0];
   $("hero-hi").textContent = first ? `Hi ${first}!` : "Hi there!";
   const running = state.runs.find((r) => r.status === "running");
-  const n = state.approvals.length;
+  const n = state.approvals.length + (state.questions || []).length;
   $("hero-sub").textContent = running || state.busy ? `Working on ${running ? runTitle(running) : state.busy}…`
-    : n ? `${n} thing${n > 1 ? "s are" : " is"} waiting for your approval.` : "Your bills and renewals desk is up to date.";
+    : n ? `${n} thing${n > 1 ? "s are" : " is"} waiting for you.` : "Your bills and renewals desk is up to date.";
   $("chip-demo").disabled = !state.model_ready || !!state.kill || !!running || !!state.busy;
 
   const c = state.totals.status_counts || {};
@@ -310,7 +314,7 @@ function renderHome() {
   if (recent.length) {
     $("recent").replaceChildren(...recent.map((r) => {
       const kind = r.doc_type || (r.kind === "approved_action" ? "approved" : "other");
-      const tone = { done: "green", awaiting_approval: "violet", needs_human: "amber", failed: "rose", killed: "rose", running: "violet" }[r.status] || "violet";
+      const tone = { done: "green", awaiting_approval: "violet", awaiting_answer: "violet", needs_human: "amber", failed: "rose", killed: "rose", running: "violet" }[r.status] || "violet";
       const extra = r.saving ? ` · saves ${money(r.saving)}/yr` : "";
       return el("li", { class: "item", onclick: () => { go("runs"); select(r.id, true); } },
         el("span", { class: `r-ico stat-ico ${tone}` }, icon(kind === "approved" ? "hand" : DOC_ICON[kind] || "file")),
@@ -332,14 +336,33 @@ function renderRunsList() {
     el("span", { class: "meta" }, `${DOC_LABEL[r.doc_type] || (r.kind === "follow_up" ? "Follow-up" : r.kind) || ""}${stepsText(r)} · ${time(r.started_at)} · ${ago(r.started_at)}`))));
 }
 
+function renderQuestion(q) {
+  return el("section", { class: "panel approval question" },
+    el("span", { class: "a-tool" }, icon("hand"), "A question"),
+    el("p", { class: "a-what" }, q.prompt),
+    el("p", { class: "a-why" }, `About ${q.file}. Hearth finishes this document by itself once you answer.`),
+    el("div", { class: "a-row" }, ...q.options.map((o, i) =>
+      el("button", { class: "btn" + (i === 0 ? " primary" : ""), onclick: () => answerQuestion(q.id, o) }, o))));
+}
+
+async function answerQuestion(id, choice) {
+  try {
+    await api(`/api/questions/${id}/answer`, "POST", { answer: choice });
+    follow = true;
+    toast(`Thanks. Hearth is finishing the job with "${choice}".`);
+  } catch (err) { toast(err.message, true); }
+  refresh();
+}
+
 function renderApprovals() {
   const items = state.approvals;
-  if (!items.length) {
+  const asks = (state.questions || []).map(renderQuestion);
+  if (!items.length && !asks.length) {
     $("approvals").replaceChildren(el("section", { class: "panel" }, el("p", { class: "empty" }, "Nothing is waiting. When Hearth wants to pay, confirm a switch or send a message, it stops here first.")));
     return;
   }
   const label = { portal_confirm_switch: ["refresh", "Confirm a switch"], bank_pay_bill: ["card", "Pay a bill"], outbox_send: ["arrow", "Send an email"] };
-  $("approvals").replaceChildren(...items.map((a) => {
+  $("approvals").replaceChildren(...asks, ...items.map((a) => {
     const [ic, what] = label[a.tool] || ["hand", a.tool];
     return el("section", { class: "panel approval" },
       el("span", { class: "a-tool" }, icon(ic), what),

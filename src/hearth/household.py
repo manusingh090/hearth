@@ -80,6 +80,8 @@ class Household:
     currency: str
     accounts: list[Account]
     history: dict[str, Any]
+    # References the household answered about: reference -> account key ("" = not ours).
+    aliases: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, household_dir: Path) -> Household:
@@ -127,7 +129,12 @@ class Household:
 
     def match(self, supplier_name: str | None, reference: str | None) -> AccountMatch:
         """Find the household account a document belongs to, or say why not."""
-        by_ref = [a for a in self.accounts if a.ref_matches(reference)]
+        told = self.aliases.get(norm_ref(reference)) if reference else None
+        if told == "":
+            return AccountMatch(
+                None, "household_said_no", f"the household said {reference!r} is not theirs"
+            )
+        by_ref = [a for a in self.accounts if a.ref_matches(reference) or a.key == told]
         scored = sorted(
             ((a.name_score(supplier_name), a) for a in self.accounts), key=lambda p: -p[0]
         )

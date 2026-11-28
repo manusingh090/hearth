@@ -19,11 +19,13 @@ from typing import Any
 
 from hearth.agent.case import build_case
 from hearth.agent.planner import run_batch_planner, run_planner
+from hearth.agent.questions import QuestionStore, apply_answers, question_for
 from hearth.agent.verify import verify
 from hearth.clock import iso, utcnow
 from hearth.config import fallback_models
 from hearth.connectors.mail import Mailer
 from hearth.extract.extractor import extract
+from hearth.extract.schemas import BillFacts, CallFacts, RenewalFacts
 from hearth.household import Household
 from hearth.intake import IntakeError, IntakeResult, Kind, ingest
 from hearth.intake.csvparse import CsvDoc
@@ -70,6 +72,8 @@ class Hearth:
         household = Household.load(self.settings.household_path)
         # Real mode has no portal or bank adapter for real suppliers: email and reminders only.
         self.household = household.without_adapters() if self.real else household
+        self.questions = QuestionStore(services.conn)
+        self.household.aliases = self.questions.aliases()
         set_currency(self.household.currency)
         self.ledger = Ledger(services.conn, self.settings.out_dir)
         self.endpoints = (
@@ -187,7 +191,9 @@ class Hearth:
 
     # --- one document -------------------------------------------------------------------
 
-    async def process(self, path: Path) -> RunSummary:
+    async def process(self, path: Path, resume: dict[str, Any] | None = None) -> RunSummary:
+        """Handle one document. `resume` is an answered question: the run picks up the
+        facts already read from the document and carries on with the answer."""
         started = time.monotonic()
         path = Path(path)
         try:
@@ -217,7 +223,7 @@ class Hearth:
         doc_type = "unknown"
         paused = False
         try:
-            doc_type = await self._run(ctx, intake)
+            doc_type = await self._run(ctx, intake, resume)
         except Killed as exc:
             ctx.emit("run_killed", reason=str(exc))
             ctx.finish(RunStatus.KILLED, f"stopped by the kill switch: {exc}")
@@ -261,7 +267,8 @@ class Hearth:
             watcher.cancel()
             if earlier and not paused and ctx.status is not RunStatus.KILLED:
                 self._unpause(intake.sha256, ctx.run_id)
-            if ctx.status is not RunStatus.KILLED and not paused:
+            asked = ctx.status is RunStatus.AWAITING_ANSWER
+            if ctx.status is not RunStatus.KILLED and not paused and not asked:
                 self.services.conn.execute(
                     "INSERT OR IGNORE INTO documents (sha256, path, first_run_id, seen_at)"
                     " VALUES (?, ?, ?, ?)",
@@ -362,7 +369,22 @@ class Hearth:
             round(time.monotonic() - started, 2),
         )
 
-    async def _run(self, ctx: RunContext, intake: IntakeResult) -> str:
+    def record_answer(self, question_id: str, answer: str, by: str) -> dict[str, Any]:
+        """Check and store the household's answer (one of the choices, or refused)."""
+        q = self.questions.answer(question_id, answer, by)
+        self.household.aliases = self.questions.aliases()
+        return q
+
+    async def resume(self, q: dict[str, Any]) -> RunSummary:
+        """Finish the document a question paused, using the answer."""
+        return await self.process(Path(q["path"]), resume=q)
+
+    async def answer(self, question_id: str, answer: str, by: str) -> RunSummary:
+        return await self.resume(self.record_answer(question_id, answer, by))
+
+    async def _run(
+        self, ctx: RunContext, intake: IntakeResult, resume: dict[str, Any] | None = None
+    ) -> str:
         today = self.today()
         ctx.artifacts["doc"] = {"sha256": intake.sha256, "path": intake.path}
 
@@ -385,7 +407,23 @@ class Hearth:
         facts_obj: Any = None
         summary, uncertainties, withheld = "", [], 0
         bank = analyse_bank(intake.parsed) if isinstance(intake.parsed, CsvDoc) else None
-        if bank is not None:
+        if resume is not None:
+            # Carry on from the facts read last time; the model does not read it again.
+            ext = resume["extraction"]
+            doc_type, summary = ext["doc_type"], ext["summary"]
+            withheld, uncertainties = ext["withheld"], ext["uncertainties"]
+            schema = {"renewal_offer": RenewalFacts, "bill": BillFacts, "call_note": CallFacts}
+            facts_obj = schema[doc_type].model_validate(ext["facts"]) if ext["facts"] else None
+            ctx.emit(
+                "resumed_with_answer",
+                Actor.HUMAN,
+                question_id=resume["id"],
+                question=resume["prompt"],
+                answer=resume["answer"],
+                answered_by=resume["answered_by"],
+                previous_run=resume["run_id"],
+            )
+        elif bank is not None:
             doc_type = "bank_statement"
             summary = f"bank export with {len(intake.parsed.rows)} rows"
         elif intake.kind in (Kind.UNKNOWN, Kind.CSV) or not intake.visible_text.strip():
@@ -417,6 +455,15 @@ class Hearth:
                 facts=facts_obj.model_dump(mode="json") if facts_obj else None,
                 uncertainties=uncertainties,
             )
+        extraction = {
+            "doc_type": doc_type,
+            "summary": summary,
+            "withheld": withheld,
+            "uncertainties": uncertainties,
+            "facts": facts_obj.model_dump(mode="json") if facts_obj is not None else None,
+        }
+        answers = self.questions.answers_for(intake.sha256)
+        facts_obj = apply_answers(doc_type, facts_obj, answers)
         ctx.artifacts["doc_type"] = doc_type
         ctx.artifacts["facts"] = facts_obj
 
@@ -444,6 +491,11 @@ class Hearth:
         else:
             analysis = analyse_filed(intake, withheld)
         ctx.artifacts["analysis"] = analysis
+        if hasattr(analysis, "findings"):
+            for kind, given in answers.items():
+                analysis.findings.append(
+                    Finding("household_answered", "info", f"{kind.replace('_', ' ')}: {given}")
+                )
         findings = [f.to_dict() for f in getattr(analysis, "findings", [])]
         account = getattr(analysis, "account", None)
         ctx.emit(
@@ -453,6 +505,45 @@ class Hearth:
             analysis=analysis.to_dict() if analysis is not None else None,
             findings=findings,
         )
+
+        # 3b. not ours, or unclear: file it, or ask one question and stop here -----------------
+        name = Path(intake.path).name
+        match = getattr(analysis, "match", None)
+        if match is not None and match.by == "household_said_no":
+            self.ledger.add_brief_item(
+                ctx.run_id, "done", "info", f"Filed {name}", f"{match.problem}; no action taken."
+            )
+            ctx.finish(RunStatus.DONE, "filed: the household said this is not their account")
+            return doc_type
+        question = question_for(doc_type, analysis, facts_obj, answers)
+        if question is not None:
+            qid = self.questions.ask(
+                ctx.run_id,
+                intake.sha256,
+                Path(intake.path).resolve().as_posix(),
+                question,
+                extraction,
+            )
+            ctx.emit(
+                "question_asked",
+                Actor.CODE,
+                question_id=qid,
+                kind=question.kind,
+                question=question.prompt,
+                options=question.options,
+            )
+            self.ledger.add_brief_item(
+                ctx.run_id,
+                "action_needed",
+                "info",
+                f"Question: {question.prompt}"[:90],
+                f"About {name}. Choose {' / '.join(question.options)} on the dashboard"
+                f' (Approvals), or run: hearth answer {qid} "<choice>". Hearth finishes'
+                " the job by itself once you answer.",
+            )
+            await self.notify(ctx)
+            ctx.finish(RunStatus.AWAITING_ANSWER, f"asked: {question.prompt}")
+            return doc_type
 
         # 4. plan and act ------------------------------------------------------------------
         ctx.set_stage(Stage.PLAN)

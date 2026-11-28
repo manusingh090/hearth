@@ -24,6 +24,7 @@ from hearth.runtime.redact import SecretVault
 class RunStatus(StrEnum):
     RUNNING = "running"
     AWAITING_APPROVAL = "awaiting_approval"
+    AWAITING_ANSWER = "awaiting_answer"
     DONE = "done"
     NEEDS_HUMAN = "needs_human"
     FAILED = "failed"

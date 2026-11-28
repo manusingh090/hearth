@@ -50,6 +50,7 @@ SEVERITY_STYLE = {"high": "bold red", "warn": "yellow", "info": "cyan"}
 STATUS_STYLE = {
     "done": "green",
     "awaiting_approval": "cyan",
+    "awaiting_answer": "cyan",
     "needs_human": "yellow",
     "failed": "red",
     "killed": "bold red",
@@ -773,6 +774,46 @@ def inspect(path: Path = typer.Argument(..., exists=True, dir_okay=False)) -> No
 
 
 # --- approvals and the kill switch ------------------------------------------------
+
+
+@app.command()
+def questions() -> None:
+    """List the questions Hearth is waiting for you to answer."""
+    from hearth.agent.questions import QuestionStore
+
+    svc = _services()
+    items = QuestionStore(svc.conn).pending()
+    if not items:
+        console.print("No questions waiting.")
+        return
+    table = Table(title="Questions")
+    table.add_column("Id", no_wrap=True)
+    for col in ("Question", "Choices", "About"):
+        table.add_column(col, overflow="fold")
+    for q in items:
+        table.add_row(
+            q["id"],
+            escape(q["prompt"]),
+            escape(" / ".join(q["options"])),
+            escape(Path(q["path"]).name),
+        )
+    console.print(table)
+    console.print('Answer with: hearth answer <id> "<choice>"')
+
+
+@app.command()
+def answer(question_id: str, choice: str) -> None:
+    """Answer a question; Hearth then finishes that document by itself."""
+    from hearth.agent.questions import QuestionError
+
+    async def job(rt: Any) -> Any:
+        return await rt.hearth.answer(question_id, choice, by="human:cli")
+
+    try:
+        result = _with_runtime(job)
+    except QuestionError as exc:
+        _fail(str(exc))
+    _summary_table([result])
 
 
 @app.command()

@@ -29,6 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from hearth.agent.actions import execute_approval
+from hearth.agent.questions import QuestionError
 from hearth.app import (
     FOLLOW_UP_EVERY_S,
     RETRY_CHECK_EVERY_S,
@@ -53,6 +54,10 @@ STATIC = Path(__file__).parent / "static"
 
 class KillIn(BaseModel):
     reason: str = "stopped from the dashboard"
+
+
+class AnswerIn(BaseModel):
+    answer: str
 
 
 class FollowUpIn(BaseModel):
@@ -313,6 +318,18 @@ def create_dashboard(
                 "status_counts": counts,
             },
             "members": hearth.household.members,
+            "questions": [
+                {
+                    "id": q["id"],
+                    "run_id": q["run_id"],
+                    "kind": q["kind"],
+                    "prompt": q["prompt"],
+                    "options": q["options"],
+                    "file": Path(q["path"]).name,
+                    "created_at": q["created_at"],
+                }
+                for q in hearth.questions.pending()
+            ],
             "hearth_mode": cur.hearth_mode,
             "mail": {
                 "reading": cur.real and cur.mail_ready,
@@ -414,6 +431,30 @@ def create_dashboard(
             n += 1
         dest.write_bytes(raw)
         return {"saved": dest.name, "model_ready": model_ready}
+
+    @app.post("/api/questions/{question_id}/answer")
+    async def answer(question_id: str, body: AnswerIn, request: Request) -> dict[str, Any]:
+        """Answer a question; Hearth then finishes that document by itself."""
+        guard(request)
+        runtime = rt["runtime"]
+        if runtime.services.kill.engaged():
+            raise HTTPException(409, "kill switch is engaged")
+        if busy["label"]:
+            raise HTTPException(409, f"busy: {busy['label']}; try again in a moment")
+        try:
+            q = runtime.hearth.record_answer(question_id, body.answer, by="human:dashboard")
+        except QuestionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+        async def go() -> None:
+            busy["label"] = f"finishing {Path(q['path']).name}"
+            try:
+                await runtime.hearth.resume(q)
+            finally:
+                busy["label"] = None
+
+        busy["task"] = asyncio.create_task(go())
+        return {"answered": question_id, "answer": q["answer"]}
 
     @app.post("/api/followups")
     async def followups(body: FollowUpIn, request: Request) -> dict[str, Any]:

@@ -45,6 +45,7 @@ The demo and the Trap Pack only run in sandbox mode, so they can never touch you
 | `uv run hearth dashboard` | The dashboard shows a red **REAL** badge. It checks your mailbox every 10 minutes (`HEARTH_MAIL_POLL_MINUTES`) and handles what it finds. **Check mail now** checks straight away |
 | `uv run hearth mail` | Check the mailbox once and handle new bills and renewals, with a live log |
 | `uv run hearth watch` | Keep running in a terminal: check the mailbox on a timer and watch `inbox/` |
+| `uv run hearth questions` · `hearth answer <id> "<choice>"` | When a bill or letter is unclear, Hearth asks one question (also by email to you); answer it and Hearth finishes the job |
 | `uv run hearth tick` | Follow up now on bills, claims, renewals and approvals (the dashboard and `watch` do this every hour) |
 | `uv run hearth approvals` · `hearth approve <id>` | See what is waiting for you. Approving a supplier email sends exactly that email |
 | `uv run hearth mode sandbox` · `hearth mode real` | Switch back and forth |
