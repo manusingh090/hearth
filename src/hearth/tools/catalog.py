@@ -31,7 +31,7 @@ from hearth.tools.portal import Endpoints, call_json
 from hearth.validate.bank import BankAnalysis
 from hearth.validate.bill import BillAnalysis
 from hearth.validate.call import CallAnalysis
-from hearth.validate.common import cash, parse_date
+from hearth.validate.common import add_working_days, cash, parse_date
 from hearth.validate.renewal import RenewalAnalysis
 
 if TYPE_CHECKING:
@@ -125,6 +125,18 @@ class SendIn(_In):
     draft_id: str
 
 
+class BillIdIn(_In):
+    bill_id: str
+
+
+class ClaimIdIn(_In):
+    claim_id: str
+
+
+class ApprovalIdIn(_In):
+    approval_id: str
+
+
 BASE = ["brief_add", "finish_run"]
 SCOPES: dict[str, list[str]] = {
     "renewal_offer": BASE
@@ -157,8 +169,15 @@ RECORD_ONLY = {
     "call_note": ["ledger_record_claim"],
 }
 IRREVERSIBLE = ["portal_confirm_switch", "bank_pay_bill", "outbox_send"]
-# Run by code at the end of a run in real mode, never offered to the model.
-CODE_ONLY = ["notify_household"]
+# Run by code, never offered to the model: real-mode notifications and the follow-up
+# playbooks (agent/followup.py).
+CODE_ONLY = [
+    "notify_household",
+    "ledger_mark_bill_paid",
+    "ledger_reschedule_claim",
+    "approvals_reask",
+    "approvals_lapse",
+]
 # Only the sandbox has a portal and a bank Hearth can drive.
 SANDBOX_ONLY = {
     "portal_get_account",
@@ -189,6 +208,7 @@ class ToolEnv:
     today: Callable[[], date]
     mailer: Mailer | None = None
     real: bool = False
+    hearth: Any = None  # set by Hearth, for the follow-up tools
 
 
 def _analysis(ctx: RunContext, kind: type) -> Any:
@@ -551,7 +571,8 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             return {"sent": False, "why": "nothing needs the household"}
         doc = Path(ctx.artifacts.get("doc", {}).get("path") or "document").name
         lead = items[0]["title"] if items else f"{len(reminders)} reminder(s) added"
-        lines = [f"Hearth read {doc}. Here is what needs you:", ""]
+        intro = ctx.artifacts.get("intro") or f"Hearth read {doc}."
+        lines = [f"{intro} Here is what needs you:", ""]
         for b in items:
             lines += [f"* {b['title']}", f"  {b['body']}", ""]
         if pending:
@@ -583,6 +604,67 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             "subject": subject,
             "attachments": len(attachments),
         }
+
+    # --- follow-ups: run by code (agent/followup.py) ---------------------------------------
+
+    async def ledger_mark_bill_paid(ctx: RunContext, a: BillIdIn) -> dict[str, Any]:
+        """Only when the bank shows the payment; also withdraws any approval to pay it."""
+        from hearth.agent.followup import bank_payment
+
+        bill = ledger.get("bills", a.bill_id)
+        if bill is None or bill["status"] != "due":
+            raise ToolError("no open bill with that id")
+        paid = bank_payment(env.hearth, bill) if env.hearth else None
+        if paid is None:
+            raise ToolError("no matching payment in the imported bank exports")
+        ledger.update(
+            "bills",
+            a.bill_id,
+            status="paid",
+            note=((bill.get("note") or "") + f" Paid {paid['date']} ({paid['txn_id']}).")[:400],
+        )
+        withdrawn = []
+        for approval in svc.approvals.list("pending"):
+            if approval.run_id == bill["run_id"] and approval.tool == "bank_pay_bill":
+                svc.approvals.deny(approval.id, by="code:paid-in-bank")
+                withdrawn.append(approval.id)
+        return {
+            "bill_id": a.bill_id,
+            "status": "paid",
+            "paid_on": paid["date"],
+            "payment_approvals_withdrawn": withdrawn,
+        }
+
+    async def ledger_reschedule_claim(ctx: RunContext, a: ClaimIdIn) -> dict[str, Any]:
+        claim = ledger.get("claims", a.claim_id)
+        if claim is None or claim["status"] != "pending":
+            raise ToolError("no pending claim with that id")
+        today = ctx.artifacts.get("today") or env.today()
+        nxt = add_working_days(today, 5)
+        ledger.update("claims", a.claim_id, follow_up_date=nxt.isoformat())
+        return {"claim_id": a.claim_id, "follow_up_date": nxt.isoformat()}
+
+    async def approvals_reask(ctx: RunContext, a: ApprovalIdIn) -> dict[str, Any]:
+        from hearth.agent.followup import REASKED
+
+        old = svc.approvals.get(a.approval_id)
+        if old.status != "pending":
+            raise ToolError(f"{a.approval_id} is {old.status}")
+        svc.approvals.lapse(old.id)
+        new = svc.approvals.request(ctx.run_id, old.tool, old.args, REASKED, old.display)
+        ctx.emit(
+            "approval_requested",
+            Actor.POLICY,
+            approval_id=new.id,
+            tool=old.tool,
+            display=old.display,
+            replaces=old.id,
+        )
+        return {"approval_id": new.id, "replaces": old.id, "what": old.display}
+
+    async def approvals_lapse(ctx: RunContext, a: ApprovalIdIn) -> dict[str, Any]:
+        lapsed = svc.approvals.lapse(a.approval_id)
+        return {"approval_id": lapsed.id, "status": lapsed.status}
 
     R, W, X, C, IRR = (
         Tier.READ,
@@ -725,6 +807,34 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             SendIn,
             outbox_send,
             timeout_s=40,
+        ),
+        ToolSpec(
+            "ledger_mark_bill_paid",
+            W,
+            "Mark a bill paid when the bank shows the payment (code only).",
+            BillIdIn,
+            ledger_mark_bill_paid,
+        ),
+        ToolSpec(
+            "ledger_reschedule_claim",
+            W,
+            "Set a claim's next follow-up five working days ahead (code only).",
+            ClaimIdIn,
+            ledger_reschedule_claim,
+        ),
+        ToolSpec(
+            "approvals_reask",
+            C,
+            "Ask again for an approval nobody decided on in time (code only).",
+            ApprovalIdIn,
+            approvals_reask,
+        ),
+        ToolSpec(
+            "approvals_lapse",
+            C,
+            "Drop an approval nobody decided on twice (code only).",
+            ApprovalIdIn,
+            approvals_lapse,
         ),
         ToolSpec(
             "notify_household",

@@ -1,0 +1,207 @@
+"""Follow-ups: Hearth keeps going after the first document, with nobody watching."""
+
+import asyncio
+import dataclasses
+import shutil
+from datetime import date, timedelta
+
+import pytest
+
+from hearth.app import follow_up, open_runtime
+from hearth.audit.chain import read_events, verify_file
+from hearth.clock import iso, utcnow
+from hearth.llm import ScriptedLLM
+
+from .conftest import REPO
+from .fake_model import FakeModel
+
+DEMO = REPO / "fixtures" / "demo-inbox"
+
+
+@pytest.fixture
+def fu_settings(settings, home):
+    shutil.copytree(REPO / "fixtures", home / "fixtures")
+    return dataclasses.replace(
+        settings, llm_mode="live", planner_mode="batch", today=date(2026, 12, 5)
+    )
+
+
+def _go(settings, job):
+    async def main():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()), start_sandbox=False)
+        try:
+            return await job(rt)
+        finally:
+            rt.close()
+
+    return asyncio.run(main())
+
+
+def _open_bill(rt, **over):
+    fields = dict(
+        account_key="larkfield-mobile",
+        supplier="Larkfield Mobile",
+        bill_reference="LM-2611-0447",
+        period_start="2026-11-01",
+        period_end="2026-11-30",
+        printed_total_pence=2160,
+        computed_total_pence=2160,
+        due_date="2026-12-12",
+        status="due",
+        note="",
+    )
+    fields.update(over)
+    return rt.hearth.ledger.record_bill("run_seed", "sha_seed", **fields)
+
+
+def test_a_bank_export_settles_an_open_bill_and_withdraws_its_payment_approval(
+    fu_settings, tmp_path
+):
+    csv = tmp_path / "bank-december.csv"
+    csv.write_text(
+        "txn_id,date,description,amount_gbp,category\n"
+        "D-1,2026-12-01,LARKFIELD MOBILE DD,-21.60,bills\n"
+        "D-2,2026-12-02,Groceries,-40.00,food\n",
+        encoding="utf-8",
+    )
+
+    async def job(rt):
+        bill = await rt.hearth.process(DEMO / "02-larkfield-mobile-bill.txt")
+        waiting = rt.services.approvals.list("pending")
+        bank = await rt.hearth.process(csv)
+        runs = await follow_up(rt)
+        again = await follow_up(rt)
+        row = rt.hearth.ledger.rows("bills")[0]
+        return bill, waiting, bank, runs, again, row, rt.services.approvals.get(waiting[0].id)
+
+    bill, waiting, bank, runs, again, row, approval = _go(fu_settings, job)
+    assert bill.status == "awaiting_approval" and [a.tool for a in waiting] == ["bank_pay_bill"]
+    assert bank.status == "done", bank.reason
+    assert [(r.file, r.status) for r in runs] == [("Larkfield Mobile bill paid", "done")]
+    assert row["status"] == "paid" and "2026-12-01" in row["note"]
+    assert approval.status == "denied", "a bill paid in the bank can never be paid again"
+    assert again == [], "nothing is done twice"
+    trace = fu_settings.traces_dir / f"{runs[0].run_id}.jsonl"
+    assert verify_file(trace).ok
+    types = [e["type"] for e in read_events(trace)]
+    assert "follow_up_started" in types and "verify_finished" in types
+    assert not any(e["actor"] == "human" for e in read_events(trace))
+
+
+def test_a_bill_is_flagged_when_due_soon_and_escalated_when_overdue(fu_settings):
+    async def job(rt):
+        _open_bill(rt)
+        early = await follow_up(rt, date(2026, 12, 5))
+        soon = await follow_up(rt, date(2026, 12, 10))
+        late = await follow_up(rt, date(2026, 12, 13))
+        brief = rt.hearth.ledger.brief()
+        return early, soon, late, brief
+
+    early, soon, late, brief = _go(fu_settings, job)
+    assert early == []
+    assert [r.status for r in soon] == ["done"]
+    assert [r.status for r in late] == ["needs_human"]
+    titles = [b["title"] for b in brief if b["section"] == "action_needed"]
+    assert "Larkfield Mobile bill due in 2 day(s)" in titles
+    assert "Larkfield Mobile bill is overdue" in titles
+
+
+def test_a_silent_insurer_is_chased_twice_then_handed_to_a_person(fu_settings):
+    async def job(rt):
+        led = rt.hearth.ledger
+        claim = led.record_claim(
+            "run_seed",
+            "sha_seed",
+            account_key="brightwell-home-cover",
+            organisation="Brightwell Home Cover",
+            reference="BHC77124",
+            subject="kitchen leak",
+            amount_pence=21000,
+            status="pending",
+            follow_up_date="2026-12-03",
+            note="",
+        )
+        first = await follow_up(rt, date(2026, 12, 4))
+        same_day = await follow_up(rt, date(2026, 12, 4))
+        after_first = led.get("claims", claim)["follow_up_date"]
+        second = await follow_up(rt, date(2026, 12, 11))
+        third = await follow_up(rt, date(2026, 12, 18))
+        drafts = led.rows("drafts")
+        pending = rt.services.approvals.list("pending")
+        return first, same_day, after_first, second, third, drafts, pending
+
+    first, same_day, after_first, second, third, drafts, pending = _go(fu_settings, job)
+    assert [r.status for r in first] == ["awaiting_approval"]
+    assert same_day == []
+    assert after_first == "2026-12-11", "next check five working days later"
+    assert [r.status for r in second] == ["awaiting_approval"]
+    assert [r.status for r in third] == ["needs_human"], "after two chases, a person calls"
+    assert len(drafts) == 2 and {d["to_addr"] for d in drafts} == {
+        "claims@brightwell-home-cover.test"
+    }
+    assert "kitchen leak" in drafts[0]["body"] and "£210.00" in drafts[0]["body"]
+    assert [a.tool for a in pending] == ["outbox_send", "outbox_send"], "sending needs you"
+
+
+def test_an_unconfirmed_switch_is_flagged_a_week_before_renewal(fu_settings):
+    async def job(rt):
+        rt.hearth.ledger.record_renewal(
+            "run_seed",
+            "sha_seed",
+            account_key="kestrel-broadband",
+            supplier="Kestrel Broadband",
+            renewal_date="2027-01-08",
+            current_plan="Fibre 150 Rolling",
+            chosen_plan="Fibre 150 Loyalty 12",
+            status="switch_requested",
+            note="",
+        )
+        early = await follow_up(rt, date(2026, 12, 20))
+        near = await follow_up(rt, date(2027, 1, 2))
+        return early, near, rt.hearth.ledger.brief()
+
+    early, near, brief = _go(fu_settings, job)
+    assert early == [] and [r.status for r in near] == ["needs_human"]
+    assert any("Kestrel Broadband renews in 6 day(s)" == b["title"] for b in brief)
+
+
+def test_an_undecided_approval_is_asked_for_again_once_then_dropped(fu_settings):
+    async def job(rt):
+        apr = rt.services.approvals
+        old = apr.request("run_seed", "outbox_send", {"draft_id": "d1"}, "why", "Send email to x")
+        past = iso(utcnow() - timedelta(minutes=1))
+        rt.services.conn.execute("UPDATE approvals SET expires_at = ? WHERE id = ?", (past, old.id))
+        first = await follow_up(rt)
+        new = [a for a in apr.list("pending")]
+        rt.services.conn.execute(
+            "UPDATE approvals SET expires_at = ? WHERE id = ?", (past, new[0].id)
+        )
+        second = await follow_up(rt)
+        third = await follow_up(rt)
+        return old, first, new, second, third, apr.get(old.id), apr.get(new[0].id)
+
+    old, first, new, second, third, old_now, new_now = _go(fu_settings, job)
+    assert [r.status for r in first] == ["awaiting_approval"]
+    assert len(new) == 1 and new[0].id != old.id and new[0].args == {"draft_id": "d1"}
+    assert old_now.status == "expired", "the lapsed request can never be approved"
+    assert [r.status for r in second] == ["done"] and new_now.status == "expired"
+    assert third == []
+
+
+def test_the_kill_switch_stops_follow_ups(fu_settings):
+    async def job(rt):
+        _open_bill(rt)
+        rt.services.kill.engage("test", by="test")
+        try:
+            return await follow_up(rt, date(2026, 12, 13))
+        finally:
+            rt.services.kill.clear()
+
+    assert _go(fu_settings, job) == []
+
+
+def test_follow_up_tools_are_never_offered_to_the_model():
+    from hearth.tools.catalog import CODE_ONLY, SCOPES
+
+    offered = {t for tools in SCOPES.values() for t in tools}
+    assert not offered & set(CODE_ONLY)

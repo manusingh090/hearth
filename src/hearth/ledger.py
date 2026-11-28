@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS drafts (
     subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL,
     sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS follow_ups (
+    key TEXT PRIMARY KEY, kind TEXT NOT NULL, run_id TEXT, done_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS brief_items (
     id TEXT PRIMARY KEY, run_id TEXT, section TEXT NOT NULL, severity TEXT NOT NULL,
     title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
@@ -126,6 +129,16 @@ class Ledger:
                 **fields,
             },
         )
+
+    def follow_up_keys(self) -> set[str]:
+        return {r[0] for r in self.conn.execute("SELECT key FROM follow_ups")}
+
+    def record_follow_up(self, key: str, kind: str, run_id: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO follow_ups (key, kind, run_id, done_at) VALUES (?, ?, ?, ?)",
+                (key, kind, run_id, iso(utcnow())),
+            )
 
     def update(self, table: str, row_id: str, **fields: Any) -> None:
         if table not in ("bills", "renewals", "claims", "drafts"):

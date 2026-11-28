@@ -351,10 +351,12 @@ def models() -> None:
 @app.command()
 def run(paths: list[Path] = typer.Argument(..., exists=True, dir_okay=False)) -> None:
     """Process documents now, unattended, with a live log."""
-    from hearth.app import process_all
+    from hearth.app import follow_up, process_all
 
-    results = _with_runtime(lambda rt: process_all(rt, paths))
-    _summary_table(results)
+    async def job(rt: Any) -> list[Any]:
+        return await process_all(rt, paths) + await follow_up(rt)
+
+    _summary_table(_with_runtime(job))
 
 
 @app.command()
@@ -374,7 +376,9 @@ def demo(
     console.print(f"Dropped {len(paths)} documents into inbox/. Hands off the keyboard.")
 
     async def job(rt: Any) -> tuple[list[Any], list[Any]]:
-        results = await process_all(rt, paths)
+        from hearth.app import follow_up
+
+        results = await process_all(rt, paths) + await follow_up(rt)
         return results, rt.services.approvals.list("pending")
 
     results, pending = _with_runtime(job)
@@ -414,10 +418,23 @@ def watch() -> None:
                 console.print(f"[yellow]mail check failed[/yellow]: {escape(str(exc))}")
             await asyncio.sleep(rt.settings.mail_poll_minutes * 60)
 
+    async def hourly(rt: Any) -> None:
+        from hearth.app import FOLLOW_UP_EVERY_S, follow_up
+
+        while True:
+            await asyncio.sleep(FOLLOW_UP_EVERY_S)
+            done = await follow_up(rt)
+            if done:
+                _summary_table(done)
+
     async def job(rt: Any) -> None:
+        from hearth.app import follow_up
+
         inbox = rt.settings.inbox_dir
         inbox.mkdir(parents=True, exist_ok=True)
         await process_all(rt, inbox_files(inbox))
+        await follow_up(rt)
+        follow_task = asyncio.create_task(hourly(rt))
         mail_task = None
         if rt.settings.real:
             mail_task = asyncio.create_task(poll_mail(rt))
@@ -429,6 +446,7 @@ def watch() -> None:
         try:
             await _follow_inbox(rt, inbox)
         finally:
+            follow_task.cancel()
             if mail_task:
                 mail_task.cancel()
 
@@ -437,12 +455,44 @@ def watch() -> None:
             new = sorted({Path(p) for c, p in changes if c in (Change.added, Change.modified)})
             ready = [p for p in new if p.exists() and p in inbox_files(inbox)]
             if ready:
+                from hearth.app import follow_up
+
                 await process_all(rt, ready)
+                await follow_up(rt)
 
     try:
         _with_runtime(job)
     except KeyboardInterrupt:
         console.print("stopped watching")
+
+
+@app.command()
+def tick(
+    as_of: str = typer.Option(
+        None, "--as-of", help="Sandbox only: pretend today is this date (YYYY-MM-DD), for demos."
+    ),
+) -> None:
+    """Follow up on everything open: paid bills, due dates, claims, renewals, approvals."""
+    import os
+    from datetime import date
+
+    from hearth.app import follow_up
+
+    day = None
+    if as_of:
+        if load_settings().real:
+            _fail("--as-of is for the sandbox; real mode always uses the real date")
+        try:
+            day = date.fromisoformat(as_of)
+        except ValueError:
+            _fail(f"--as-of {as_of!r} is not a YYYY-MM-DD date")
+        os.environ["HEARTH_TODAY"] = day.isoformat()
+
+    results = _with_runtime(lambda rt: follow_up(rt, day))
+    if not results:
+        console.print("Nothing is due. Hearth checked bills, claims, renewals and approvals.")
+        return
+    _summary_table(results)
 
 
 @app.command()

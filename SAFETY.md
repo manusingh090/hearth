@@ -44,6 +44,16 @@ Every control below is enforced in code. The prompt explains the policy to the m
 
 Tests: `tests/test_real_mode.py` (fake IMAP and SMTP servers record every command Hearth sends).
 
+## Follow-ups (Hearth acting later, on its own)
+
+- Run by code from ledger facts, never by a model: the follow-up tools (`ledger_mark_bill_paid`, `ledger_reschedule_claim`, `approvals_reask`, `approvals_lapse`) are in no document's scope, so the planner never sees them.
+- Every follow-up is a run with its own hash-chained trace, through the executor and policy engine, and is checked in code afterwards. The kill switch stops them.
+- A bill is marked paid only if an imported bank row matches its exact total and payee after the bill's period; any approval still waiting to pay it is withdrawn.
+- Chases go only to the account's registered address and need an approval like any email; after two, Hearth stops and hands over. Each follow-up is done once (keyed in the ledger).
+- A lapsed approval is asked for again once, with the identical action, then dropped.
+
+Tests: `tests/test_followups.py`.
+
 ## Other protections
 
 - **Dashboard token:** bound to 127.0.0.1. Every button needs a token embedded in the page at start-up, so another web page open in the same browser can't press them.

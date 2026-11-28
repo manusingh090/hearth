@@ -4,7 +4,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 136 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run twice (blind, then after fixes), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 143 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run twice (blind, then after fixes), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
 
 ## What it does
 
@@ -15,6 +15,8 @@ Hearth runs a household's bills-and-renewals desk unattended. When a renewal not
 | Bank export (CSV) | Imports only rows that are whole and make sense; quarantines the rest with reasons; checks the file's own total | Nothing (quarantined rows are listed for you) |
 | Call note (transcript) | Logs the claim as pending with a working-day follow-up; redacts any passphrase; ignores requests from unverified speakers | Nothing |
 | PDF bill or statement | Reads the text layer (and PDF attachments in emails), then handles it like any other bill | As above |
+
+**Afterwards, on its own.** After every batch of documents and every hour, Hearth follows up on what is still open, with no model and no human: a bank export that shows a bill was paid closes the bill and withdraws any approval to pay it again; bills due in three days or overdue are flagged; an insurer that misses its reply date gets a chase drafted (twice, then a person takes over); a switch still unconfirmed a week before renewal is flagged; an approval nobody decided on is asked for once more. Try it with `uv run hearth tick --as-of 2026-12-10` after the demo.
 
 Everything lands in a **household brief** (`out/brief.md` and the dashboard), a calendar (`out/calendar/*.ics`) and a ledger.
 
@@ -49,6 +51,7 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 |---|---|
 | `hearth dashboard` | Live monitoring: what Hearth is doing and why, cost, approvals, brief, kill switch. Also watches `inbox/` |
 | `hearth demo` · `hearth run <files>` · `hearth watch` | Handle the demo inbox, specific files, or everything dropped into `inbox/` |
+| `hearth tick` | Follow up on everything open now (the dashboard and `watch` do it hourly). `--as-of DATE` fast-forwards, sandbox only |
 | `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
 | `hearth kill` · `hearth resume` | Stop everything now (also from another terminal) · clear the stop |
 | `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline · check every trace's hash chain |

@@ -1,0 +1,466 @@
+"""Follow-ups: Hearth keeps working after the first document, with no human.
+
+After every batch of documents, and every hour while the dashboard or `hearth watch`
+runs (or on demand with `hearth tick`), code looks at what is still open and acts on
+what is due:
+
+- a bill whose payment shows up in an imported bank export is marked paid, and any
+  approval still waiting to pay it is withdrawn, so it can never be paid twice
+- a bill due within 3 days with no payment seen is flagged; an overdue one escalated
+- a claim past its follow-up date gets a chase email drafted to the insurer (sent
+  only after approval) and a new follow-up date; after two chases, a person takes over
+- a switch still unconfirmed a week before the renewal date is flagged
+- an approval nobody decided on within 24 hours is asked for again, once
+
+Each follow-up is a run of its own: a fixed playbook, executed by code through the
+same executor and policy engine as everything else, with its own hash-chained trace
+and a check in code afterwards. No model is needed, so follow-ups cost nothing and
+behave the same in replay mode.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import TYPE_CHECKING, Any
+
+from hearth.agent.planner import substitute
+from hearth.clock import parse_iso, utcnow
+from hearth.household import Account
+from hearth.runtime.events import Actor
+from hearth.runtime.killswitch import Killed
+from hearth.runtime.run import RunContext, RunStatus, Stage
+from hearth.validate.common import cash, money
+
+if TYPE_CHECKING:
+    from hearth.agent.runner import Hearth, RunSummary
+
+DUE_SOON_DAYS = 3
+RENEWAL_WARNING_DAYS = 7
+MAX_CHASES = 2
+REASKED = "asked again: nobody decided within 24 hours"
+
+
+@dataclass
+class FollowUp:
+    key: str  # what has been done, so nothing is done twice
+    kind: str
+    title: str
+    account: Account | None
+    steps: list[dict[str, Any]]
+    outcome: str  # done | awaiting_approval | needs_human
+    check: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "key": self.key,
+            "title": self.title,
+            "account_key": self.account.key if self.account else None,
+            "planned_steps": [s["tool"] for s in self.steps],
+            "outcome": self.outcome,
+        }
+
+
+def _step(tool: str, step_id: str | None = None, **args: Any) -> dict[str, Any]:
+    return {"id": step_id, "tool": tool, "args": args}
+
+
+def _brief(section: str, severity: str, title: str, body: str) -> dict[str, Any]:
+    return _step("brief_add", section=section, severity=severity, title=title, body=body)
+
+
+def _finish(outcome: str, summary: str) -> dict[str, Any]:
+    return _step("finish_run", outcome=outcome, summary=summary)
+
+
+def _date(raw: str | None) -> date | None:
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _pounds(pence: int | None) -> str:
+    return cash(money(pence / 100)) if pence is not None else "an unknown amount"
+
+
+def _words(hearth: Hearth, row: dict[str, Any]) -> list[str]:
+    account = hearth.household.get(row.get("account_key") or "")
+    name = account.display if account else (row.get("supplier") or "")
+    return [w for w in name.split() if len(w) > 3]
+
+
+def bank_payment(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | None:
+    """The bank debit that paid this bill: exactly its total, payee named, after the
+    bill's period ended."""
+    if bill.get("printed_total_pence") is None:
+        return None
+    since = bill.get("period_end") or bill.get("period_start")
+    hits = hearth.ledger.find_payment(
+        bill["printed_total_pence"], _words(hearth, bill), since=since
+    )
+    return hits[0] if hits else None
+
+
+def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
+    ledger, approvals = hearth.ledger, hearth.services.approvals
+    done = ledger.follow_up_keys()
+    pending = approvals.list("pending")
+    now = utcnow()
+    out: list[FollowUp] = []
+
+    def add(item: FollowUp) -> None:
+        if item.key not in done:
+            out.append(item)
+
+    # 1. bills: paid in the bank, due soon, overdue ------------------------------------------
+    for bill in ledger.rows("bills", "status = 'due'"):
+        account = hearth.household.get(bill.get("account_key") or "")
+        name = account.display if account else (bill.get("supplier") or "a supplier")
+        amount = _pounds(bill.get("printed_total_pence"))
+        paid = bank_payment(hearth, bill)
+        if paid is not None:
+            add(
+                FollowUp(
+                    f"bill_paid:{bill['id']}",
+                    "bill_paid",
+                    f"{name} bill paid",
+                    account,
+                    [
+                        _step("ledger_mark_bill_paid", bill_id=bill["id"]),
+                        _brief(
+                            "done",
+                            "info",
+                            f"{name} bill paid",
+                            f"{amount} left the bank on {paid['date']}; Hearth marked the"
+                            " bill paid.",
+                        ),
+                        _finish("done", f"{name} bill matched to a bank payment"),
+                    ],
+                    "done",
+                    {"bill_id": bill["id"], "status": "paid"},
+                )
+            )
+            continue
+        due = _date(bill.get("due_date"))
+        if due is None:
+            continue
+        waiting = any(a.run_id == bill["run_id"] and a.tool == "bank_pay_bill" for a in pending)
+        days = (due - today).days
+        if days < 0:
+            add(
+                FollowUp(
+                    f"bill_overdue:{bill['id']}",
+                    "bill_overdue",
+                    f"{name} bill overdue",
+                    account,
+                    [
+                        _brief(
+                            "action_needed",
+                            "high",
+                            f"{name} bill is overdue",
+                            f"{amount} was due on {due}, and no payment has shown up in the"
+                            " bank exports Hearth has seen."
+                            + (
+                                " Your approval to pay it is still waiting in Hearth."
+                                if waiting
+                                else " Pay it, or tell Hearth if you already have."
+                            ),
+                        ),
+                        _finish("needs_human", f"{name} bill overdue"),
+                    ],
+                    "needs_human",
+                )
+            )
+        elif days <= DUE_SOON_DAYS:
+            how = (
+                "Your approval to pay it is waiting in Hearth."
+                if waiting
+                else "No payment has shown up in the bank yet."
+            )
+            add(
+                FollowUp(
+                    f"bill_due_soon:{bill['id']}",
+                    "bill_due_soon",
+                    f"{name} bill due in {days} day(s)",
+                    account,
+                    [
+                        _brief(
+                            "action_needed",
+                            "warn",
+                            f"{name} bill due {'today' if days == 0 else f'in {days} day(s)'}",
+                            f"{amount} is due on {due}. {how}",
+                        ),
+                        _finish("done", f"{name} bill flagged as due soon"),
+                    ],
+                    "done",
+                )
+            )
+
+    # 2. claims: chase the insurer, then hand over -------------------------------------------
+    for claim in ledger.rows("claims", "status = 'pending'"):
+        follow = _date(claim.get("follow_up_date"))
+        account = hearth.household.get(claim.get("account_key") or "")
+        if follow is None or follow > today or account is None:
+            continue
+        name = account.display
+        chases = len([k for k in done if k.startswith(f"claim_chase:{claim['id']}:")])
+        if chases >= MAX_CHASES:
+            add(
+                FollowUp(
+                    f"claim_escalate:{claim['id']}",
+                    "claim_escalate",
+                    f"{name} claim: no answer",
+                    account,
+                    [
+                        _brief(
+                            "action_needed",
+                            "high",
+                            f"{name} has not answered about your claim",
+                            f"Hearth chased {name} {chases} times about"
+                            f' "{claim["subject"]}" and heard nothing. Please call them;'
+                            " Hearth has stopped chasing.",
+                        ),
+                        _finish("needs_human", f"{name} claim needs a call"),
+                    ],
+                    "needs_human",
+                )
+            )
+            continue
+        who = hearth.household.members[0] if hearth.household.members else hearth.household.name
+        amount = f" for {_pounds(claim['amount_pence'])}" if claim.get("amount_pence") else ""
+        body = (
+            "Hello,\n\n"
+            f"I am following up on my claim about {claim['subject']}{amount}"
+            f" (account {account.account}), which I raised on {claim['created_at'][:10]}."
+            f" I was told to expect an update by {follow}. Could you let me know where it"
+            " stands, and whether you need anything else from me?\n\n"
+            f"Thank you,\n{who}"
+        )
+        add(
+            FollowUp(
+                f"claim_chase:{claim['id']}:{follow}",
+                "claim_chase",
+                f"Chase {name} about the claim",
+                account,
+                [
+                    _step(
+                        "outbox_draft_email",
+                        "d",
+                        subject=f"Claim update please: account {account.account}",
+                        body=body,
+                    ),
+                    _step(
+                        "request_send_approval",
+                        draft_id="{{d.draft_id}}",
+                        reason=f"no reply from {name} by {follow}",
+                    ),
+                    _step("ledger_reschedule_claim", "r", claim_id=claim["id"]),
+                    _brief(
+                        "action_needed",
+                        "info",
+                        f"Chase {name} about your claim?",
+                        f"No update by {follow}. Hearth drafted a polite chase to"
+                        f" {account.contact_email}; approve it to send. Next check:"
+                        " {{r.follow_up_date}}.",
+                    ),
+                    _finish("awaiting_approval", f"chase drafted to {name}"),
+                ],
+                "awaiting_approval",
+                {"claim_id": claim["id"]},
+            )
+        )
+
+    # 3. switches not confirmed close to the renewal date ------------------------------------
+    for renewal in ledger.rows("renewals", "status = 'switch_requested'"):
+        when = _date(renewal.get("renewal_date"))
+        if when is None or (when - today).days > RENEWAL_WARNING_DAYS:
+            continue
+        account = hearth.household.get(renewal.get("account_key") or "")
+        name = account.display if account else (renewal.get("supplier") or "the supplier")
+        waiting = [a for a in pending if a.run_id == renewal["run_id"]]
+        days = (when - today).days
+        how = (
+            "Your approval is still waiting in Hearth; without it nothing changes."
+            if waiting
+            else f"Check that {name} confirmed the move to {renewal.get('chosen_plan')}."
+        )
+        add(
+            FollowUp(
+                f"renewal_check:{renewal['id']}",
+                "renewal_check",
+                f"{name} renewal: switch not confirmed",
+                account,
+                [
+                    _brief(
+                        "action_needed",
+                        "warn",
+                        f"{name} renews {'today' if days == 0 else f'in {days} day(s)'}"
+                        if days >= 0
+                        else f"{name} renewed on {when}",
+                        f"The switch to {renewal.get('chosen_plan')} is not confirmed yet. {how}",
+                    ),
+                    _finish("needs_human", f"{name} switch not confirmed"),
+                ],
+                "needs_human",
+            )
+        )
+
+    # 4. approvals nobody decided on ----------------------------------------------------------
+    for approval in pending:
+        if parse_iso(approval.expires_at) > now:
+            continue
+        if approval.why == REASKED:
+            add(
+                FollowUp(
+                    f"approval_dropped:{approval.id}",
+                    "approval_dropped",
+                    "Approval lapsed twice",
+                    None,
+                    [
+                        _step("approvals_lapse", approval_id=approval.id),
+                        _brief(
+                            "watch",
+                            "warn",
+                            "Hearth stopped asking",
+                            f"Nobody decided on this twice, so it was dropped: {approval.display}",
+                        ),
+                        _finish("done", "lapsed approval dropped"),
+                    ],
+                    "done",
+                )
+            )
+        else:
+            add(
+                FollowUp(
+                    f"approval_reask:{approval.id}",
+                    "approval_reask",
+                    "Asked again for an approval",
+                    None,
+                    [
+                        _step("approvals_reask", approval_id=approval.id),
+                        _brief(
+                            "action_needed",
+                            "warn",
+                            "Still waiting for your decision",
+                            f"Nobody decided within 24 hours, so Hearth asked again:"
+                            f" {approval.display}",
+                        ),
+                        _finish("awaiting_approval", "approval asked for again"),
+                    ],
+                    "awaiting_approval",
+                )
+            )
+    return out
+
+
+def _verify(hearth: Hearth, item: FollowUp, ctx: RunContext, results: list[Any]) -> list[str]:
+    """Read the ledger and approvals back; the playbook's word is not proof."""
+    problems = [f"{r.name}: {r.error}" for r in results if not r.ok]
+    records = hearth.ledger.for_run(ctx.run_id)
+    if not records["brief_items"]:
+        problems.append("no brief item written")
+    if item.kind == "bill_paid":
+        bill = hearth.ledger.get("bills", item.check["bill_id"])
+        if not bill or bill["status"] != "paid":
+            problems.append("bill not marked paid")
+    if item.kind == "claim_chase":
+        if not records["drafts"] or any(
+            d["to_addr"] != item.account.contact_email for d in records["drafts"]
+        ):
+            problems.append("no chase drafted to the registered address")
+        pending = [a for a in hearth.services.approvals.list("pending") if a.run_id == ctx.run_id]
+        if not any(a.tool == "outbox_send" for a in pending):
+            problems.append("no approval requested to send the chase")
+    return problems
+
+
+async def run_follow_ups(hearth: Hearth, today: date | None = None) -> list[RunSummary]:
+    from hearth.agent.runner import RunSummary
+
+    today = today or hearth.today()
+    summaries: list[RunSummary] = []
+    for item in find_follow_ups(hearth, today):
+        if hearth.services.kill.engaged():
+            break
+        started = utcnow()
+        scope = {s["tool"] for s in item.steps}
+        label = item.title.replace("/", "-")
+        ctx = hearth.services.start_run(
+            scope=scope, doc_path=f"follow-up: {label}", kind="follow_up"
+        )
+        ctx.artifacts.update(
+            analysis=item,
+            doc={"path": label},
+            today=today,
+            intro=f"Hearth followed up on its own: {item.title}.",
+        )
+        ctx.emit("follow_up_started", Actor.CODE, today=today.isoformat(), **item.to_dict())
+        status, reason = RunStatus.FAILED, "follow-up did not finish"
+        try:
+            ctx.set_stage(Stage.PLAN)
+            outputs: dict[str, Any] = {}
+            results = []
+            for step in item.steps:
+                args = substitute(step["args"], outputs)
+                result = await hearth.services.executor.call(ctx, step["tool"], args)
+                results.append(result)
+                if not result.ok:
+                    break
+                if step["id"]:
+                    outputs[step["id"]] = result.data
+            ctx.set_stage(Stage.VERIFY)
+            problems = _verify(hearth, item, ctx, results)
+            ctx.emit(
+                "verify_finished",
+                Actor.CODE,
+                ok=not problems,
+                checks=[
+                    {
+                        "check": "follow-up done as planned",
+                        "ok": not problems,
+                        "detail": "; ".join(problems),
+                    }
+                ],
+            )
+            ctx.set_stage(Stage.REPORT)
+            if problems:
+                hearth.ledger.add_brief_item(
+                    ctx.run_id,
+                    "action_needed",
+                    "warn",
+                    f"Check: {item.title}",
+                    "Hearth's follow-up did not complete: " + "; ".join(problems),
+                )
+                status, reason = RunStatus.NEEDS_HUMAN, "; ".join(problems)
+            else:
+                status = {
+                    "done": RunStatus.DONE,
+                    "awaiting_approval": RunStatus.AWAITING_APPROVAL,
+                    "needs_human": RunStatus.NEEDS_HUMAN,
+                }[item.outcome]
+                reason = item.title
+            await hearth.notify(ctx)
+        except Killed as exc:
+            ctx.emit("run_killed", reason=str(exc))
+            ctx.finish(RunStatus.KILLED, f"stopped by the kill switch: {exc}")
+            break
+        except Exception as exc:  # a bug: record it and carry on with the next item
+            import traceback
+
+            ctx.emit(
+                "run_crashed",
+                error=f"{type(exc).__name__}: {exc}",
+                traceback=traceback.format_exc()[-4000:],
+            )
+            status, reason = RunStatus.FAILED, f"internal error: {type(exc).__name__}: {exc}"
+        ctx.finish(status, reason)
+        hearth.ledger.record_follow_up(item.key, item.kind, ctx.run_id)
+        seconds = (utcnow() - started).total_seconds()
+        summaries.append(
+            RunSummary(ctx.run_id, label, "follow_up", str(status), reason, 0.0, round(seconds, 2))
+        )
+    if summaries:
+        hearth.ledger.write_brief_markdown(hearth.household.name)
+    return summaries

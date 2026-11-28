@@ -6,6 +6,7 @@ import asyncio
 import logging
 import shutil
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 
 from hearth.agent.runner import Hearth, RunSummary
@@ -150,6 +151,16 @@ def reset_state(settings: Settings) -> list[str]:
         removed.append("inbox/ files")
     (settings.home / "KILL").unlink(missing_ok=True)
     return removed
+
+
+FOLLOW_UP_EVERY_S = 3600
+
+
+async def follow_up(runtime: Runtime, today: date | None = None) -> list[RunSummary]:
+    """Act on whatever is due in the ledger: paid bills, chases, lapsed approvals."""
+    if runtime.services.kill.engaged():
+        return []
+    return await runtime.hearth.follow_up(today)
 
 
 async def process_all(runtime: Runtime, paths: list[Path]) -> list[RunSummary]:

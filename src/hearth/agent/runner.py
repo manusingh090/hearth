@@ -94,6 +94,7 @@ class Hearth:
             mailer=self.mailer,
             real=self.real,
         )
+        env.hearth = self
         services.register_tools(build_tools(env))
 
     def enable_mail(self, settings: Any) -> None:
@@ -221,7 +222,7 @@ class Hearth:
             self.ledger.write_brief_markdown(self.household.name)
         return self._summary(ctx, path, doc_type, started)
 
-    async def _notify(self, ctx: RunContext) -> None:
+    async def notify(self, ctx: RunContext) -> None:
         """Real mode: email the household what this run needs from them. Code decides and
         writes it; the policy engine still checks it (scope, kill switch, DLP)."""
         if not (self.real and self.mailer is not None):
@@ -230,6 +231,12 @@ class Hearth:
         result = await self.services.executor.call(ctx, "notify_household", {})
         if not result.ok:
             ctx.emit("household_notify_failed", Actor.CODE, error=result.error)
+
+    async def follow_up(self, today: date | None = None) -> list[RunSummary]:
+        """Act on what is due in the ledger (see agent/followup.py)."""
+        from hearth.agent.followup import run_follow_ups
+
+        return await run_follow_ups(self, today)
 
     def _summary(self, ctx: RunContext, path: Path, doc_type: str, started: float) -> RunSummary:
         row = self.services.runs.get(ctx.run_id) or {}
@@ -397,7 +404,7 @@ class Hearth:
                 f"Check {Path(intake.path).name}",
                 "Hearth's own checks failed: " + "; ".join(report.problems),
             )
-        await self._notify(ctx)
+        await self.notify(ctx)
         if not report.ok:
             ctx.finish(RunStatus.NEEDS_HUMAN, "verification failed: " + "; ".join(report.problems))
         else:

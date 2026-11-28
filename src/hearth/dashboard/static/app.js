@@ -131,7 +131,7 @@ function describe(e) {
   const d = e.data || {};
   switch (e.type) {
     case "run_started":
-      return { i: "route", text: d.kind === "approved_action" ? "Approved action started" : "Run started", sub: base(d.doc_path) || d.kind };
+      return { i: "route", text: d.kind === "approved_action" ? "Approved action started" : d.kind === "follow_up" ? "Follow-up started" : "Run started", sub: base(d.doc_path) || d.kind };
     case "intake_finished": {
       const hidden = (d.hidden || []).length;
       const flags = [...new Set((d.flags || []).map((f) => f.code))];
@@ -141,6 +141,8 @@ function describe(e) {
         detail: hidden || flags.length ? { hidden: d.hidden, flags: d.flags } : null,
       };
     }
+    case "follow_up_started":
+      return { i: "clock", text: `Follow-up: ${d.title}`, sub: `Started by Hearth on its own · ${(d.planned_steps || []).join(" → ")}`, cls: "planner", detail: d };
     case "secret_registered":
       return { i: "lock", text: `Secret found (${d.label}): redacted everywhere, blocked from leaving`, cls: "good" };
     case "llm_call_finished": {

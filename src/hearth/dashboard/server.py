@@ -29,8 +29,10 @@ from pydantic import BaseModel
 
 from hearth.agent.actions import execute_approval
 from hearth.app import (
+    FOLLOW_UP_EVERY_S,
     Runtime,
     check_mail,
+    follow_up,
     inbox_files,
     open_runtime,
     process_all,
@@ -106,8 +108,24 @@ def create_dashboard(
         busy["label"] = label
         try:
             await process_all(rt["runtime"], paths)
+            busy["label"] = "follow-ups"
+            await follow_up(rt["runtime"])  # a new bank export may settle an open bill
         finally:
             busy["label"] = None
+
+    async def follow_up_loop() -> None:
+        """Every hour: chase, reconcile and flag what is due, with nobody watching."""
+        await asyncio.sleep(5)
+        while True:
+            if not busy["label"]:
+                busy["label"] = "follow-ups"
+                try:
+                    await follow_up(rt["runtime"])
+                except Exception as exc:  # never let the loop die; the run trace has details
+                    print(f"follow-ups failed: {exc}")
+                finally:
+                    busy["label"] = None
+            await asyncio.sleep(FOLLOW_UP_EVERY_S)
 
     async def watch_inbox() -> None:
         claimed: set[str] = set()
@@ -160,6 +178,7 @@ def create_dashboard(
         tasks = [
             asyncio.create_task(watch_inbox()),
             asyncio.create_task(runtime.services.kill.watch()),
+            asyncio.create_task(follow_up_loop()),
         ]
         if settings.real:
             tasks.append(asyncio.create_task(poll_mail()))

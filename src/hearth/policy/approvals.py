@@ -139,6 +139,19 @@ class ApprovalStore:
             )
         return self.get(approval_id)
 
+    def lapse(self, approval_id: str, by: str = "code:follow-up") -> Approval:
+        """A pending request nobody decided on in time: it can never be approved now."""
+        with self._lock:
+            current = self._require(approval_id)
+            if current.status != "pending":
+                raise ApprovalError(f"{approval_id} is {current.status}, not pending")
+            self._conn.execute(
+                "UPDATE approvals SET status = 'expired', decided_at = ?, decided_by = ?,"
+                " token = NULL WHERE id = ? AND status = 'pending'",
+                (iso(self._now()), by, approval_id),
+            )
+        return self.get(approval_id)
+
     # --- executor side --------------------------------------------------------
 
     def consume(self, tool: str, args: dict[str, Any]) -> Approval | None:
