@@ -250,6 +250,59 @@ class FakeModel:
                 step("finish_run", outcome="awaiting_approval", summary="switch prepared"),
             ]
             return {"steps": steps, "outcome": "awaiting_approval", "summary": "switch prepared"}
+        if doc_type == "renewal_offer" and action == "switch_by_email":
+            cheapest, saving = a["cheapest"]["name"], a["saving_per_year"]
+            renew = date.fromisoformat(a["renewal_date"])
+            steps = [
+                step(
+                    "outbox_draft_email",
+                    "d",
+                    subject=f"Please move my account to {cheapest}",
+                    body=f"Please move my account to {cheapest} from the renewal date"
+                    " and confirm by reply.",
+                ),
+                step("request_send_approval", draft_id="{{d.draft_id}}", reason=f"saves {saving}"),
+                step(
+                    "ledger_record_renewal",
+                    decision="switch_requested",
+                    chosen_plan=cheapest,
+                    note="asked by email",
+                ),
+                step(
+                    "calendar_add_reminder",
+                    date=(renew - timedelta(days=7)).isoformat(),
+                    title="Did the supplier confirm the switch?",
+                    note="Renewal in a week",
+                ),
+                step(
+                    "brief_add",
+                    section="action_needed",
+                    severity="info",
+                    title=f"Ask to switch to {cheapest}?",
+                    body=f"Saves {saving} a year. Approve the email in Hearth.",
+                ),
+                step("finish_run", outcome="awaiting_approval", summary="switch email drafted"),
+            ]
+            return {"steps": steps, "outcome": "awaiting_approval", "summary": "drafted"}
+        if doc_type == "bill" and action == "remind":
+            due = date.fromisoformat(a["due_date"])
+            steps = [
+                step("ledger_record_bill", status="due", note="figures check out"),
+                step(
+                    "calendar_add_reminder",
+                    date=(due - timedelta(days=3)).isoformat(),
+                    title="Pay the phone bill",
+                    note="due in 3 days",
+                ),
+                step(
+                    "brief_add",
+                    section="watch",
+                    severity="info",
+                    title="Phone bill due 12 Dec",
+                    body="21.60 due; the figures check out.",
+                ),
+            ]
+            return {"steps": steps, "outcome": "done", "summary": "reminder set"}
         if doc_type == "bill" and action == "pay":
             due = date.fromisoformat(a["due_date"])
             steps = [

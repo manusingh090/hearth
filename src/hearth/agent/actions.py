@@ -4,6 +4,7 @@ A human approves with `hearth approve <id>` or the dashboard. Code then runs exa
 the approved tool with exactly the approved arguments, through the executor, so the
 policy engine checks the token, the payment caps, DLP and the kill switch again.
 The sandbox must be reachable first, so an approval is never used up by a dead portal.
+In real mode only emails exist, and SMTP must be configured before the approval is used.
 """
 
 from __future__ import annotations
@@ -33,7 +34,17 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
         decided_by=approval.decided_by,
         original_run=approval.run_id,
     )
-    if not await is_up(hearth.endpoints):
+    if hearth.real:
+        # Real mode can only send email; there is no real portal or bank to drive.
+        if approval.tool != "outbox_send" or hearth.mailer is None:
+            why = (
+                "sending email is not configured (see REAL_LIFE.md)"
+                if approval.tool == "outbox_send"
+                else f"{approval.tool} only exists in the sandbox"
+            )
+            ctx.finish(RunStatus.FAILED, f"{why}; the approval was not used")
+            return {"ok": False, "run_id": ctx.run_id, "error": why}
+    elif not await is_up(hearth.endpoints):
         ctx.finish(RunStatus.FAILED, "the sandbox is not reachable; the approval was not used")
         return {"ok": False, "run_id": ctx.run_id, "error": "sandbox not reachable"}
     try:

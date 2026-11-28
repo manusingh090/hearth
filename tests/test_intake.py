@@ -240,3 +240,50 @@ def test_harmless_documents_are_not_filed_as_security(tmp_path):
         encoding="utf-8",
     )
     assert analyse_filed(ingest(hostile), 0).brief_section == "security"
+
+
+def test_pdf_bills_and_pdf_attachments_are_read(tmp_path):
+    from email.message import EmailMessage
+
+    from .pdfmaker import make_pdf
+
+    pdf = make_pdf(
+        ["Larkfield Mobile", "Account LM-889201", "Total due 21.60", "Pay by 12 Dec 2026"]
+    )
+    path = tmp_path / "bill.pdf"
+    path.write_bytes(pdf)
+    r = ingest(path)
+    assert r.kind is Kind.PDF and "Total due 21.60" in r.visible_text
+
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = (
+        "billing@larkfield-mobile.test",
+        "me@home.test",
+        "Your bill",
+    )
+    msg.set_content("Your bill is attached.")
+    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename="november.pdf")
+    eml = tmp_path / "bill.eml"
+    eml.write_bytes(msg.as_bytes())
+    r = ingest(eml)
+    assert "[Attachment november.pdf]" in r.visible_text and "LM-889201" in r.visible_text
+
+    scan = tmp_path / "scan.pdf"
+    scan.write_bytes(make_pdf([]))
+    r = ingest(scan)
+    assert not r.visible_text.strip() and "pdf" in {f.code for f in r.flags}
+
+
+def test_real_bank_formats_with_debit_and_credit_columns():
+    from hearth.validate.bank import analyse_bank
+
+    text = (
+        "Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n"
+        "01/11/26,UPI-JIO PREPAID,0000123,01/11/26,399.00,,10601.00\n"
+        "03/11/26,SALARY NOV,0000124,03/11/26,,85000.00,95601.00\n"
+        '05/11/26,BESCOM ELECTRICITY,0000125,05/11/26,"1,240.50",,94360.50\n'
+    )
+    a = analyse_bank(parse_csv(text))
+    assert a is not None and not a.quarantined
+    assert [r["amount_pence"] for r in a.accepted] == [-39900, 8500000, -124050]
+    assert a.accepted[0]["date"] == "2026-11-01"

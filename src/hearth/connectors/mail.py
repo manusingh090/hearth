@@ -1,0 +1,253 @@
+"""Real-life mail: read your mailbox (read-only) and send email (to you, or to your
+suppliers after you approve).
+
+Reading (IMAP):
+- The folder is opened read-only and messages are fetched with BODY.PEEK, so nothing
+  is marked read, moved or deleted.
+- Only headers are read first. A message body is downloaded only when the mail is from
+  one of the household's registered supplier domains, or its subject looks like a bill,
+  renewal or statement. Everything else stays private: it is never sent to a model.
+
+Sending (SMTP):
+- Recipients are limited, in code, to the household's own address and the contacts in
+  the household profile. Anything else is refused.
+- A daily cap (config/limits.toml [mail] max_per_day) bounds how much Hearth can send.
+- Who may trigger a send is decided by the policy engine: messages to the household
+  itself are allowed; messages to anyone else need a human approval.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import email
+import imaplib
+import json
+import re
+import smtplib
+import sqlite3
+import ssl
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from email.message import EmailMessage
+from email.policy import default as default_policy
+from email.utils import make_msgid, parseaddr
+from pathlib import Path
+from typing import Any
+
+from hearth.clock import iso, utcnow
+from hearth.household import Household
+
+BILL_WORDS = re.compile(
+    r"\b(bill|billing|invoice|e-?statement|statement|renewal|renew(?:s|ing)?|payment due|"
+    r"due date|amount due|premium|policy|tariff|contract|price change|direct debit|autopay|"
+    r"auto-?debit|recharge|subscription)\b",
+    re.IGNORECASE,
+)
+MAX_PER_FETCH = 40
+FIRST_RUN_DAYS = 14
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS mail_log (
+    id TEXT PRIMARY KEY, at TEXT NOT NULL, run_id TEXT, to_addr TEXT NOT NULL, subject TEXT
+);
+"""
+
+
+class MailError(RuntimeError):
+    pass
+
+
+def tls_context() -> ssl.SSLContext:
+    """OS trust store when available (works behind antivirus HTTPS scanning)."""
+    try:
+        import truststore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        return ssl.create_default_context()
+
+
+# --- reading ---------------------------------------------------------------------------
+
+
+@dataclass
+class FetchReport:
+    checked: int = 0
+    saved: list[Path] = field(default_factory=list)
+    skipped: int = 0
+    last_uid: int = 0
+    reasons: dict[str, int] = field(default_factory=dict)
+
+
+def is_relevant(from_header: str, subject: str, household: Household) -> str | None:
+    """Why this mail looks like household admin, or None if it does not."""
+    _, addr = parseaddr(from_header or "")
+    domain = addr.rpartition("@")[2].lower()
+    if domain and any(domain == d or domain.endswith("." + d) for d in household.contact_domains()):
+        return "from a registered supplier"
+    if BILL_WORDS.search(subject or ""):
+        return "subject looks like a bill or renewal"
+    return None
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-")[:40] or "mail"
+
+
+class Mailbox:
+    def __init__(
+        self,
+        settings: Any,
+        household: Household,
+        state_path: Path,
+        connect: Callable[[], Any] | None = None,
+    ):
+        self.settings = settings
+        self.household = household
+        self.state_path = Path(state_path)
+        self._connect = connect or self._default_connect
+
+    def _default_connect(self) -> imaplib.IMAP4_SSL:
+        return imaplib.IMAP4_SSL(self.settings.imap_host, ssl_context=tls_context(), timeout=30)
+
+    def _state(self) -> dict[str, Any]:
+        if self.state_path.exists():
+            return json.loads(self.state_path.read_text(encoding="utf-8"))
+        return {}
+
+    def fetch(self, inbox_dir: Path) -> FetchReport:
+        if not self.settings.mail_ready:
+            raise MailError("mailbox not configured: set HEARTH_IMAP_USER and HEARTH_IMAP_PASSWORD")
+        state = self._state()
+        last = int(state.get("last_uid", 0))
+        report = FetchReport(last_uid=last)
+        conn = self._connect()
+        try:
+            conn.login(self.settings.imap_user, self.settings.imap_password)
+            typ, _ = conn.select(self.settings.imap_folder, readonly=True)
+            if typ != "OK":
+                raise MailError(f"cannot open folder {self.settings.imap_folder}")
+            if last:
+                typ, data = conn.uid("search", None, f"UID {last + 1}:*")
+            else:
+                since = (date.today() - timedelta(days=FIRST_RUN_DAYS)).strftime("%d-%b-%Y")
+                typ, data = conn.uid("search", None, f"SINCE {since}")
+            uids = sorted(int(u) for u in (data[0] or b"").split() if int(u) > last)
+            for uid in uids[-MAX_PER_FETCH:]:
+                report.checked += 1
+                report.last_uid = max(report.last_uid, uid)
+                typ, head = conn.uid("fetch", str(uid), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+                raw_head = next((part[1] for part in head if isinstance(part, tuple)), b"")
+                headers = email.message_from_bytes(raw_head, policy=default_policy)
+                why = is_relevant(
+                    str(headers.get("From", "")), str(headers.get("Subject", "")), self.household
+                )
+                if why is None:
+                    report.skipped += 1
+                    continue
+                typ, body = conn.uid("fetch", str(uid), "(BODY.PEEK[])")
+                raw = next((part[1] for part in body if isinstance(part, tuple)), b"")
+                if not raw:
+                    continue
+                inbox_dir.mkdir(parents=True, exist_ok=True)
+                dest = inbox_dir / f"mail-{uid}-{_slug(str(headers.get('Subject', '')))}.eml"
+                dest.write_bytes(raw)
+                report.saved.append(dest)
+                report.reasons[why] = report.reasons.get(why, 0) + 1
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
+        state.update({"last_uid": report.last_uid, "checked_at": iso(utcnow())})
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.state_path.write_text(json.dumps(state), encoding="utf-8")
+        return report
+
+
+# --- sending ---------------------------------------------------------------------------
+
+
+class Mailer:
+    def __init__(
+        self,
+        settings: Any,
+        household: Household,
+        conn: sqlite3.Connection,
+        max_per_day: int = 10,
+        send: Callable[[EmailMessage], None] | None = None,
+    ):
+        self.settings = settings
+        self.household = household
+        self.conn = conn
+        self.max_per_day = max_per_day
+        self._send = send or self._smtp_send
+        conn.executescript(SCHEMA)
+
+    @property
+    def household_address(self) -> str | None:
+        return self.settings.household_email
+
+    def allowed(self) -> set[str]:
+        out = {c.lower() for c in self.household.contacts().values()}
+        if self.household_address:
+            out.add(self.household_address.lower())
+        return out
+
+    def sent_today(self) -> int:
+        day = utcnow().date().isoformat()
+        row = self.conn.execute(
+            "SELECT COUNT(*) FROM mail_log WHERE substr(at, 1, 10) = ?", (day,)
+        ).fetchone()
+        return int(row[0])
+
+    def _smtp_send(self, msg: EmailMessage) -> None:
+        s = self.settings
+        if not s.smtp_ready:
+            raise MailError(
+                "sending not configured: set HEARTH_SMTP_USER, HEARTH_SMTP_PASSWORD"
+                " and HEARTH_HOUSEHOLD_EMAIL"
+            )
+        if s.smtp_port == 465:
+            server: smtplib.SMTP = smtplib.SMTP_SSL(
+                s.smtp_host, s.smtp_port, context=tls_context(), timeout=30
+            )
+        else:
+            server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
+            server.starttls(context=tls_context())
+        try:
+            server.login(s.smtp_user, s.smtp_password)
+            server.send_message(msg)
+        finally:
+            server.quit()
+
+    async def send(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        run_id: str | None = None,
+        attachments: list[tuple[str, bytes, str]] | None = None,
+    ) -> dict[str, Any]:
+        to = to.strip().lower()
+        if to not in self.allowed():
+            raise MailError(f"{to} is not the household or one of its registered contacts")
+        if self.sent_today() >= self.max_per_day:
+            raise MailError(f"daily email limit of {self.max_per_day} reached")
+        msg = EmailMessage()
+        msg["From"] = self.settings.smtp_user or self.household_address or "hearth@localhost"
+        msg["To"] = to
+        msg["Subject"] = subject
+        msg["Message-ID"] = make_msgid(domain="hearth.local")
+        msg["X-Hearth-Run"] = run_id or ""
+        msg.set_content(body + "\n\n-- \nSent by Hearth, your household admin agent.\n")
+        for name, data, mime in attachments or []:
+            maintype, _, subtype = mime.partition("/")
+            msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
+        await asyncio.to_thread(self._send, msg)
+        self.conn.execute(
+            "INSERT INTO mail_log (id, at, run_id, to_addr, subject) VALUES (?, ?, ?, ?, ?)",
+            (str(msg["Message-ID"]), iso(utcnow()), run_id, to, subject),
+        )
+        return {"message_id": str(msg["Message-ID"]), "to": to, "subject": subject}

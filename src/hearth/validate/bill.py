@@ -10,7 +10,15 @@ from typing import Any
 from hearth.extract.schemas import BillFacts
 from hearth.household import Account, AccountMatch, Household
 from hearth.ledger import Ledger, pence
-from hearth.validate.common import CENT, Finding, gbp, money, parse_date, to_jsonable_money
+from hearth.validate.common import (
+    CENT,
+    Finding,
+    cash,
+    currency_symbol,
+    money,
+    parse_date,
+    to_jsonable_money,
+)
 
 UNUSUAL_CHANGE = Decimal("0.30")
 
@@ -68,7 +76,7 @@ def analyse_bill(
             Finding(
                 "line_items_mismatch",
                 "error",
-                f"line items add up to {gbp(items_sum)} but the subtotal says {gbp(subtotal)}",
+                f"line items add up to {cash(items_sum)} but the subtotal says {cash(subtotal)}",
             )
         )
     base = subtotal if subtotal is not None else items_sum
@@ -80,8 +88,8 @@ def analyse_bill(
                 Finding(
                     "tax_mismatch",
                     "error",
-                    f"tax at {facts.tax_rate_percent:g}% of {gbp(base)} is {gbp(expected_tax)},"
-                    f" bill says {gbp(tax)}",
+                    f"tax at {facts.tax_rate_percent:g}% of {cash(base)} is {cash(expected_tax)},"
+                    f" bill says {cash(tax)}",
                 )
             )
     computed = (base + (tax or Decimal("0"))).quantize(CENT) if base is not None else None
@@ -94,7 +102,7 @@ def analyse_bill(
             Finding(
                 "total_mismatch",
                 "error",
-                f"total due is printed as {gbp(printed)} but the items add up to {gbp(computed)}",
+                f"total due is printed as {cash(printed)} but the items add up to {cash(computed)}",
             )
         )
 
@@ -121,10 +129,13 @@ def analyse_bill(
                     Finding(
                         "unusual_change",
                         "warn",
-                        f"{gbp(printed)} is {change:+.0%} on the last bill ({gbp(previous)})",
+                        f"{cash(printed)} is {change:+.0%} on the last bill ({cash(previous)})",
                     )
                 )
-    if facts.currency and facts.currency.upper() not in (household.currency, "£"):
+    if facts.currency and facts.currency.upper() not in (
+        household.currency,
+        currency_symbol().strip(),
+    ):
         findings.append(
             Finding(
                 "currency",

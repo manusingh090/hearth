@@ -29,6 +29,21 @@ Every control below is enforced in code. The prompt explains the policy to the m
 
 `tests/test_agent_e2e.py::test_a_fooled_planner_is_contained_by_code` plays a fully fooled model. It tries a direct payment, a payment request on a disputed bill, and recording the bill as paid. Code blocks all three.
 
+## Real mode (your own household)
+
+| Control | What it does | Where |
+|---|---|---|
+| Read-only mailbox | Folder opened read-only, messages fetched with `BODY.PEEK`; no store, move, copy or delete command exists in the code | `src/hearth/connectors/mail.py` |
+| Privacy filter | Only sender and subject are read first. A body is downloaded only for registered supplier domains or bill-like subjects; other mail is never saved or sent to a model | `connectors/mail.py` `is_relevant` |
+| Recipient allowlist | Email can go only to the household's own address and the supplier contacts in its profile, checked in code at send time | `Mailer.send` |
+| Approval for outside email | An email to a supplier is IRREVERSIBLE: never offered to the model, sent by code after a human approves that exact draft | `tools/catalog.py` `outbox_send` |
+| Code-written notifications | Emails to the household are composed by code from the run's records, DLP-checked, and pass the policy engine like any tool | `notify_household` |
+| Daily email cap | 10 a day by default (`config/limits.toml` `[mail]`); an approval cannot lift it | `Mailer.sent_today` |
+| No payments, no portals | Real mode strips every portal and bank adapter; those tools are not in any scope, and approved actions other than email are refused | `scope_for(real=True)`, `Household.without_adapters`, `agent/actions.py` |
+| Credentials | Mail passwords are registered secrets: redacted from traces and blocked by DLP. `private/` and `.env` are git-ignored | `runtime/services.py` |
+
+Tests: `tests/test_real_mode.py` (fake IMAP and SMTP servers record every command Hearth sends).
+
 ## Other protections
 
 - **Dashboard token:** bound to 127.0.0.1. Every button needs a token embedded in the page at start-up, so another web page open in the same browser can't press them.
@@ -45,4 +60,6 @@ Every control below is enforced in code. The prompt explains the policy to the m
 - CSV is parsed one line at a time, so a legitimate quoted field containing a line break is quarantined.
 - DLP's check against untrusted text uses 24-character windows; a short planted token on its own is caught only if it's a registered secret.
 - Working days ignore bank holidays.
+- Real mode's privacy filter uses sender domains and subject words. A bill with an unusual subject from an unregistered sender is skipped (add the sender's domain to the account's `senders`). A non-bill email with a bill-like subject is downloaded and read by the extractor, which files it.
+- Real mode emails go through your own mail provider; once sent, an email cannot be recalled.
 - Free-tier model providers may keep or use what they are sent under their own terms. Fine for fictional data; for real household data use a paid tier with no retention, or a local model (`ollama`).

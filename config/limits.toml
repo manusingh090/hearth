@@ -14,3 +14,7 @@ max_seconds = 600
 [approvals]
 token_ttl_minutes = 60
 single_use = true
+
+[mail]
+# Real mode: at most this many emails a day, to the household or its registered contacts.
+max_per_day = 10

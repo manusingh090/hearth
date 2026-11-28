@@ -48,6 +48,7 @@
         <p class="tagline">Reads. Checks. Acts. Asks first.</p>
       </div>
       <div class="top-actions">
+        <span class="mode-badge sandbox" id="mode-badge">Sandbox</span>
         <span class="status" id="status-pill" role="status" aria-live="polite">Connecting…</span>
         <button class="icon-btn" id="btn-theme" title="Light or dark" aria-label="Switch theme"><span data-icon="sun"></span></button>
         <button class="icon-btn" id="btn-bell" title="Waiting for you" aria-label="Approvals waiting"><span data-icon="bell"></span><span class="bell-dot" id="bell-dot" hidden></span></button>
@@ -66,6 +67,7 @@
               <p id="hero-sub">Your bills and renewals desk is open.</p>
               <div class="chips">
                 <button class="chip" id="chip-demo"><span data-icon="bolt"></span>Run demo</button>
+                <button class="chip" id="chip-mail" hidden><span data-icon="mail"></span>Check mail now</button>
                 <button class="chip" data-go="approvals"><span data-icon="check"></span>Approvals</button>
                 <button class="chip" data-go="brief"><span data-icon="file"></span>The brief</button>
                 <button class="chip" data-go="safety"><span data-icon="shield"></span>Audit trail</button>
@@ -112,7 +114,7 @@
           <form class="composer" id="composer">
             <span class="composer-clip" data-icon="clip"></span>
             <span class="composer-text" id="drop-label">Drop a bill, renewal, bank export or call note here, or click to choose one</span>
-            <input type="file" id="file-input" accept=".eml,.html,.htm,.txt,.csv,.json,.md,.ics" hidden>
+            <input type="file" id="file-input" accept=".pdf,.eml,.html,.htm,.txt,.csv,.json,.md,.ics" hidden>
             <button class="composer-send" type="submit" aria-label="Choose a file"><span data-icon="arrow"></span></button>
           </form>
         </div>

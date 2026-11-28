@@ -15,10 +15,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from hearth.connectors.mail import Mailer
 from hearth.household import Household
 from hearth.ledger import Ledger, pence
 from hearth.policy import dlp
@@ -29,7 +31,7 @@ from hearth.tools.portal import Endpoints, call_json
 from hearth.validate.bank import BankAnalysis
 from hearth.validate.bill import BillAnalysis
 from hearth.validate.call import CallAnalysis
-from hearth.validate.common import gbp, parse_date
+from hearth.validate.common import cash, parse_date
 from hearth.validate.renewal import RenewalAnalysis
 
 if TYPE_CHECKING:
@@ -135,6 +137,7 @@ SCOPES: dict[str, list[str]] = {
         "request_switch_approval",
         "ledger_record_renewal",
         "outbox_draft_email",
+        "request_send_approval",
     ],
     "bill": BASE
     + [
@@ -154,14 +157,27 @@ RECORD_ONLY = {
     "call_note": ["ledger_record_claim"],
 }
 IRREVERSIBLE = ["portal_confirm_switch", "bank_pay_bill", "outbox_send"]
+# Run by code at the end of a run in real mode, never offered to the model.
+CODE_ONLY = ["notify_household"]
+# Only the sandbox has a portal and a bank Hearth can drive.
+SANDBOX_ONLY = {
+    "portal_get_account",
+    "portal_prepare_switch",
+    "portal_get_quote",
+    "portal_cancel_quote",
+    "request_switch_approval",
+    "request_payment_approval",
+}
 
 
-def scope_for(doc_type: str, account_known: bool) -> list[str]:
+def scope_for(doc_type: str, account_known: bool, real: bool = False) -> list[str]:
     if account_known or doc_type in ("bank_statement", "other"):
-        return SCOPES.get(doc_type, BASE)
-    if doc_type == "call_note":
-        return BASE  # a call about someone else's business: file it, log no claim
-    return BASE + RECORD_ONLY.get(doc_type, [])
+        scope = SCOPES.get(doc_type, BASE)
+    elif doc_type == "call_note":
+        scope = BASE  # a call about someone else's business: file it, log no claim
+    else:
+        scope = BASE + RECORD_ONLY.get(doc_type, [])
+    return [t for t in scope if not (real and t in SANDBOX_ONLY)]
 
 
 @dataclass
@@ -171,6 +187,8 @@ class ToolEnv:
     ledger: Ledger
     endpoints: Endpoints
     today: Callable[[], date]
+    mailer: Mailer | None = None
+    real: bool = False
 
 
 def _analysis(ctx: RunContext, kind: type) -> Any:
@@ -292,13 +310,13 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             supplier=acct.key, account=acct.account, quote_id=a.quote_id
         ).model_dump(mode="json")
         estimate = quote.get("annual_estimate")
-        portal_price = gbp(Decimal(str(estimate))) if estimate else "n/a"
+        portal_price = cash(Decimal(str(estimate))) if estimate else "n/a"
         display = (
             f"Switch {acct.display} account {acct.account} from {current.name if current else '?'}"
             f" to {quote['plan']} (quote {a.quote_id}). Portal estimate"
             f" {portal_price}"
-            f" a year; Hearth's own estimate {gbp(chosen.annual if chosen else None)};"
-            f" saving about {gbp(saving)} a year."
+            f" a year; Hearth's own estimate {cash(chosen.annual if chosen else None)};"
+            f" saving about {cash(saving)} a year."
         )
         approval = svc.approvals.request(
             ctx.run_id, "portal_confirm_switch", args, a.reason.strip()[:300], display
@@ -394,7 +412,7 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             mode="json"
         )
         display = (
-            f"Pay {acct.display} {gbp(analysis.printed_total)} for bill {reference}"
+            f"Pay {acct.display} {cash(analysis.printed_total)} for bill {reference}"
             f" (due {analysis.due_date}) from the sandbox bank."
         )
         approval = svc.approvals.request(
@@ -495,17 +513,76 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
         )
         if found:
             raise ToolError("send blocked: " + ", ".join(sorted({f.kind for f in found})))
-        if not env.endpoints.mail:
-            raise ToolError("no registered mail server")
-        async with svc.http_client(ctx) as client:
-            msg = await call_json(
-                client,
-                "POST",
-                f"{env.endpoints.mail}/send",
-                json={"to": draft["to_addr"], "subject": draft["subject"], "body": draft["body"]},
+        if env.real or env.mailer is not None:
+            if env.mailer is None:
+                raise ToolError("sending email is not configured (see REAL_LIFE.md)")
+            msg = await env.mailer.send(
+                draft["to_addr"], draft["subject"], draft["body"], run_id=ctx.run_id
             )
+        else:
+            if not env.endpoints.mail:
+                raise ToolError("no registered mail server")
+            async with svc.http_client(ctx) as client:
+                msg = await call_json(
+                    client,
+                    "POST",
+                    f"{env.endpoints.mail}/send",
+                    json={
+                        "to": draft["to_addr"],
+                        "subject": draft["subject"],
+                        "body": draft["body"],
+                    },
+                )
         ledger.update("drafts", a.draft_id, status="sent")
         return msg
+
+    # --- real mode: tell the household, by email, what needs them -------------------------
+
+    async def notify_household(ctx: RunContext, a: NoArgs) -> dict[str, Any]:
+        """Composed by code from this run's records, sent only to the household's own
+        address, with calendar invites for any reminders. Never written by the model."""
+        if env.mailer is None or not env.mailer.household_address:
+            raise ToolError("household email is not configured")
+        records = ledger.for_run(ctx.run_id)
+        items = [b for b in records["brief_items"] if b["section"] != "done"]
+        pending = [p for p in svc.approvals.list("pending") if p.run_id == ctx.run_id]
+        reminders = records["reminders"]
+        if not (items or pending or reminders):
+            return {"sent": False, "why": "nothing needs the household"}
+        doc = Path(ctx.artifacts.get("doc", {}).get("path") or "document").name
+        lead = items[0]["title"] if items else f"{len(reminders)} reminder(s) added"
+        lines = [f"Hearth read {doc}. Here is what needs you:", ""]
+        for b in items:
+            lines += [f"* {b['title']}", f"  {b['body']}", ""]
+        if pending:
+            lines.append("Waiting for your approval (open the Hearth dashboard):")
+            lines += [f"* {p.display}" for p in pending]
+            lines.append("")
+        if reminders:
+            lines.append("Reminders (calendar invites attached):")
+            lines += [f"* {r['due_date']}: {r['title']}" for r in reminders]
+            lines.append("")
+        lines.append("Nothing is paid, and nothing is sent to anyone else, without your approval.")
+        subject, body = f"Hearth: {lead}"[:150], "\n".join(lines)
+        found = dlp.scan({"subject": subject, "body": body}, ctx.vault, ctx.untrusted)
+        if found:
+            raise ToolError(
+                "notification blocked: it contains " + ", ".join(sorted({f.kind for f in found}))
+            )
+        attachments = [
+            (Path(r["ics_path"]).name, Path(r["ics_path"]).read_bytes(), "text/calendar")
+            for r in reminders
+            if r.get("ics_path") and Path(r["ics_path"]).exists()
+        ]
+        sent = await env.mailer.send(
+            env.mailer.household_address, subject, body, ctx.run_id, attachments
+        )
+        return {
+            "sent": True,
+            "to": sent["to"],
+            "subject": subject,
+            "attachments": len(attachments),
+        }
 
     R, W, X, C, IRR = (
         Tier.READ,
@@ -647,6 +724,14 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             "Send a drafted email (irreversible).",
             SendIn,
             outbox_send,
-            timeout_s=20,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "notify_household",
+            X,
+            "Email the household what this run needs from them (code only).",
+            NoArgs,
+            notify_household,
+            timeout_s=40,
         ),
     ]

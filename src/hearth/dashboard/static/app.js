@@ -38,6 +38,7 @@ const ICONS = {
   cpu: ["M7 7h10v10H7z", "M10 3v4", "M14 3v4", "M10 17v4", "M14 17v4", "M3 10h4", "M3 14h4", "M17 10h4", "M17 14h4"],
   hand: ["M7 11V6a1.5 1.5 0 0 1 3 0v4", "M10 10V4.5a1.5 1.5 0 0 1 3 0V10", "M13 10V5.5a1.5 1.5 0 0 1 3 0V12", "M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L3.5 15a1.5 1.5 0 0 1 2.6-1.5L7 15"],
   stop: ["M6 6h12v12H6z"],
+  mail: ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
   x: ["M6 6l12 12", "M18 6 6 18"],
   route: ["M6 19a2 2 0 1 0 0-4a2 2 0 1 0 0 4", "M18 9a2 2 0 1 0 0-4a2 2 0 1 0 0 4", "M8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"],
 };
@@ -216,7 +217,7 @@ const SAFEGUARDS = [
   ["file", "Facts-only reader", "The model that reads documents has no tools"],
   ["shield", "Policy engine in code", "Every action is checked before it runs"],
   ["hand", "Approval before pay, switch or send", "Single-use, bound to the exact action"],
-  ["globe", "Outbound allowlist", "Only the local sandbox can be reached"],
+  ["globe", "Outbound allowlist", "Tools reach only the sandbox; real mode only emails you and your registered suppliers"],
   ["link", "Hash-chained audit trail", "Every step is recorded before it shows here"],
 ];
 
@@ -225,7 +226,17 @@ function renderSafeguards(target, wide) {
   const rows = SAFEGUARDS.map(([ic, title, sub]) => el("li", {}, icon(ic), el("span", { class: "sg-text" }, el("b", {}, title), el("small", {}, sub)), el("span", { class: "dot" })));
   rows.push(el("li", {}, icon("bolt"), el("span", { class: "sg-text" }, el("b", {}, "Kill switch"), el("small", {}, paused ? "ENGAGED — everything is stopped" : "Armed — one click stops everything")), el("span", { class: "dot" + (paused ? " paused" : "") })));
   rows.push(el("li", {}, icon("cpu"), el("span", { class: "sg-text" }, el("b", {}, "Model"), el("small", {}, state.model_ready ? `${state.provider} · ${state.model_planner} (${state.mode})` : "Not configured")), el("span", { class: "dot" + (state.model_ready ? "" : " paused") })));
+  rows.push(el("li", {}, icon("mail"), el("span", { class: "sg-text" }, el("b", {}, "Mailbox"), el("small", {}, mailLine())), el("span", { class: "dot" + (state.mail && state.mail.error ? " paused" : "") })));
   $(target).replaceChildren(...rows);
+}
+
+function mailLine() {
+  const m = state.mail || {};
+  if (state.hearth_mode !== "real") return "Sandbox mode: no real mailbox is read";
+  if (!m.reading) return "Real mode, mailbox not connected (see REAL_LIFE.md)";
+  if (m.error) return "Last check failed: " + m.error;
+  const when = m.checked_at ? "checked " + time(m.checked_at) : "first check pending";
+  return `Read-only, ${when} · ${m.saved || 0} saved, ${m.skipped || 0} private skipped` + (m.sending ? " · emails you" : "");
 }
 
 function renderShell() {
@@ -241,6 +252,13 @@ function renderShell() {
   $("household").textContent = name;
   $("avatar").textContent = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   $("model-line").textContent = `${state.provider} · ${state.model_planner}`;
+  const real = state.hearth_mode === "real";
+  const modeBadge = $("mode-badge");
+  modeBadge.className = "mode-badge " + (real ? "real" : "sandbox");
+  modeBadge.textContent = real ? "REAL" : "Sandbox";
+  modeBadge.title = real ? "Real mode: your household, your mailbox, real emails after approval. Nothing is ever paid." : "Sandbox mode: a fictional household and fake suppliers";
+  $("chip-demo").hidden = real;
+  $("chip-mail").hidden = !(real && state.mail && state.mail.reading);
 
   const card = $("stop-card");
   card.classList.toggle("engaged", !!state.kill);
@@ -452,6 +470,15 @@ $("btn-kill").addEventListener("click", async () => {
 $("chip-demo").addEventListener("click", async () => {
   try { await api("/api/demo", "POST"); follow = true; toast("Demo documents dropped into the inbox. Hands off the keyboard."); }
   catch (err) { toast(err.message, true); }
+  refresh();
+});
+
+$("chip-mail").addEventListener("click", async () => {
+  try {
+    const m = await api("/api/mail/check", "POST");
+    if (m.error) toast("Mail check failed: " + m.error, true);
+    else { follow = true; toast(m.saved ? `${m.saved} new bill or renewal email(s) saved; Hearth is on it.` : "No new bills or renewals in your mailbox."); }
+  } catch (err) { toast(err.message, true); }
   refresh();
 });
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,8 @@ class Account:
     portal: bool = False
     pay_by_bank: bool = False
     requirements: dict[str, Any] = field(default_factory=dict)
+    # Other domains this supplier's bills arrive from (a billing service, for example).
+    senders: tuple[str, ...] = ()
 
     def name_score(self, name: str | None) -> int:
         """How many distinctive words of the supplier name match this account's name."""
@@ -80,8 +82,9 @@ class Household:
     history: dict[str, Any]
 
     @classmethod
-    def load(cls, fixtures_dir: Path) -> Household:
-        base = Path(fixtures_dir) / "household"
+    def load(cls, household_dir: Path) -> Household:
+        """household_dir holds profile.toml (and optionally history.json)."""
+        base = Path(household_dir)
         profile = tomllib.loads((base / "profile.toml").read_text(encoding="utf-8"))
         history_file = base / "history.json"
         history = (
@@ -99,6 +102,7 @@ class Household:
                 portal=bool(a.get("portal", False)),
                 pay_by_bank=bool(a.get("pay_by_bank", False)),
                 requirements=dict(a.get("requirements", {})),
+                senders=tuple(str(d).lower().lstrip("@") for d in a.get("senders", [])),
             )
             for a in profile.get("accounts", [])
         ]
@@ -108,6 +112,14 @@ class Household:
             currency=hh.get("currency", "GBP"),
             accounts=accounts,
             history=history,
+        )
+
+    def without_adapters(self) -> Household:
+        """Real mode: there is no portal or bank Hearth can drive for a real supplier,
+        so every account is handled by email and reminders, and nothing is ever paid."""
+        return replace(
+            self,
+            accounts=[replace(a, portal=False, pay_by_bank=False) for a in self.accounts],
         )
 
     def get(self, key: str) -> Account | None:
@@ -140,6 +152,16 @@ class Household:
                 )
             return AccountMatch(best, "name", "no account reference in the document")
         return AccountMatch(None, "none", f"no household account matches {supplier_name!r}")
+
+    def contact_domains(self) -> set[str]:
+        domains = {
+            a.contact_email.rpartition("@")[2].lower()
+            for a in self.accounts
+            if "@" in a.contact_email
+        }
+        for a in self.accounts:
+            domains.update(d for d in a.senders if d)
+        return domains
 
     def contacts(self) -> dict[str, str]:
         return {a.key: a.contact_email for a in self.accounts}

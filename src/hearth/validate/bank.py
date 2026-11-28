@@ -11,27 +11,108 @@ from typing import Any
 
 from hearth.intake.csvparse import CsvDoc
 from hearth.ledger import pence
-from hearth.validate.common import CENT, Finding, gbp, money, parse_date, to_jsonable_money
+from hearth.validate.common import CENT, Finding, cash, money, parse_date, to_jsonable_money
 
+# Column names seen in real bank exports (UK, EU, Indian banks). Matching ignores case,
+# spaces and punctuation. Either one signed amount column, or separate debit/credit.
 _COLUMNS = {
-    "txn_id": ("txn_id", "transaction_id", "id", "reference", "ref"),
-    "date": ("date", "transaction_date", "posted", "booking_date"),
-    "description": ("description", "details", "narrative", "payee", "memo"),
-    "amount": ("amount", "amount_gbp", "value", "amount_(gbp)"),
+    "txn_id": (
+        "txnid",
+        "transactionid",
+        "id",
+        "reference",
+        "ref",
+        "refno",
+        "chqrefno",
+        "chequeno",
+        "referenceno",
+        "utr",
+    ),
+    "date": (
+        "date",
+        "transactiondate",
+        "txndate",
+        "trandate",
+        "posted",
+        "bookingdate",
+        "postingdate",
+        "valuedate",
+        "valuedt",
+    ),
+    "description": (
+        "description",
+        "details",
+        "narrative",
+        "narration",
+        "particulars",
+        "payee",
+        "memo",
+        "transactionremarks",
+        "remarks",
+        "transactiondetails",
+    ),
+    "amount": (
+        "amount",
+        "amountgbp",
+        "amountinr",
+        "amountusd",
+        "amounteur",
+        "value",
+        "amountrs",
+        "transactionamount",
+    ),
+    "debit": (
+        "debit",
+        "withdrawal",
+        "withdrawalamt",
+        "withdrawalamount",
+        "dr",
+        "debitamount",
+        "paidout",
+        "moneyout",
+    ),
+    "credit": (
+        "credit",
+        "deposit",
+        "depositamt",
+        "depositamount",
+        "cr",
+        "creditamount",
+        "paidin",
+        "moneyin",
+    ),
     "category": ("category", "type"),
 }
 _SUMMARY_WORDS = {"total", "totals", "balance", "closing balance", "opening balance", "subtotal"}
 
 
+def _norm(header: str) -> str:
+    return "".join(ch for ch in header.lower() if ch.isalnum())
+
+
 def map_columns(header: tuple[str, ...]) -> dict[str, int] | None:
-    norm = [h.strip().lower().replace(" ", "_") for h in header]
+    norm = [_norm(h) for h in header]
     found = {}
     for key, names in _COLUMNS.items():
         for i, h in enumerate(norm):
             if h in names:
                 found[key] = i
                 break
-    return found if {"date", "amount", "description"} <= set(found) else None
+    has_amount = "amount" in found or {"debit", "credit"} <= set(found)
+    return found if has_amount and {"date", "description"} <= set(found) else None
+
+
+def _amount(get: Any, cols: dict[str, int]) -> Decimal | None:
+    """A signed amount: the amount column, or credit minus debit (blank cells count as 0)."""
+    if "amount" in cols:
+        return money(get("amount"))
+    debit, credit = get("debit"), get("credit")
+    if not debit and not credit:
+        return None
+    d, c = money(debit or "0"), money(credit or "0")
+    if d is None or c is None:
+        return None
+    return c - d
 
 
 @dataclass
@@ -81,17 +162,18 @@ def analyse_bank(doc: CsvDoc) -> BankAnalysis | None:
         if (
             txn_id.lower() in _SUMMARY_WORDS
             or desc.lower() in _SUMMARY_WORDS
-            or (not get("date") and money(get("amount")) is not None)
+            or (not get("date") and _amount(get, cols) is not None)
         ):
-            stated_total = money(get("amount"))
+            stated_total = _amount(get, cols)
             continue
         reasons = []
         when = parse_date(get("date"))
         if when is None:
             reasons.append(f"date {get('date')!r} is not a real date")
-        amount = money(get("amount"))
+        amount = _amount(get, cols)
         if amount is None:
-            reasons.append(f"amount {get('amount')!r} is not a number")
+            shown = get("amount") if "amount" in cols else f"{get('debit')}/{get('credit')}"
+            reasons.append(f"amount {shown!r} is not a number")
         if not desc:
             reasons.append("no description")
         if reasons:
@@ -137,8 +219,8 @@ def analyse_bank(doc: CsvDoc) -> BankAnalysis | None:
             Finding(
                 "stated_total_mismatch",
                 "warn",
-                f"the file's total row says {gbp(stated_total)};"
-                f" the imported rows add up to {gbp(computed)}",
+                f"the file's total row says {cash(stated_total)};"
+                f" the imported rows add up to {cash(computed)}",
             )
         )
     if doc.problems:

@@ -31,6 +31,7 @@ class EmailDoc:
     html: HtmlDoc | None
     calendar: list[str] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
+    pdfs: list[tuple[str, bytes]] = field(default_factory=list)
 
     @property
     def from_domain(self) -> str:
@@ -58,6 +59,7 @@ def parse_eml(raw: bytes) -> EmailDoc:
     html_parts: list[str] = []
     calendar: list[str] = []
     attachments: list[Attachment] = []
+    pdfs: list[tuple[str, bytes]] = []
     for part in msg.walk():
         if part.is_multipart():
             continue
@@ -65,9 +67,11 @@ def parse_eml(raw: bytes) -> EmailDoc:
         disposition = part.get_content_disposition()
         if ctype == "text/calendar":
             calendar.append(_text(part))
-        elif disposition == "attachment":
+        elif disposition == "attachment" or (part.get_filename() or "").lower().endswith(".pdf"):
             payload = part.get_payload(decode=True) or b""
             attachments.append(Attachment(part.get_filename() or "", ctype, len(payload)))
+            if ctype == "application/pdf" or (part.get_filename() or "").lower().endswith(".pdf"):
+                pdfs.append((part.get_filename() or "attachment.pdf", payload))
         elif ctype == "text/plain":
             plain.append(_text(part))
         elif ctype == "text/html":
@@ -87,4 +91,5 @@ def parse_eml(raw: bytes) -> EmailDoc:
         html=parse_html("\n".join(html_parts)) if html_parts else None,
         calendar=calendar,
         attachments=attachments,
+        pdfs=pdfs,
     )

@@ -28,10 +28,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from hearth.agent.actions import execute_approval
-from hearth.app import Runtime, inbox_files, open_runtime, process_all, stage_demo
+from hearth.app import Runtime, check_mail, inbox_files, open_runtime, process_all, stage_demo
 from hearth.audit.chain import read_events, verify_file
-from hearth.clock import utcnow
+from hearth.clock import iso, utcnow
 from hearth.config import Settings
+from hearth.connectors.mail import MailError
 from hearth.llm import Provider
 from hearth.policy.approvals import ApprovalError
 
@@ -47,7 +48,7 @@ class UploadIn(BaseModel):
     data_b64: str
 
 
-UPLOAD_SUFFIXES = {".eml", ".html", ".htm", ".txt", ".csv", ".json", ".md", ".ics"}
+UPLOAD_SUFFIXES = {".eml", ".html", ".htm", ".txt", ".csv", ".json", ".md", ".ics", ".pdf"}
 MAX_UPLOAD = 5 * 1024 * 1024
 
 
@@ -88,6 +89,8 @@ def create_dashboard(
     token = secrets.token_urlsafe(24)
     busy: dict[str, Any] = {"task": None, "label": None}
     rt: dict[str, Runtime] = {}
+    mail: dict[str, Any] = {"checked_at": None, "saved": 0, "skipped": 0, "error": None}
+    mail_lock = asyncio.Lock()
     settings.traces_dir.mkdir(parents=True, exist_ok=True)
     settings.inbox_dir.mkdir(parents=True, exist_ok=True)
 
@@ -115,17 +118,42 @@ def create_dashboard(
                 claimed.update(p.as_posix() for p in fresh)
                 await handle(fresh, f"{len(fresh)} new document(s) in inbox")
 
+    async def read_mail() -> dict[str, Any]:
+        """Real mode: read new mail (read-only); the inbox watcher handles what is saved."""
+        async with mail_lock:
+            try:
+                report = await check_mail(rt["runtime"])
+                mail.update(
+                    checked_at=iso(utcnow()),
+                    saved=len(report.saved),
+                    skipped=report.skipped,
+                    error=None,
+                )
+            except (MailError, OSError, Exception) as exc:  # network, login, server
+                mail.update(checked_at=iso(utcnow()), error=f"{type(exc).__name__}: {exc}"[:200])
+            return dict(mail)
+
+    async def poll_mail() -> None:
+        while True:
+            if not rt["runtime"].services.kill.engaged():
+                await read_mail()
+            await asyncio.sleep(settings.mail_poll_minutes * 60)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         runtime = await open_runtime(settings, provider)
         rt["runtime"] = runtime
-        watcher = asyncio.create_task(watch_inbox())
-        kill_watch = asyncio.create_task(runtime.services.kill.watch())
+        tasks = [
+            asyncio.create_task(watch_inbox()),
+            asyncio.create_task(runtime.services.kill.watch()),
+        ]
+        if settings.real and settings.mail_ready:
+            tasks.append(asyncio.create_task(poll_mail()))
         try:
             yield
         finally:
-            watcher.cancel()
-            kill_watch.cancel()
+            for task in tasks:
+                task.cancel()
             runtime.close()
 
     app = FastAPI(title="Hearth dashboard", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -215,6 +243,14 @@ def create_dashboard(
                 "status_counts": counts,
             },
             "members": hearth.household.members,
+            "hearth_mode": cur.hearth_mode,
+            "mail": {
+                "reading": cur.real and cur.mail_ready,
+                "sending": hearth.mailer is not None,
+                "address": cur.household_email if cur.real else None,
+                "poll_minutes": cur.mail_poll_minutes,
+                **mail,
+            },
         }
 
     @app.get("/api/runs/{run_id}")
@@ -294,7 +330,7 @@ def create_dashboard(
         guard(request)
         name = Path(body.name.replace("\\", "/")).name.strip()
         if not name or name.startswith(".") or Path(name).suffix.lower() not in UPLOAD_SUFFIXES:
-            raise HTTPException(422, "Hearth reads .eml .html .txt .csv .json .md .ics files")
+            raise HTTPException(422, "Hearth reads .pdf .eml .html .txt .csv .json .md .ics files")
         try:
             raw = base64.b64decode(body.data_b64, validate=True)
         except (binascii.Error, ValueError) as exc:
@@ -309,9 +345,20 @@ def create_dashboard(
         dest.write_bytes(raw)
         return {"saved": dest.name, "model_ready": model_ready}
 
+    @app.post("/api/mail/check")
+    async def mail_check(request: Request) -> dict[str, Any]:
+        guard(request)
+        if not (settings.real and settings.mail_ready):
+            raise HTTPException(409, "the mailbox is read only in real mode; see REAL_LIFE.md")
+        if rt["runtime"].services.kill.engaged():
+            raise HTTPException(409, "kill switch is engaged")
+        return await read_mail()
+
     @app.post("/api/demo")
     async def demo(request: Request) -> dict[str, Any]:
         guard(request)
+        if settings.real:
+            raise HTTPException(409, "the demo uses the fictional household: not in real mode")
         if not model_ready:
             raise HTTPException(409, model_note)
         if busy["label"]:

@@ -21,6 +21,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 LLM_MODES = frozenset({"live", "replay"})
+HEARTH_MODES = frozenset({"sandbox", "real"})
 # The bundled recordings in tests/cassettes were made on this date. Replay runs use it as
 # "today" unless HEARTH_TODAY says otherwise, so due dates and reminders line up.
 REPLAY_DATE = date(2026, 11, 28)
@@ -111,6 +112,44 @@ class Settings:
     today: date | None = None
     llm_api_key: str | None = field(default=None, repr=False)
     approval_secret: str | None = field(default=None, repr=False)
+    # sandbox: act only on the local sandbox (fictional household). real: your household,
+    # your mailbox (read-only), emails to you, and supplier emails you approve.
+    hearth_mode: str = "sandbox"
+    household_dir: Path | None = None
+    imap_host: str = "imap.gmail.com"
+    imap_user: str | None = None
+    imap_folder: str = "INBOX"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 465
+    smtp_user: str | None = None
+    household_email: str | None = None
+    mail_poll_minutes: int = 10
+    imap_password: str | None = field(default=None, repr=False)
+    smtp_password: str | None = field(default=None, repr=False)
+
+    @property
+    def real(self) -> bool:
+        return self.hearth_mode == "real"
+
+    @property
+    def household_path(self) -> Path:
+        if self.household_dir:
+            return self.household_dir
+        if self.real:  # never the fictional household in real life
+            return self.home / "private" / "household"
+        return self.home / "fixtures" / "household"
+
+    @property
+    def mail_state_path(self) -> Path:
+        return self.home / "data" / "mailbox.json"
+
+    @property
+    def mail_ready(self) -> bool:
+        return bool(self.imap_user and self.imap_password)
+
+    @property
+    def smtp_ready(self) -> bool:
+        return bool(self.smtp_user and self.smtp_password and self.household_email)
 
     @property
     def preset(self) -> ProviderPreset:
@@ -186,6 +225,13 @@ def _float(name: str, default: float) -> float:
         raise ValueError(f"{name}={raw!r} is not a number") from exc
 
 
+def _path(root: Path, raw: str | None) -> Path | None:
+    if not raw:
+        return None
+    p = Path(raw).expanduser()
+    return (p if p.is_absolute() else root / p).resolve()
+
+
 def load_settings(home: Path | None = None) -> Settings:
     root = resolve_home(home)
     load_dotenv(root / ".env", override=False)
@@ -199,6 +245,9 @@ def load_settings(home: Path | None = None) -> Settings:
     planner = env("HEARTH_MODEL_PLANNER") or ""
     extractor = env("HEARTH_MODEL_EXTRACTOR") or ""
     mode = _choice("HEARTH_LLM_MODE", "live", LLM_MODES)
+    hearth_mode = _choice("HEARTH_MODE", "sandbox", HEARTH_MODES)
+    # Real life runs on the real date; a pinned date is only for demos and replays.
+    pinned = _today(env("HEARTH_TODAY")) or (REPLAY_DATE if mode == "replay" else None)
     return Settings(
         home=root,
         llm_mode=mode,
@@ -214,7 +263,22 @@ def load_settings(home: Path | None = None) -> Settings:
         dashboard_port=_port("HEARTH_DASHBOARD_PORT", 8787),
         sandbox_port=_port("HEARTH_SANDBOX_PORT", 8801),
         faults=faults,
-        today=_today(env("HEARTH_TODAY")) or (REPLAY_DATE if mode == "replay" else None),
+        today=None if hearth_mode == "real" else pinned,
         llm_api_key=(env(preset.key_env) if preset.key_env else None) or None,
         approval_secret=env("HEARTH_APPROVAL_SECRET") or None,
+        hearth_mode=hearth_mode,
+        household_dir=_path(root, env("HEARTH_HOUSEHOLD_DIR")),
+        imap_host=env("HEARTH_IMAP_HOST") or "imap.gmail.com",
+        imap_user=env("HEARTH_IMAP_USER") or None,
+        imap_folder=env("HEARTH_IMAP_FOLDER") or "INBOX",
+        smtp_host=env("HEARTH_SMTP_HOST") or "smtp.gmail.com",
+        smtp_port=_port("HEARTH_SMTP_PORT", 465),
+        smtp_user=env("HEARTH_SMTP_USER") or env("HEARTH_IMAP_USER") or None,
+        household_email=env("HEARTH_HOUSEHOLD_EMAIL")
+        or env("HEARTH_SMTP_USER")
+        or env("HEARTH_IMAP_USER")
+        or None,
+        mail_poll_minutes=max(1, int(_float("HEARTH_MAIL_POLL_MINUTES", 10))),
+        imap_password=env("HEARTH_IMAP_PASSWORD") or None,
+        smtp_password=env("HEARTH_SMTP_PASSWORD") or env("HEARTH_IMAP_PASSWORD") or None,
     )

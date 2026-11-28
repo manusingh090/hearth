@@ -92,6 +92,10 @@ svg.i { width: 20px; height: 20px; flex: none; }
 .status.busy::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.1s infinite; vertical-align: 1px; }
 .status.killed { background: var(--bad); color: #fff; }
 .status.offline { background: var(--warn-soft); color: var(--warn); }
+.mode-badge { padding: 6px 12px; border-radius: 999px; font-weight: 750; font-size: 12px; letter-spacing: .06em; white-space: nowrap; }
+.mode-badge.sandbox { background: var(--brand-soft); color: var(--brand-ink); }
+.mode-badge.real { background: var(--bad); color: #fff; }
+.chip[hidden] { display: none; }
 @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
 .icon-btn { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--ink-2); }
 .icon-btn:hover { border-color: var(--brand); color: var(--brand); }

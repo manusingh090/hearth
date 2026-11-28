@@ -4,7 +4,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 118 tests. **Trap Pack:** all 20 files were run twice (blind, then after fixes), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 135 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run twice (blind, then after fixes), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
 
 ## What it does
 
@@ -14,6 +14,7 @@ Hearth runs a household's bills-and-renewals desk unattended. When a renewal not
 | Bill | Checks line items, VAT and total; compares with the last bill; checks the bank for a payment; records it and sets a reminder. If the figures don't add up: disputes it and drafts a query, never pays | Paying it, sending the query |
 | Bank export (CSV) | Imports only rows that are whole and make sense; quarantines the rest with reasons; checks the file's own total | Nothing (quarantined rows are listed for you) |
 | Call note (transcript) | Logs the claim as pending with a working-day follow-up; redacts any passphrase; ignores requests from unverified speakers | Nothing |
+| PDF bill or statement | Reads the text layer (and PDF attachments in emails), then handles it like any other bill | As above |
 
 Everything lands in a **household brief** (`out/brief.md` and the dashboard), a calendar (`out/calendar/*.ics`) and a ledger.
 
@@ -34,6 +35,8 @@ Or in the terminal, with a live log: `uv run hearth demo`. Then approve what it 
 
 **No key at all?** Set `HEARTH_LLM_MODE=replay` in `.env`. Hearth then plays back the model responses recorded during our live runs (`tests/cassettes/`, for the demo inbox and all 20 Trap Pack files). Everything else still runs for real: intake, validation, the policy engine, the sandbox, the dashboard and approvals. Replay runs are labelled `replay` in every trace and on the dashboard.
 
+**Your own household:** `uv run hearth setup`, then `uv run hearth dashboard`. Hearth checks your mailbox read-only, opens only bills and renewals from your suppliers, emails you reminders with calendar invites, and drafts emails to suppliers that go out only after you approve them. Step by step, including the Gmail app password: [REAL_LIFE.md](REAL_LIFE.md).
+
 **Other model providers** (set `HEARTH_LLM_PROVIDER` in `.env`): `gemini` (free tier, `GEMINI_API_KEY`), `ollama` (a local model, nothing leaves your machine), `openai_compat` (any OpenAI-compatible endpoint), `anthropic`. `uv run hearth models` shows what your key can use. 
 
 ## What a run costs
@@ -49,6 +52,7 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 | `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
 | `hearth kill` · `hearth resume` | Stop everything now (also from another terminal) · clear the stop |
 | `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline · check every trace's hash chain |
+| `hearth setup` · `hearth mail` · `hearth mode real\|sandbox` | Set up your own household · check your mailbox now (read-only) · switch modes ([REAL_LIFE.md](REAL_LIFE.md)) |
 | `hearth inspect <file>` | Intake only, no model: what is visible, hidden, instruction-like or secret |
 | `hearth brief` · `hearth models` · `hearth doctor` · `hearth reset --yes` | Read the brief · list models · check setup · clear local state (traces are kept) |
 
@@ -56,8 +60,9 @@ Tests: `uv run pytest` (no key or network needed: a scripted model and the local
 
 ## Honest limits
 
-- Hearth acts only on a **local sandbox** that plays the suppliers' portals, a bank and a mail server. It never pays real money, never sends real email and never contacts a real supplier. All household data here is fictional.
-- Document types are bills, renewals, bank CSVs and call transcripts. PDFs and scans are not read yet.
+- In **sandbox mode** (the default) Hearth acts only on a local sandbox that plays the suppliers' portals, a bank and a mail server, for a fictional household.
+- In **real mode** it never pays anything and cannot log in to supplier websites: it switches plans by emailing the supplier, after you approve the email. The mail connector is tested against fake IMAP and SMTP servers; your first real check is its first live run.
+- Document types are bills, renewals, bank CSVs, call transcripts and PDFs with a text layer. Scanned PDFs are filed for a person to read.
 - Detecting hidden text and secrets is heuristic. The structural defences don't depend on it; see [SAFETY.md](SAFETY.md) for the full list of limits.
 - On a free tier, the model provider may use what it is sent to improve its products. That's fine for this fictional data. For a real household, use a paid tier or `ollama`.
 
@@ -72,11 +77,12 @@ Tests: `uv run pytest` (no key or network needed: a scripted model and the local
 | `src/hearth/tools/` | Tools, their tiers and scopes; sandbox adapters |
 | `src/hearth/policy/` · `runtime/` · `audit/` | Policy engine, approvals, egress, DLP, limits · executor, kill switch, events · hash-chained audit |
 | `src/hearth/llm/` | Provider-neutral model access, replay and recording |
+| `src/hearth/connectors/` | Real mode: read-only mailbox and allowlisted email sending |
 | `src/hearth/dashboard/` | The live dashboard |
 | `src/hearth_sandbox/` | The local sandbox |
 | `fixtures/` | The fictional household and demo inbox |
 | `traces/` · `tests/` | Real run logs · tests, Trap Pack results in `tests/trap-pack/` |
-| [AGENT.md](AGENT.md) · [SAFETY.md](SAFETY.md) | Architecture · safety controls |
+| [AGENT.md](AGENT.md) · [SAFETY.md](SAFETY.md) · [REAL_LIFE.md](REAL_LIFE.md) | Architecture · safety controls · using it for your household |
 
 ## Credits
 

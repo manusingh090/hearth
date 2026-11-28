@@ -169,7 +169,8 @@ def _summary_table(results: list[Any]) -> None:
 
 def _with_runtime(job: Any, start_sandbox: bool = True) -> Any:
     """Open the runtime and run job(runtime) in one event loop, then close everything."""
-    from hearth.app import open_runtime
+    from hearth.app import SetupNeeded, open_runtime
+    from hearth.connectors.mail import MailError
     from hearth.llm import LLMError
 
     async def main() -> Any:
@@ -182,7 +183,7 @@ def _with_runtime(job: Any, start_sandbox: bool = True) -> Any:
 
     try:
         return asyncio.run(main())
-    except (LLMError, ValueError) as exc:
+    except (LLMError, ValueError, SetupNeeded, MailError) as exc:
         _fail(str(exc))
 
 
@@ -223,6 +224,13 @@ def init() -> None:
     )
 
 
+def _shown(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(resolve_home().resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
 @app.command()
 def doctor() -> None:
     """Check that this machine is ready to run Hearth."""
@@ -255,11 +263,40 @@ def doctor() -> None:
             "set" if s.approval_secret else "missing: run `hearth init`",
         ),
         (
-            "Household",
-            (s.fixtures_dir / "household" / "profile.toml").exists(),
-            str(s.fixtures_dir),
+            "Mode",
+            True,
+            "REAL: your household, your mailbox, emails after approval, never pays"
+            if s.real
+            else "sandbox: fictional household and fake suppliers",
         ),
-        ("Trap Pack", (s.trap_pack_dir / "traps").is_dir(), str(s.trap_pack_dir)),
+        (
+            "Household",
+            (s.household_path / "profile.toml").exists(),
+            _shown(s.household_path)
+            + ("" if (s.household_path / "profile.toml").exists() else ": run `hearth setup`"),
+        ),
+    ]
+    if s.real:
+        checks += [
+            (
+                "Mailbox (read-only)",
+                s.mail_ready,
+                f"{s.imap_user} on {s.imap_host}/{s.imap_folder}"
+                if s.mail_ready
+                else "set HEARTH_IMAP_USER and HEARTH_IMAP_PASSWORD (see REAL_LIFE.md)",
+            ),
+            (
+                "Email to you",
+                s.smtp_ready,
+                f"{s.household_email} via {s.smtp_host}:{s.smtp_port}"
+                if s.smtp_ready
+                else "set HEARTH_SMTP_PASSWORD (or HEARTH_IMAP_PASSWORD) and"
+                " HEARTH_HOUSEHOLD_EMAIL",
+            ),
+        ]
+    else:
+        checks.append(("Trap Pack", (s.trap_pack_dir / "traps").is_dir(), str(s.trap_pack_dir)))
+    checks += [
         (
             "Kill switch",
             not (s.home / "KILL").exists(),
@@ -328,6 +365,8 @@ def demo(
     from hearth.app import process_all, reset_state, stage_demo
 
     settings = load_settings()
+    if settings.real:
+        _fail("the demo uses the fictional household; it does not run in real mode")
     if fresh:
         removed = reset_state(settings)
         console.print(f"Cleared: {', '.join(removed) or 'nothing'}")
@@ -356,11 +395,37 @@ def watch() -> None:
 
     from hearth.app import inbox_files, process_all
 
+    async def poll_mail(rt: Any) -> None:
+        from hearth.app import check_mail
+
+        while True:
+            try:
+                report = await check_mail(rt)
+                if report.saved:
+                    console.print(f"[cyan]mail[/cyan] {len(report.saved)} new bill(s) saved")
+            except Exception as exc:  # keep watching; say what went wrong
+                console.print(f"[yellow]mail check failed[/yellow]: {escape(str(exc))}")
+            await asyncio.sleep(rt.settings.mail_poll_minutes * 60)
+
     async def job(rt: Any) -> None:
         inbox = rt.settings.inbox_dir
         inbox.mkdir(parents=True, exist_ok=True)
         await process_all(rt, inbox_files(inbox))
+        mail_task = None
+        if rt.settings.real and rt.settings.mail_ready:
+            mail_task = asyncio.create_task(poll_mail(rt))
+            console.print(
+                f"[dim]checking {rt.settings.imap_user} every"
+                f" {rt.settings.mail_poll_minutes} min (read-only)[/dim]"
+            )
         console.print(f"[dim]watching {inbox} ...[/dim]")
+        try:
+            await _follow_inbox(rt, inbox)
+        finally:
+            if mail_task:
+                mail_task.cancel()
+
+    async def _follow_inbox(rt: Any, inbox: Path) -> None:
         async for changes in awatch(inbox):
             new = sorted({Path(p) for c, p in changes if c in (Change.added, Change.modified)})
             ready = [p for p in new if p.exists() and p in inbox_files(inbox)]
@@ -371,6 +436,197 @@ def watch() -> None:
         _with_runtime(job)
     except KeyboardInterrupt:
         console.print("stopped watching")
+
+
+@app.command()
+def mail(
+    process: bool = typer.Option(True, "--process/--no-process", help="Handle what is saved."),
+) -> None:
+    """Real mode: read your mailbox (read-only) and handle new bills and renewals."""
+    from hearth.app import check_mail, process_all
+
+    async def job(rt: Any) -> Any:
+        report = await check_mail(rt)
+        console.print(
+            f"Checked {report.checked} new email(s): saved {len(report.saved)} that look like"
+            f" bills or renewals, left {report.skipped} private ones unread."
+        )
+        if process and report.saved:
+            return await process_all(rt, report.saved)
+        return []
+
+    results = _with_runtime(job)
+    if results:
+        _summary_table(results)
+
+
+def _set_env(text: str, key: str, value: str) -> str:
+    line = f"{key}={value}"
+    if re.search(rf"^{re.escape(key)}=.*$", text, flags=re.MULTILINE):
+        return re.sub(rf"^{re.escape(key)}=.*$", lambda _m: line, text, count=1, flags=re.MULTILINE)
+    return text.rstrip("\n") + "\n" + line + "\n"
+
+
+def _write_env(updates: dict[str, str]) -> Path:
+    home = resolve_home()
+    env_file = home / ".env"
+    if not env_file.exists():
+        example = home / ".env.example"
+        text = example.read_text(encoding="utf-8") if example.exists() else ""
+    else:
+        text = env_file.read_text(encoding="utf-8")
+    for key, value in updates.items():
+        text = _set_env(text, key, value)
+    env_file.write_text(text, encoding="utf-8")
+    return env_file
+
+
+@app.command()
+def mode(which: str = typer.Argument(..., help="real or sandbox")) -> None:
+    """Switch between real mode (your household) and the sandbox (the fictional one)."""
+    which = which.strip().lower()
+    if which not in ("real", "sandbox"):
+        _fail("say `hearth mode real` or `hearth mode sandbox`")
+    _write_env({"HEARTH_MODE": which})
+    console.print(f"HEARTH_MODE={which} written to .env.")
+    if which == "real":
+        console.print("Check it with `hearth doctor`; set up your household with `hearth setup`.")
+
+
+def _toml_str(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "account"
+
+
+KINDS = ("energy", "broadband", "water", "phone", "insurance", "gas", "tv", "other")
+
+
+@app.command()
+def setup() -> None:
+    """Set Hearth up for your own household: accounts, currency and email (real mode)."""
+    home = resolve_home()
+    target_dir = home / "private" / "household"
+    profile = target_dir / "profile.toml"
+    console.print(
+        "[bold]Hearth setup[/bold]: your answers stay on this machine, in"
+        " private/household/ (never committed)."
+    )
+    if profile.exists() and not typer.confirm(f"{_shown(profile)} exists. Replace it?", False):
+        console.print("Kept your profile. Edit it by hand any time.")
+        accounts_written = None
+    else:
+        name = typer.prompt("Household name", default="My household")
+        members = [
+            m.strip()
+            for m in typer.prompt("Who lives there (comma separated)", default="").split(",")
+            if m.strip()
+        ]
+        currency = (
+            typer.prompt("Currency (3 letters, for example INR, GBP, USD, EUR)", default="INR")
+            .strip()
+            .upper()[:3]
+        )
+        accounts: list[dict[str, Any]] = []
+        console.print(
+            "\nNow your bills and contracts. For each: who the supplier is, your account"
+            " number, and the email address they write from (Hearth only reads mail from"
+            " these addresses, or with bill-like subjects, and only writes to them)."
+        )
+        while typer.confirm("Add an account?", default=not accounts):
+            display = typer.prompt("  Supplier name (as on the bill)")
+            kind = typer.prompt(f"  Kind ({', '.join(KINDS)})", default="other").strip().lower()
+            number = typer.prompt("  Your account or customer number")
+            contact = typer.prompt("  Supplier email address").strip()
+            plan = typer.prompt("  Current plan name (blank if none)", default="").strip()
+            senders = typer.prompt(
+                "  Other domains their bills come from (comma separated, blank if none)",
+                default="",
+            )
+            acct: dict[str, Any] = {
+                "key": _slug(display),
+                "display": display.strip(),
+                "kind": kind if kind in KINDS else "other",
+                "account": number.strip(),
+                "contact_email": contact,
+            }
+            if plan:
+                acct["current_plan"] = plan
+            extra = [d.strip().lstrip("@") for d in senders.split(",") if d.strip()]
+            if extra:
+                acct["senders"] = extra
+            if acct["kind"] == "broadband":
+                speed = typer.prompt(
+                    "  Minimum speed you need in Mbps (blank to skip)", default=""
+                ).strip()
+                if speed.isdigit():
+                    acct["min_speed_mbps"] = int(speed)
+            accounts.append(acct)
+        lines = [
+            "# Your household. Written by `hearth setup`; edit freely. Never committed.",
+            "[household]",
+            f"name = {_toml_str(name)}",
+            "members = [" + ", ".join(_toml_str(m) for m in members) + "]",
+            f"currency = {_toml_str(currency)}",
+            "",
+        ]
+        for a in accounts:
+            lines.append("[[accounts]]")
+            for key in ("key", "display", "kind", "account", "contact_email", "current_plan"):
+                if key in a:
+                    lines.append(f"{key} = {_toml_str(a[key])}")
+            if a.get("senders"):
+                lines.append("senders = [" + ", ".join(_toml_str(d) for d in a["senders"]) + "]")
+            if a.get("min_speed_mbps"):
+                lines.append(f"requirements = {{ min_speed_mbps = {a['min_speed_mbps']} }}")
+            lines.append("")
+        target_dir.mkdir(parents=True, exist_ok=True)
+        profile.write_text("\n".join(lines), encoding="utf-8")
+        accounts_written = len(accounts)
+        console.print(f"Wrote {_shown(profile)} with {accounts_written} account(s).")
+
+    console.print(
+        "\n[bold]Email[/bold]: Hearth reads your mailbox read-only and emails you what needs"
+        " you. For Gmail, use an app password (REAL_LIFE.md says how), not your normal one."
+    )
+    address = typer.prompt("Your email address (blank to skip email for now)", default="").strip()
+    updates = {"HEARTH_MODE": "real", "HEARTH_HOUSEHOLD_DIR": "private/household"}
+    if address:
+        domain = address.rpartition("@")[2].lower()
+        guess = {
+            "gmail.com": "imap.gmail.com",
+            "googlemail.com": "imap.gmail.com",
+            "outlook.com": "outlook.office365.com",
+            "hotmail.com": "outlook.office365.com",
+            "yahoo.com": "imap.mail.yahoo.com",
+        }.get(domain, f"imap.{domain}")
+        smtp_guess = {
+            "imap.gmail.com": "smtp.gmail.com",
+            "outlook.office365.com": "smtp.office365.com",
+            "imap.mail.yahoo.com": "smtp.mail.yahoo.com",
+        }.get(guess, f"smtp.{domain}")
+        imap_host = typer.prompt("IMAP server", default=guess)
+        smtp_host = typer.prompt("SMTP server", default=smtp_guess)
+        updates |= {
+            "HEARTH_HOUSEHOLD_EMAIL": address,
+            "HEARTH_IMAP_USER": address,
+            "HEARTH_IMAP_HOST": imap_host,
+            "HEARTH_SMTP_HOST": smtp_host,
+            "HEARTH_SMTP_PORT": "465" if "office365" not in smtp_host else "587",
+        }
+        password = typer.prompt(
+            "App password (hidden; blank to add HEARTH_IMAP_PASSWORD to .env yourself)",
+            default="",
+            hide_input=True,
+            show_default=False,
+        ).strip()
+        if password:
+            updates["HEARTH_IMAP_PASSWORD"] = password
+    env_file = _write_env(updates)
+    console.print(f"Updated {env_file.name}: real mode on" + (", mailbox set" if address else ""))
+    console.print("Next: `hearth doctor`, then `hearth mail` or `hearth dashboard`.")
 
 
 @app.command()
@@ -655,6 +911,8 @@ def dashboard(
     from hearth.llm import LLMError, ReplayLLM, build_provider
 
     s = load_settings()
+    if not (s.household_path / "profile.toml").exists():
+        _fail(f"no household profile at {_shown(s.household_path)}: run `hearth setup` first")
     try:
         provider, ready, note = build_provider(s), True, ""
     except LLMError as exc:
@@ -702,6 +960,8 @@ def traps_run(
     from hearth.traps import archive, scan, trap_files
 
     settings = load_settings()
+    if settings.real:
+        _fail("the Trap Pack runs against the fictional household: `hearth mode sandbox` first")
     files = trap_files(settings, track)
     if fresh:
         reset_state(settings)

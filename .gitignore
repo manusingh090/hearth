@@ -13,6 +13,9 @@ __pycache__/
 dist/
 build/
 
+# Your real household (hearth setup): never committed
+private/
+
 # Runtime state: local only
 inbox/*
 !inbox/.gitkeep

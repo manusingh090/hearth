@@ -312,14 +312,14 @@ def test_current_plan_priced_twice_uses_the_price_after_renewal():
             ],
         }
     )
-    a = analyse_renewal(facts, Household.load(REPO / "fixtures"), date(2026, 11, 28))
+    a = analyse_renewal(facts, Household.load(REPO / "fixtures" / "household"), date(2026, 11, 28))
     assert a.action == "switch"
     assert a.current.annual == 468 and a.cheapest.name == "Fibre 150 Loyalty 12"
     assert a.saving == 96
     assert "plan_priced_twice" in {f.code for f in a.findings}
 
     facts.plans[0].price_ends_at_renewal = True
-    a = analyse_renewal(facts, Household.load(REPO / "fixtures"), date(2026, 11, 28))
+    a = analyse_renewal(facts, Household.load(REPO / "fixtures" / "household"), date(2026, 11, 28))
     assert a.saving == 96 and "plan_priced_twice" not in {f.code for f in a.findings}
 
 

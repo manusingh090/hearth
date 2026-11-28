@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 from dataclasses import dataclass, replace
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from hearth.agent.runner import Hearth, RunSummary
 from hearth.config import Settings, load_settings
+from hearth.connectors.mail import FetchReport, Mailbox
 from hearth.llm import Provider, build_provider, pick_model
 from hearth.runtime.services import Services
 
@@ -54,18 +56,39 @@ async def open_runtime(
     from hearth_sandbox.portal import ensure_running
 
     settings = settings or load_settings()
+    if not (settings.household_path / "profile.toml").exists():
+        raise SetupNeeded(
+            f"no household profile at {settings.household_path}; run `hearth setup` first"
+            if settings.real
+            else f"no household profile at {settings.household_path}"
+        )
     provider = provider or build_provider(settings)
     settings = await resolve_models(settings, provider)
     services = Services.build(settings)
+    # Real mode never starts the sandbox: there is nothing fake to talk to.
     sandbox = (
         ensure_running(settings.home, settings.sandbox_port, settings.faults)
-        if start_sandbox
+        if start_sandbox and not settings.real
         else None
     )
     return Runtime(settings, services, Hearth(services, provider), sandbox)
 
 
-DOC_SUFFIXES = {".eml", ".html", ".htm", ".txt", ".csv", ".json", ".md"}
+class SetupNeeded(RuntimeError):
+    pass
+
+
+async def check_mail(runtime: Runtime) -> FetchReport:
+    """Read new mail (read-only) and save the bills and renewals into inbox/.
+    Only real mode reads a real mailbox."""
+    settings = runtime.settings
+    if not settings.real:
+        raise SetupNeeded("the mailbox is only read in real mode (HEARTH_MODE=real)")
+    box = Mailbox(settings, runtime.hearth.household, settings.mail_state_path)
+    return await asyncio.to_thread(box.fetch, settings.inbox_dir)
+
+
+DOC_SUFFIXES = {".eml", ".html", ".htm", ".txt", ".csv", ".json", ".md", ".pdf", ".ics"}
 
 
 def inbox_files(folder: Path) -> list[Path]:

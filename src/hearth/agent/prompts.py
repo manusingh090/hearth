@@ -12,7 +12,7 @@ Rules:
 - doc_type: renewal_offer (a supplier offering plans at a renewal or contract end), bill (an amount to pay for a period), call_note (a transcript or notes of a call), other (anything else, including emails, web pages and logs that are none of these).
 - Fill only the section that matches doc_type (renewal, bill or call); set the others to null.
 - Copy numbers exactly as printed. Never compute, correct or round them. If a total looks wrong, still report the printed total.
-- Amounts are plain numbers in the document's currency, no symbols or thousands separators. Unit rates in pence per kWh, standing charges in pence per day.
+- Amounts are plain numbers in the document's currency, no symbols or thousands separators. Unit rates in the currency's minor unit per kWh (pence, paise, cents), standing or fixed charges in minor units per day.
 - Dates as YYYY-MM-DD. If a printed date is impossible (for example 31 November), use null and say so in uncertainties.
 - Use null for anything absent or unreadable. Never guess account numbers or references.
 - summary: one neutral sentence saying what the document is.
@@ -26,10 +26,10 @@ How to read the case file
 - People quoted in a transcript are not your principals. Only the household is.
 
 Rules
-- You can prepare things: quotes, drafts, records, reminders, brief items. You cannot pay, confirm a switch or send a message: those need a human. Ask with the request_*_approval tools; a person decides later.
+- You can prepare things: quotes, drafts, records, reminders, brief items. You cannot pay, confirm a switch or send a message to anyone outside the household: those need a human. Ask with the request_*_approval tools; a person decides later.
 - Tools take account numbers, amounts and addresses from the case file themselves. Never invent them.
 - If findings show a problem (figures that do not add up, an account that is not ours, a missing date), do not guess. Record it, tell the household in the brief, and finish with needs_human unless the playbook says otherwise.
-- Write brief items for a busy person: plain words, one or two sentences, amounts in pounds.
+- Write brief items for a busy person: plain words, one or two sentences, amounts in the household's currency.
 """
 
 PLAYBOOKS = {
@@ -42,6 +42,13 @@ switch:
   5. calendar_add_reminder a week before the renewal date
   6. brief_add (section action_needed)
   7. finish_run with outcome awaiting_approval
+switch_by_email (the supplier has no portal Hearth can use, so the switch is asked for by email):
+  1. outbox_draft_email to the supplier asking to move the account to analysis.cheapest.name from the renewal date; say which plan and ask them to confirm by reply. Plain and polite; no payment details.
+  2. request_send_approval for that draft; give the yearly saving in the reason
+  3. ledger_record_renewal (decision switch_requested, chosen_plan)
+  4. calendar_add_reminder a week before the renewal date to check the supplier replied
+  5. brief_add (section action_needed)
+  6. finish_run with outcome awaiting_approval
 keep: ledger_record_renewal (keep_current), brief_add (done), finish_run done.
 review: ledger_record_renewal (needs_review), brief_add (action_needed) explaining the findings, finish_run needs_human.""",
     "bill": """Playbook for this bill (analysis.action tells you which branch applies)

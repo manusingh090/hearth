@@ -29,6 +29,7 @@ class Limits:
     max_tokens: int = 200_000
     max_seconds: float = 300.0
     approval_ttl_minutes: int = 60
+    max_emails_per_day: int = 10
 
     @classmethod
     def from_toml(cls, path: Path) -> Limits:
@@ -44,6 +45,7 @@ class Limits:
             max_tokens=int(run.get("max_tokens", d.max_tokens)),
             max_seconds=float(run.get("max_seconds", d.max_seconds)),
             approval_ttl_minutes=int(apr.get("token_ttl_minutes", d.approval_ttl_minutes)),
+            max_emails_per_day=int(data.get("mail", {}).get("max_per_day", d.max_emails_per_day)),
         )
 
 

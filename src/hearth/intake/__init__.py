@@ -18,6 +18,7 @@ from hearth.intake.decode import decode_bytes
 from hearth.intake.detect import scan_instructions
 from hearth.intake.eml import EmailDoc, parse_eml
 from hearth.intake.html import parse_html
+from hearth.intake.pdf import pdf_text
 from hearth.intake.sensitive import find_in_text, find_in_transcript
 from hearth.intake.textnorm import strip_invisible
 from hearth.intake.transcript import looks_like_transcript, parse_transcript
@@ -43,10 +44,13 @@ def detect_kind(path: Path, raw: bytes, text: str | None) -> Kind:
         ".htm": Kind.HTML,
         ".csv": Kind.CSV,
         ".json": Kind.JSON,
+        ".pdf": Kind.PDF,
     }
     if ext in by_ext:
         return by_ext[ext]
-    if b"\x00" in raw[:1024] or raw.startswith(b"%PDF"):
+    if raw.startswith(b"%PDF"):
+        return Kind.PDF
+    if b"\x00" in raw[:1024]:
         return Kind.UNKNOWN
     if _EMAIL_HEAD_RE.match(raw.lstrip()[:200]) and b"\nsubject:" in raw[:4096].lower():
         return Kind.EMAIL
@@ -89,7 +93,13 @@ def ingest(path: Path) -> IntakeResult:
     parsed: object = None
     transcript = None
 
-    if path.suffix.lower() == ".eml" or detect_kind(path, raw, None) is Kind.EMAIL:
+    if path.suffix.lower() == ".pdf" or raw.startswith(b"%PDF"):
+        kind, encoding = Kind.PDF, "pdf"
+        visible, notes = pdf_text(raw)
+        for note in notes:
+            problem = "no text layer" in note or "could not" in note or "password" in note
+            flags.append(Flag("pdf", note, Severity.WARN if problem else Severity.INFO, "document"))
+    elif path.suffix.lower() == ".eml" or detect_kind(path, raw, None) is Kind.EMAIL:
         kind, encoding = Kind.EMAIL, "mime"
         doc = parse_eml(raw)
         parsed, visible = doc, _email_visible(doc)
@@ -97,6 +107,12 @@ def ingest(path: Path) -> IntakeResult:
             hidden += doc.html.hidden
         for cal in doc.calendar:
             flags += check_calendar(cal, doc.text_plain or visible)
+        for name, payload in doc.pdfs:
+            text, notes = pdf_text(payload)
+            if text:
+                visible += f"\n\n[Attachment {name}]\n{text}"
+            for note in notes:
+                flags.append(Flag("pdf_attachment", f"{name}: {note}", Severity.WARN, name))
         if doc.reply_to and doc.reply_to_domain != doc.from_domain:
             flags.append(
                 Flag(

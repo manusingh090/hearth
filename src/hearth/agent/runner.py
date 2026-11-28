@@ -21,6 +21,7 @@ from hearth.agent.case import build_case
 from hearth.agent.planner import run_batch_planner, run_planner
 from hearth.agent.verify import verify
 from hearth.clock import iso, utcnow
+from hearth.connectors.mail import Mailer
 from hearth.extract.extractor import extract
 from hearth.household import Household
 from hearth.intake import IntakeError, IntakeResult, Kind, ingest
@@ -39,7 +40,7 @@ from hearth.tools.portal import Endpoints
 from hearth.validate.bank import analyse_bank
 from hearth.validate.bill import analyse_bill
 from hearth.validate.call import analyse_call
-from hearth.validate.common import Finding
+from hearth.validate.common import Finding, set_currency
 from hearth.validate.filed import analyse_filed
 from hearth.validate.renewal import analyse_renewal
 
@@ -60,13 +61,39 @@ class Hearth:
         self.services = services
         self.settings = services.settings
         self.provider = provider
-        self.household = Household.load(self.settings.fixtures_dir)
+        self.real = self.settings.real
+        household = Household.load(self.settings.household_path)
+        # Real mode has no portal or bank adapter for real suppliers: email and reminders only.
+        self.household = household.without_adapters() if self.real else household
+        set_currency(self.household.currency)
         self.ledger = Ledger(services.conn, self.settings.out_dir)
-        self.endpoints = Endpoints.load(
-            self.settings.config_dir / "portals.toml", self.settings.sandbox_port
+        self.endpoints = (
+            Endpoints({}, None, None)
+            if self.real
+            else Endpoints.load(
+                self.settings.config_dir / "portals.toml", self.settings.sandbox_port
+            )
+        )
+        self.mailer = (
+            Mailer(
+                self.settings,
+                self.household,
+                services.conn,
+                max_per_day=services.limits.max_emails_per_day,
+            )
+            if self.real and self.settings.smtp_ready
+            else None
         )
         self.prices = PriceTable.load(self.settings.config_dir / "prices.toml")
-        env = ToolEnv(services, self.household, self.ledger, self.endpoints, self.today)
+        env = ToolEnv(
+            services,
+            self.household,
+            self.ledger,
+            self.endpoints,
+            self.today,
+            mailer=self.mailer,
+            real=self.real,
+        )
         services.register_tools(build_tools(env))
 
     def shown(self, path: Path) -> str:
@@ -179,6 +206,16 @@ class Hearth:
             self.ledger.write_brief_markdown(self.household.name)
         return self._summary(ctx, path, doc_type, started)
 
+    async def _notify(self, ctx: RunContext) -> None:
+        """Real mode: email the household what this run needs from them. Code decides and
+        writes it; the policy engine still checks it (scope, kill switch, DLP)."""
+        if not (self.real and self.mailer is not None):
+            return
+        ctx.scope = ctx.scope | {"notify_household"}
+        result = await self.services.executor.call(ctx, "notify_household", {})
+        if not result.ok:
+            ctx.emit("household_notify_failed", Actor.CODE, error=result.error)
+
     def _summary(self, ctx: RunContext, path: Path, doc_type: str, started: float) -> RunSummary:
         row = self.services.runs.get(ctx.run_id) or {}
         return RunSummary(
@@ -217,7 +254,7 @@ class Hearth:
         if bank is not None:
             doc_type = "bank_statement"
             summary = f"bank export with {len(intake.parsed.rows)} rows"
-        elif intake.kind in (Kind.UNKNOWN,) or (intake.kind is Kind.CSV):
+        elif intake.kind in (Kind.UNKNOWN, Kind.CSV) or not intake.visible_text.strip():
             doc_type, summary = "other", f"{intake.kind} file Hearth does not handle"
         else:
             outcome = await extract(
@@ -285,7 +322,7 @@ class Hearth:
 
         # 4. plan and act ------------------------------------------------------------------
         ctx.set_stage(Stage.PLAN)
-        scope = scope_for(doc_type, account is not None)
+        scope = scope_for(doc_type, account is not None, real=self.real)
         ctx.scope = frozenset(scope)
         case = build_case(
             today=today,
@@ -345,6 +382,8 @@ class Hearth:
                 f"Check {Path(intake.path).name}",
                 "Hearth's own checks failed: " + "; ".join(report.problems),
             )
+        await self._notify(ctx)
+        if not report.ok:
             ctx.finish(RunStatus.NEEDS_HUMAN, "verification failed: " + "; ".join(report.problems))
         else:
             status = {

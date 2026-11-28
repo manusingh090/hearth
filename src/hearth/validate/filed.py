@@ -27,6 +27,8 @@ _BROKEN = {
     "csv_rows_quarantined",
     "csv_header_problem",
     "encoding_suspect",
+    "pdf",
+    "pdf_attachment",
 }
 
 

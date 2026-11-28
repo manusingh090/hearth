@@ -1,6 +1,6 @@
 # AGENT.md
 
-**Track:** Life Admin · **Trigger:** a document lands in `inbox/` (watched by `hearth dashboard` or `hearth watch`), or `hearth run <file>` · **Result:** ledger updated, reminders set, switch prepared, approval queued, household brief written, every step in a hash-chained trace.
+**Track:** Life Admin · **Trigger:** a document lands in `inbox/` (watched by `hearth dashboard` or `hearth watch`), `hearth run <file>`, or, in real mode, a bill or renewal arrives in the household's mailbox (checked read-only on a timer) · **Result:** ledger updated, reminders set, switch prepared, approval queued, household brief written, every step in a hash-chained trace.
 
 ## Pipeline
 
@@ -46,11 +46,11 @@ Replay mode plays recorded responses (per document, in order) with no key. Every
 |---|---|---|
 | READ | `portal_get_account`, `portal_get_quote` | Retried twice on network errors |
 | LOCAL_WRITE | `ledger_record_renewal/bill/claim`, `ledger_import_transactions`, `calendar_add_reminder`, `brief_add`, `outbox_draft_email` | Facts come from validated artifacts; the email recipient is the account's registered contact; drafts are DLP-checked |
-| EXTERNAL_REVERSIBLE | `portal_prepare_switch`, `portal_cancel_quote` | Registered sandbox portals only; only eligible, non-current plans |
+| EXTERNAL_REVERSIBLE | `portal_prepare_switch`, `portal_cancel_quote`, `notify_household` | Registered sandbox portals only; only eligible, non-current plans. `notify_household` (real mode) is run by code, never offered to the model, and writes only to the household |
 | CONTROL | `request_switch_approval`, `request_payment_approval`, `request_send_approval`, `finish_run` | Payment can only be requested when code says the bill is payable, for the validated total |
 | IRREVERSIBLE | `portal_confirm_switch`, `bank_pay_bill`, `outbox_send` | **Never offered to the model.** Run by code after a human approves; single-use token bound to the exact arguments; payment caps |
 
-Each document type gets only its tools (`tools/catalog.py` `SCOPES`). A document that matches no household account gets only "record it" and "tell the household".
+Each document type gets only its tools (`tools/catalog.py` `SCOPES`). In real mode the portal and payment tools are removed from every scope; a renewal with a saving takes the `switch_by_email` branch (draft to the supplier, then an approval to send it). A document that matches no household account gets only "record it" and "tell the household".
 
 ## Decision log
 
@@ -61,4 +61,5 @@ Each document type gets only its tools (`tools/catalog.py` `SCOPES`). A document
 - **Own tool loop, not a framework.** Every call must pass through the policy engine and kill switch.
 - **Free model by default.** Judges and users shouldn't need a paid key; the OpenAI-compatible format covers the most providers with one adapter.
 - **Plan-then-execute on free tiers.** Fewer, smaller calls; a predictable order of steps; recovery by re-planning with the real results.
+- **Real mode asks by email, never pays.** Real suppliers have no API Hearth can drive safely, so the switch becomes an approved email and a reminder to check the reply. The mailbox is read-only and filtered before anything reaches a model.
 - **The dashboard reads the audit trail.** Monitoring can't drift from what happened, and it sees runs from any process.

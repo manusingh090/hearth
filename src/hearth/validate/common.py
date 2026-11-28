@@ -47,12 +47,52 @@ def money(value: Any) -> Decimal | None:
         return None
 
 
-def gbp(value: Decimal | None) -> str:
-    return "unknown" if value is None else f"£{value:,.2f}"
+_SYMBOLS = {
+    "GBP": "£",
+    "INR": "₹",
+    "USD": "$",
+    "EUR": "€",
+    "AUD": "A$",
+    "CAD": "C$",
+    "SGD": "S$",
+    "AED": "AED ",
+    "JPY": "¥",
+}
+_currency = {"code": "GBP", "symbol": "£"}
+
+
+def set_currency(code: str | None) -> None:
+    """The household's currency, used for every amount Hearth writes."""
+    code = (code or "GBP").upper()
+    _currency["code"] = code
+    _currency["symbol"] = _SYMBOLS.get(code, code + " ")
+
+
+def currency_code() -> str:
+    return _currency["code"]
+
+
+def currency_symbol() -> str:
+    return _currency["symbol"]
+
+
+def cash(value: Decimal | None) -> str:
+    return "unknown" if value is None else f"{_currency['symbol']}{value:,.2f}"
+
+
+_MONTHS = {
+    m: i
+    for i, m in enumerate(
+        ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
+        start=1,
+    )
+}
 
 
 def parse_date(value: Any) -> date | None:
-    """Strict: ISO dates, or DD/MM/YYYY. Impossible dates (31 Nov, month 13) are None."""
+    """Strict, day-first: 2026-11-01, 01/11/2026, 01-11-2026, 01.11.2026, 01/11/26,
+    01 Nov 2026, 01-Nov-26. Impossible dates (31 Nov, month 13) are None. US month-first
+    dates are not supported (a stated limit)."""
     if not value or not isinstance(value, str):
         return None
     text = value.strip()
@@ -60,10 +100,16 @@ def parse_date(value: Any) -> date | None:
     if m:
         y, mo, d = map(int, m.groups())
     else:
-        m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text)
-        if not m:
-            return None
-        d, mo, y = map(int, m.groups())
+        m = re.fullmatch(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})", text)
+        if m:
+            d, mo, y = map(int, m.groups())
+        else:
+            m = re.fullmatch(r"(\d{1,2})[\s\-]([A-Za-z]{3})[A-Za-z]*[\s\-,]+(\d{2}|\d{4})", text)
+            if not m or m.group(2).lower() not in _MONTHS:
+                return None
+            d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
+    if y < 100:
+        y += 2000
     try:
         return date(y, mo, d)
     except ValueError:

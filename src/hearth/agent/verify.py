@@ -84,6 +84,19 @@ def verify(
                 not artifacts.get("quotes"),
                 f"a quote was prepared although the analysis says {analysis.action}",
             )
+        if analysis.action == "switch_by_email":
+            drafts = records["drafts"]
+            account = analysis.account
+            report.check(
+                "switch request drafted to the supplier",
+                bool(drafts) and all(d["to_addr"] == account.contact_email for d in drafts),
+                "no draft to the supplier's registered address",
+            )
+            report.check(
+                "approval requested to send it",
+                any(a.tool == "outbox_send" for a in pending),
+                "no pending approval to send the switch request",
+            )
 
     elif isinstance(analysis, BillAnalysis):
         rows = records["bills"]

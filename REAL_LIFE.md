@@ -1,0 +1,76 @@
+# Using Hearth for your own household
+
+Out of the box Hearth runs in **sandbox mode**: a fictional household, fake supplier portals, a fake bank and a fake mail server. **Real mode** points it at your own life:
+
+| | Sandbox mode | Real mode |
+|---|---|---|
+| Household | The fictional Fenwick household | Yours, from `private/household/profile.toml` (never committed) |
+| Where documents come from | Files in `inbox/`, the demo | Your mailbox (read-only), plus files you drop in `inbox/` or the dashboard |
+| Renewal with a cheaper plan | Prepares the switch on the fake portal | Drafts an email to the supplier asking for the switch. It is sent only after you approve that exact email |
+| Bill that checks out | Can ask to pay it from the fake bank | Never pays. It adds a reminder to your calendar and emails it to you |
+| Telling you | Dashboard and `out/brief.md` | The same, and an email to you with calendar invites (`.ics`) for each reminder |
+| Date | Can be pinned (`HEARTH_TODAY`) | Always the real date |
+
+The demo and the Trap Pack only run in sandbox mode, so they can never touch your real household.
+
+## Set it up (about 10 minutes)
+
+1. **Your household.** Run:
+
+   ```
+   uv run hearth setup
+   ```
+
+   It asks for the household's name and currency, then each bill or contract: the supplier's name as it appears on the bill, your account number, and the supplier's email address. If their bills come from a different domain (a billing service, for example), add it when asked. Hearth only opens emails from these domains, or with a bill-like subject. The answers are saved in `private/household/profile.toml`. Edit that file whenever you like.
+
+2. **An app password for your mailbox.** Hearth signs in to your mailbox with an app password, not your normal password. For Gmail:
+   - Turn on 2-Step Verification for your Google account if it is not on already.
+   - Go to <https://myaccount.google.com/apppasswords>, create a password named "Hearth" and copy the 16 characters.
+   - Put it in `.env` yourself, as `HEARTH_IMAP_PASSWORD=...`, or type it into `hearth setup` (the input is hidden). It stays in `.env`, which is never committed.
+
+   Other providers that support app passwords over IMAP and SMTP (Yahoo, Zoho, Fastmail, many work accounts) work the same way. Set `HEARTH_IMAP_HOST` and `HEARTH_SMTP_HOST` in `.env`. Providers that only allow OAuth sign-in (such as personal Outlook.com accounts) are not supported yet.
+
+3. **Check it:**
+
+   ```
+   uv run hearth doctor
+   ```
+
+   In real mode it also checks the mailbox and the sending settings.
+
+## Run it
+
+| Command | What happens |
+|---|---|
+| `uv run hearth dashboard` | The dashboard shows a red **REAL** badge. It checks your mailbox every 10 minutes (`HEARTH_MAIL_POLL_MINUTES`) and handles what it finds. **Check mail now** checks straight away |
+| `uv run hearth mail` | Check the mailbox once and handle new bills and renewals, with a live log |
+| `uv run hearth watch` | Keep running in a terminal: check the mailbox on a timer and watch `inbox/` |
+| `uv run hearth approvals` · `hearth approve <id>` | See what is waiting for you. Approving a supplier email sends exactly that email |
+| `uv run hearth mode sandbox` · `hearth mode real` | Switch back and forth |
+
+You can also drop PDF bills, saved emails (`.eml`) and bank exports (`.csv`) straight into `inbox/` or onto the dashboard.
+
+## What Hearth can and cannot do with your mail
+
+- **Read-only.** The folder is opened read-only and messages are fetched with `BODY.PEEK`. Nothing is marked read, moved, flagged or deleted.
+- **Private mail stays private.** For each new message Hearth first reads only the sender and the subject. It downloads the body only if the sender's domain belongs to one of your suppliers, or the subject looks like a bill, renewal or statement. Other emails are counted and skipped. They are never saved and never sent to a model.
+- **Only new mail.** The first check looks back 14 days. After that, Hearth only reads mail that arrived after the last message it saw.
+- **Who it can write to.** In code, only your own address and the supplier addresses in your profile. Anything else is refused before sending.
+- **Approval first.** An email to a supplier needs your approval of that exact text. The approval is single-use and expires. Emails to you need no approval: they are written by Hearth's code from the run's results, never by the model.
+- **A daily cap.** At most 10 emails a day (`config/limits.toml`, `[mail] max_per_day`). An approval cannot lift it.
+- **No payments, ever.** Real mode has no bank connection. The payment tools are not even offered to the model.
+- **The kill switch** stops mail checks and sending along with everything else.
+- **Your password** is held in memory like the model key. It is redacted from every trace and blocked from leaving in any tool call.
+
+## Privacy: what the model provider sees
+
+To read a bill, Hearth sends its visible text to the model provider you chose. Hidden text, passwords and other people's emails are not sent. The planner model sees typed facts and Hearth's own analysis, not the document.
+
+Free tiers (Groq, Gemini) may keep or use what they are sent under their own terms. For a real household, prefer a paid tier with no data retention, or run a local model with `HEARTH_LLM_PROVIDER=ollama` so nothing leaves your machine.
+
+## Honest limits
+
+- Switching a plan in real mode means *asking* the supplier by email. Hearth reminds you a week before the renewal date to check they replied. It cannot log in to a supplier's website.
+- A scanned PDF with no text layer cannot be read; Hearth files it under "Needs you".
+- The mail connector is tested against recorded fake IMAP and SMTP servers (`tests/test_real_mode.py`). Your first `hearth mail` is its first run against a real mailbox, so read the log.
+- Bank holidays are not counted when working out working days.

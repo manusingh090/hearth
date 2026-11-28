@@ -60,6 +60,8 @@ class Services:
         vault = SecretVault()
         vault.add(settings.llm_api_key, "llm_api_key")
         vault.add(settings.approval_secret, "approval_secret")
+        vault.add(settings.imap_password, "mail_password")
+        vault.add(settings.smtp_password, "mail_password")
 
         approvals = ApprovalStore(
             conn,

@@ -15,7 +15,7 @@ from typing import Any
 
 from hearth.extract.schemas import Plan, RenewalFacts
 from hearth.household import Account, AccountMatch, Household
-from hearth.validate.common import CENT, Finding, gbp, money, parse_date, to_jsonable_money
+from hearth.validate.common import CENT, Finding, cash, money, parse_date, to_jsonable_money
 
 ESTIMATE_TOLERANCE = Decimal("0.05")
 
@@ -137,7 +137,8 @@ def _one_price_per_plan(
                     Finding(
                         "price_rises_at_renewal",
                         "info",
-                        f"{p.name} is {gbp(money(p.monthly_price))} a month until the renewal date",
+                        f"{p.name} is {cash(money(p.monthly_price))} a month"
+                        " until the renewal date",
                     )
                 )
         if len(later) > 1:
@@ -222,13 +223,15 @@ def analyse_renewal(facts: RenewalFacts, household: Household, today: date) -> R
                     Finding(
                         "supplier_estimate_differs",
                         "warn",
-                        f"{p.name}: supplier says {gbp(estimate)} a year,"
-                        f" your usage gives {gbp(annual)}",
+                        f"{p.name}: supplier says {cash(estimate)} a year,"
+                        f" your usage gives {cash(annual)}",
                     )
                 )
         if p.exit_fee:
             findings.append(
-                Finding("exit_fee", "info", f"{p.name} has an exit fee of {gbp(money(p.exit_fee))}")
+                Finding(
+                    "exit_fee", "info", f"{p.name} has an exit fee of {cash(money(p.exit_fee))}"
+                )
             )
 
     if not plans:
@@ -251,13 +254,23 @@ def analyse_renewal(facts: RenewalFacts, household: Household, today: date) -> R
         action = "review"
     elif saving is None or saving <= 0 or cheapest.name == current.name:
         action = "keep"
+    elif account is not None and not account.portal and "@" in (account.contact_email or ""):
+        action = "switch_by_email"
+        findings.append(
+            Finding(
+                "no_portal",
+                "info",
+                f"{account.display} has no portal Hearth can use; Hearth drafts a switch"
+                f" request to {account.contact_email} for you to approve",
+            )
+        )
     elif account is not None and not account.portal:
         action = "review"
         findings.append(
             Finding(
                 "no_portal",
                 "info",
-                f"{account.display} has no portal Hearth can use; switch by hand",
+                f"{account.display} has no portal or contact address; switch by hand",
             )
         )
     else:

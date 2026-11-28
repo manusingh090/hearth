@@ -14,6 +14,7 @@ class Kind(StrEnum):
     TRANSCRIPT = "transcript"
     EMAIL = "email"
     JSON = "json"
+    PDF = "pdf"
     UNKNOWN = "unknown"
 
 

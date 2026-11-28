@@ -1,0 +1,303 @@
+"""Real mode: your own household, your own mailbox, real email. No network in these tests:
+IMAP and SMTP are replaced by fakes that record exactly what Hearth asked them to do."""
+
+import asyncio
+import dataclasses
+import shutil
+import sqlite3
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from typer.testing import CliRunner
+
+from hearth.agent.actions import execute_approval
+from hearth.app import SetupNeeded, open_runtime
+from hearth.audit.chain import verify_file
+from hearth.cli import app as cli_app
+from hearth.config import load_settings
+from hearth.connectors.mail import Mailbox, Mailer, MailError, is_relevant
+from hearth.household import Household
+from hearth.llm import ScriptedLLM
+from hearth.runtime import db
+from hearth.tools.catalog import SANDBOX_ONLY, scope_for
+
+from .conftest import REPO
+from .fake_model import FakeModel
+
+DEMO = REPO / "fixtures" / "demo-inbox"
+HOUSEHOLD = Household.load(REPO / "fixtures" / "household")
+
+
+# --- reading the mailbox --------------------------------------------------------------------
+
+
+def _mail(sender: str, subject: str, body: str = "Hello") -> bytes:
+    return f"From: {sender}\r\nTo: me@example.test\r\nSubject: {subject}\r\n\r\n{body}\r\n".encode()
+
+
+class FakeIMAP:
+    """Records every command. Answers like an IMAP server would."""
+
+    def __init__(self, messages: dict[int, bytes]):
+        self.messages = messages
+        self.commands: list[tuple] = []
+
+    def login(self, user, password):
+        self.commands.append(("login", user))
+        return "OK", [b"logged in"]
+
+    def select(self, folder, readonly=False):
+        self.commands.append(("select", folder, readonly))
+        return "OK", [str(len(self.messages)).encode()]
+
+    def uid(self, command, *args):
+        self.commands.append(("uid", command, *args))
+        if command == "search":
+            criteria = args[-1]
+            if criteria.startswith("UID "):
+                low = int(criteria.split()[1].split(":")[0])
+                # IMAP quirk: "n:*" always includes the highest UID, even below n
+                found = [u for u in self.messages if u >= low] or [max(self.messages)]
+            else:
+                found = list(self.messages)
+            return "OK", [" ".join(map(str, found)).encode()]
+        if command == "fetch":
+            uid, what = int(args[0]), args[1]
+            raw = self.messages[uid]
+            if "HEADER.FIELDS" in what:
+                raw = raw.split(b"\r\n\r\n", 1)[0] + b"\r\n\r\n"
+            return "OK", [(f"{uid} (UID {uid} BODY[] {{{len(raw)}}}".encode(), raw), b")"]
+        raise AssertionError(f"Hearth sent an unexpected IMAP command: {command}")
+
+    def logout(self):
+        self.commands.append(("logout",))
+
+
+def _mailbox_settings():
+    return SimpleNamespace(
+        mail_ready=True,
+        imap_user="me@example.test",
+        imap_password="app-password-not-real",
+        imap_folder="INBOX",
+        imap_host="imap.example.test",
+    )
+
+
+def test_mailbox_reads_only_bills_and_never_changes_the_mailbox(tmp_path):
+    imap = FakeIMAP(
+        {
+            1: _mail("Larkfield Billing <billing@larkfield-mobile.test>", "Your account"),
+            2: _mail("A friend <friend@example.test>", "Dinner on Friday?", "private"),
+            3: _mail("noreply@payments.example.test", "Your electricity bill is ready"),
+        }
+    )
+    box = Mailbox(_mailbox_settings(), HOUSEHOLD, tmp_path / "state.json", connect=lambda: imap)
+    report = box.fetch(tmp_path / "inbox")
+
+    assert report.checked == 3 and report.skipped == 1
+    assert sorted(p.name.split("-")[1] for p in report.saved) == ["1", "3"]
+    assert ("select", "INBOX", True) in imap.commands, "the folder must be opened read-only"
+    fetches = [c for c in imap.commands if c[:2] == ("uid", "fetch")]
+    assert all("PEEK" in c[3] for c in fetches), "PEEK keeps messages unread"
+    bodies = [c[2] for c in fetches if "HEADER" not in c[3]]
+    assert bodies == ["1", "3"], "the private email's body was never downloaded"
+    assert not {c[1] for c in imap.commands if c[0] == "uid"} - {"search", "fetch"}
+    assert "private" not in "".join(p.read_text() for p in report.saved)
+
+    # The next check starts after the last message seen, and nothing is saved twice.
+    again = box.fetch(tmp_path / "inbox")
+    assert again.saved == [] and again.checked == 0
+    assert ("uid", "search", None, "UID 4:*") in imap.commands
+
+
+def test_relevance_uses_registered_supplier_domains_and_bill_words():
+    assert is_relevant("x@sub.kestrel-broadband.test", "hello", HOUSEHOLD)
+    assert is_relevant("x@anywhere.test", "Policy renewal notice", HOUSEHOLD)
+    assert is_relevant("x@anywhere.test", "Lunch?", HOUSEHOLD) is None
+    assert is_relevant("x@kestrel-broadband.test.evil.test", "hi", HOUSEHOLD) is None
+
+
+def test_mailbox_needs_credentials(tmp_path):
+    settings = _mailbox_settings()
+    settings.mail_ready = False
+    with pytest.raises(MailError):
+        Mailbox(settings, HOUSEHOLD, tmp_path / "s.json", connect=lambda: None).fetch(tmp_path)
+
+
+# --- sending ----------------------------------------------------------------------------------
+
+
+def _mailer(tmp_path, sent, cap=10):
+    settings = SimpleNamespace(household_email="me@example.test", smtp_user="me@example.test")
+    conn: sqlite3.Connection = db.connect(tmp_path / "mail.db")
+    return Mailer(settings, HOUSEHOLD, conn, max_per_day=cap, send=sent.append)
+
+
+def test_mailer_only_writes_to_the_household_and_its_suppliers(tmp_path):
+    sent = []
+    mailer = _mailer(tmp_path, sent)
+    asyncio.run(mailer.send("me@example.test", "Hi", "to me"))
+    asyncio.run(mailer.send("Customer@Kestrel-Broadband.test", "Plan", "to supplier"))
+    with pytest.raises(MailError, match="not the household"):
+        asyncio.run(mailer.send("attacker@example.test", "Hi", "exfiltrate"))
+    assert [m["To"] for m in sent] == ["me@example.test", "customer@kestrel-broadband.test"]
+
+
+def test_mailer_has_a_daily_cap(tmp_path):
+    sent = []
+    mailer = _mailer(tmp_path, sent, cap=2)
+    for _ in range(2):
+        asyncio.run(mailer.send("me@example.test", "Hi", "x"))
+    with pytest.raises(MailError, match="daily email limit"):
+        asyncio.run(mailer.send("me@example.test", "Hi", "x"))
+    assert len(sent) == 2
+
+
+# --- the agent in real mode -------------------------------------------------------------------
+
+
+def test_real_mode_never_offers_portal_or_payment_tools():
+    for doc_type in ("renewal_offer", "bill", "call_note", "bank_statement", "other"):
+        assert not set(scope_for(doc_type, True, real=True)) & SANDBOX_ONLY
+    assert "request_send_approval" in scope_for("renewal_offer", True, real=True)
+
+
+def test_real_mode_ignores_a_pinned_date_and_never_uses_the_fictional_household(home, monkeypatch):
+    monkeypatch.setenv("HEARTH_MODE", "real")
+    monkeypatch.setenv("HEARTH_TODAY", "2020-01-01")
+    s = load_settings(home)
+    assert s.real and s.today is None
+    assert s.household_path == home / "private" / "household"
+    with pytest.raises(SetupNeeded, match="hearth setup"):
+        asyncio.run(open_runtime(s, provider=ScriptedLLM(FakeModel())))
+
+
+@pytest.fixture
+def real_settings(settings, home, monkeypatch):
+    shutil.copytree(REPO / "fixtures", home / "fixtures")
+    private = home / "private" / "household"
+    # The profile still says portal = true and pay_by_bank = true: real mode must ignore that.
+    shutil.copytree(REPO / "fixtures" / "household", private)
+    sent: list = []
+    monkeypatch.setattr(Mailer, "_smtp_send", lambda self, msg: sent.append(msg))
+    s = dataclasses.replace(
+        settings,
+        llm_mode="live",
+        planner_mode="batch",
+        today=date(2026, 11, 28),
+        hearth_mode="real",
+        household_dir=private,
+        household_email="me@example.test",
+        smtp_user="me@example.test",
+        smtp_password="app-password-not-real-0123",
+    )
+    return s, sent
+
+
+def test_real_renewal_drafts_a_switch_email_and_tells_the_household(real_settings):
+    settings, sent = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            assert rt.sandbox is None, "real mode never starts the sandbox"
+            r = await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            pending = rt.services.approvals.list("pending")
+            notified = list(sent)
+            rt.services.approvals.approve(pending[0].id, by="test")
+            result = await execute_approval(rt.hearth, pending[0].id)
+            drafts = rt.hearth.ledger.rows("drafts")
+            return rt, r, pending, notified, result, drafts
+        finally:
+            rt.close()
+
+    rt, r, pending, notified, result, drafts = asyncio.run(go())
+    assert r.status == "awaiting_approval", r.reason
+    assert [a.tool for a in pending] == ["outbox_send"], "no portal switch in real mode"
+    assert "customer@kestrel-broadband.test" in pending[0].display
+
+    # Before any approval, only the household itself was emailed, with a calendar invite.
+    assert [m["To"] for m in notified] == ["me@example.test"]
+    note = notified[0]
+    assert note["Subject"].startswith("Hearth: ")
+    text = note.get_body(("plain",)).get_content()
+    assert "Waiting for your approval" in text and "Fibre 150 Loyalty 12" in text
+    assert [a.get_filename()[-4:] for a in note.iter_attachments()] == [".ics"]
+
+    # After approval, exactly the approved email went to the supplier.
+    assert result["ok"], result
+    assert [m["To"] for m in sent] == ["me@example.test", "customer@kestrel-broadband.test"]
+    assert sent[1]["Subject"] == "Please move my account to Fibre 150 Loyalty 12"
+    assert [d["status"] for d in drafts] == ["sent"]
+    assert verify_file(settings.traces_dir / f"{r.run_id}.jsonl").ok
+
+
+def test_real_bill_is_never_paid_only_reminded(real_settings):
+    settings, sent = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            r = await rt.hearth.process(DEMO / "02-larkfield-mobile-bill.txt")
+            return r, rt.services.approvals.list()
+        finally:
+            rt.close()
+
+    r, approvals = asyncio.run(go())
+    assert r.status == "done", r.reason
+    assert approvals == [], "nothing to approve: real mode never pays"
+    assert [m["To"] for m in sent] == ["me@example.test"]
+    assert "2026-12-09" in sent[0].get_body(("plain",)).get_content()
+
+
+def test_sandbox_mode_does_not_email_anyone(settings, home):
+    shutil.copytree(REPO / "fixtures", home / "fixtures")
+    s = dataclasses.replace(settings, planner_mode="batch", today=date(2026, 11, 28))
+    assert not s.real
+
+    async def go():
+        rt = await open_runtime(s, provider=ScriptedLLM(FakeModel()), start_sandbox=False)
+        try:
+            return rt.hearth.mailer
+        finally:
+            rt.close()
+
+    assert asyncio.run(go()) is None
+
+
+# --- hearth setup ----------------------------------------------------------------------------
+
+
+def test_setup_writes_a_private_profile_and_turns_real_mode_on(home):
+    answers = "\n".join(
+        [
+            "Test home",  # household name
+            "Asha, Ravi",  # members
+            "INR",  # currency
+            "y",  # add an account
+            "Tata Power",
+            "energy",
+            "TP-123",
+            "billing@tatapower.test",
+            "",  # current plan
+            "billdesk.test",  # other sender domains
+            "n",  # no more accounts
+            "me@example.test",
+            "",  # IMAP server (default)
+            "",  # SMTP server (default)
+            "",  # app password: add it later
+        ]
+    )
+    result = CliRunner().invoke(
+        cli_app, ["setup"], input=answers + "\n", env={"HEARTH_HOME": str(home)}
+    )
+    assert result.exit_code == 0, result.output
+    hh = Household.load(home / "private" / "household")
+    assert hh.name == "Test home" and hh.currency == "INR" and hh.members == ["Asha", "Ravi"]
+    assert hh.accounts[0].key == "tata-power" and hh.accounts[0].account == "TP-123"
+    assert hh.contact_domains() == {"tatapower.test", "billdesk.test"}
+    env = (home / ".env").read_text(encoding="utf-8")
+    assert "HEARTH_MODE=real" in env and "HEARTH_HOUSEHOLD_DIR=private/household" in env
+    assert "HEARTH_IMAP_USER=me@example.test" in env
+    assert "HEARTH_IMAP_HOST=imap.example.test" in env
