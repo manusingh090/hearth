@@ -392,10 +392,26 @@ async function select(id, byUser) {
   if (state) renderRunsList();
 }
 
+let failures = 0;
+let streamDown = false;
+
 async function refresh() {
   try { state = await api("/api/state"); }
-  catch (err) { const p = $("status-pill"); p.className = "status offline"; p.textContent = "Dashboard disconnected"; return; }
+  catch (err) {
+    failures += 1;
+    if (failures >= 2) {
+      const p = $("status-pill");
+      p.className = "status offline";
+      p.textContent = "Offline";
+      const banner = $("banner");
+      banner.className = "banner";
+      banner.textContent = "Can't reach the Hearth dashboard server. Is `uv run hearth dashboard` still running? This page will reconnect by itself when it is back.";
+    }
+    return;
+  }
+  failures = 0;
   renderShell(); renderHome(); renderRunsList(); renderApprovals(); renderBrief(); renderSafety();
+  if (streamDown && selected) select(selected, false);
   const newest = state.runs[0];
   if (newest && (!selected || (follow && newest.id !== selected))) select(newest.id, false);
 }
@@ -490,7 +506,10 @@ function connect() {
     }
     if (["run_started", "run_finished", "approval_requested", "approved_action_started", "stage"].includes(e.type)) refresh();
   };
-  source.onerror = () => { $("status-pill").textContent = "Reconnecting…"; };
+  // If the live stream drops (a proxy, an antivirus scanner, a sleeping laptop), the
+  // browser retries it by itself; meanwhile the page keeps itself current by polling.
+  source.onopen = () => { streamDown = false; };
+  source.onerror = () => { streamDown = true; };
 }
 
 // --- start ---------------------------------------------------------------------------
@@ -502,4 +521,5 @@ if (document.documentElement.dataset.theme === "dark") $("btn-theme").replaceChi
 go("home");
 refresh();
 setInterval(refresh, 4000);
+setInterval(() => { if (streamDown) refresh(); }, 2000);
 connect();

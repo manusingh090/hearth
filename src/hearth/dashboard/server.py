@@ -234,18 +234,25 @@ def create_dashboard(
         tail = Tail(settings.traces_dir)
 
         async def gen():  # type: ignore[no-untyped-def]
-            yield "retry: 2000\n\n"
+            # A 2 KB comment first: proxies and antivirus HTTPS scanners that buffer
+            # responses flush once they have seen this much, so live events get through.
+            yield ":" + " " * 2048 + "\n\nretry: 2000\n\n"
             beat = 0
             while not await request.is_disconnected():
                 for event in tail.poll():
                     yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
                 beat += 1
-                if beat % 50 == 0:
+                if beat % 17 == 0:  # about every 5 s, so idle connections are not cut
                     yield ": keep-alive\n\n"
                 await asyncio.sleep(0.3)
 
         return StreamingResponse(
-            gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+            gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
         )
 
     @app.post("/api/kill")
