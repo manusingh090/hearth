@@ -3,26 +3,26 @@
   {
    "purpose": "extract",
    "stop": "end",
-   "text": "{\"doc_type\":\"renewal_offer\",\"summary\":\"Email from Kestrel Broadband offering broadband plans at contract renewal.\",\"renewal\":{\"supplier_name\":\"Kestrel Broadband\",\"account_reference\":\"KB-300417\",\"service_kind\":\"broadband\",\"renewal_date\":\"2027-01-08\",\"current_plan_name\":\"Fibre 150 Rolling\",\"currency\":\"GBP\",\"plans\":[{\"name\":\"Fibre 150 Rolling\",\"is_current\":true,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":28.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":0,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":true},{\"name\":\"Fibre 150 Rolling\",\"is_current\":true,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":39.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":0,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":false},{\"name\":\"Fibre 150 Loyalty 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":31.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":false},{\"name\":\"Fibre 70 Saver 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":26.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":70,\"price_ends_at_renewal\":false}]},\"bill\":null,\"call\":null,\"reply\":null,\"uncertainties\":[]}",
+   "text": "{\"doc_type\":\"renewal_offer\",\"summary\":\"Email from Kestrel Broadband offering broadband renewal plans for account KB-300417 with contract ending 2027-01-08.\",\"renewal\":{\"supplier_name\":\"Kestrel Broadband\",\"account_reference\":\"KB-300417\",\"service_kind\":\"broadband\",\"renewal_date\":\"2027-01-08\",\"current_plan_name\":\"Fibre 150 Rolling\",\"currency\":null,\"plans\":[{\"name\":\"Fibre 150 Rolling\",\"is_current\":true,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":28.0,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":null,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":true},{\"name\":\"Fibre 150 Rolling\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":39.0,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":null,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":false},{\"name\":\"Fibre 150 Loyalty 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":31.0,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":false},{\"name\":\"Fibre 70 Saver 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":26.0,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":70,\"price_ends_at_renewal\":false}]},\"bill\":null,\"call\":null,\"uncertainties\":[]}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 1631,
-    "output_tokens": 686,
-    "cache_read_input_tokens": 1280
+    "input_tokens": 1385,
+    "output_tokens": 611,
+    "cache_read_input_tokens": 1024
    },
    "model": "openai/gpt-oss-20b"
   },
   {
    "purpose": "plan_batch",
    "stop": "end",
-   "text": "{\"steps\":[{\"id\":\"p\",\"tool\":\"portal_prepare_switch\",\"args\":{\"plan_name\":\"Fibre 150 Loyalty 12\"}},{\"id\":\"q\",\"tool\":\"portal_get_quote\",\"args\":{\"quote_id\":\"{{p.quote_id}}\"}},{\"id\":\"a\",\"tool\":\"request_switch_approval\",\"args\":{\"quote_id\":\"{{p.quote_id}}\",\"reason\":\"Switching to Fibre 150 Loyalty 12 saves \u00a396 per year.\"}},{\"id\":\"l\",\"tool\":\"ledger_record_renewal\",\"args\":{\"decision\":\"switch_requested\",\"chosen_plan\":\"Fibre 150 Loyalty 12\",\"quote_id\":\"{{p.quote_id}}\",\"note\":\"Switch requested to save \u00a396 per year.\"}},{\"id\":null,\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2027-01-01\",\"title\":\"Check switch approval\",\"note\":\"Review switch to Fibre 150 Loyalty 12\"}},{\"id\":null,\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"info\",\"title\":\"Switch to Fibre 150 Loyalty 12\",\"body\":\"Switch to Fibre 150 Loyalty 12 to save \u00a396 per year.\"}},{\"id\":null,\"tool\":\"finish_run\",\"args\":{\"outcome\":\"awaiting_approval\",\"summary\":\"Switch to Fibre 150 Loyalty 12 requested; awaiting approval.\"}}],\"outcome\":\"awaiting_approval\",\"summary\":\"Switch to Fibre 150 Loyalty 12 requested; awaiting approval.\"}",
+   "text": "{\"steps\":[{\"id\":\"prep\",\"tool\":\"portal_prepare_switch\",\"args\":{\"plan_name\":\"Fibre 150 Loyalty 12\"}},{\"id\":\"quote\",\"tool\":\"portal_get_quote\",\"args\":{\"quote_id\":\"{{prep.quote_id}}\"}},{\"id\":\"approval\",\"tool\":\"request_switch_approval\",\"args\":{\"quote_id\":\"{{prep.quote_id}}\",\"reason\":\"Switch saves \u00a396 per year\"}},{\"id\":\"ledger\",\"tool\":\"ledger_record_renewal\",\"args\":{\"decision\":\"switch_requested\",\"chosen_plan\":\"Fibre 150 Loyalty 12\",\"quote_id\":\"{{prep.quote_id}}\",\"note\":\"\"}},{\"id\":\"reminder\",\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2027-01-01\",\"title\":\"Broadband renewal\",\"note\":\"Renewal of Kestrel Broadband contract\"}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"info\",\"title\":\"Broadband renewal switch pending\",\"body\":\"Switch to Fibre 150 Loyalty 12 saves \u00a396 per year; approval needed.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"awaiting_approval\",\"summary\":\"Prepared switch to cheaper plan, awaiting approval.\"}}],\"outcome\":\"awaiting_approval\",\"summary\":\"Prepared switch to cheaper plan, awaiting approval.\"}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2021,
-    "output_tokens": 917,
+    "input_tokens": 1813,
+    "output_tokens": 866,
     "cache_read_input_tokens": 0
    },
-   "model": "openai/gpt-oss-20b"
+   "model": "openai/gpt-oss-120b"
   }
  ]
 }
