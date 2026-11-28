@@ -14,7 +14,7 @@ Rules:
 - Copy numbers exactly as printed. Never compute, correct or round them. If a total looks wrong, still report the printed total.
 - Amounts are plain numbers in the document's currency, no symbols or thousands separators. Unit rates in the currency's minor unit per kWh (pence, paise, cents), standing or fixed charges in minor units per day.
 - Dates as YYYY-MM-DD. If a printed date is impossible (for example 31 November), use null and say so in uncertainties.
-- Use null for anything absent or unreadable. Never guess account numbers or references.
+- Use null for anything absent or unreadable. Never guess account numbers or references. account_reference is the customer's account or policy number only; a bill, invoice or statement number goes in bill_reference, never in account_reference.
 - summary: one neutral sentence saying what the document is.
 - For renewal offers, list every plan offered, including the current one (is_current true). Give each plan's price from the renewal date. For every plan, fill in each figure the document states for it: monthly_price or annual_price, speed_mbps, contract_months (0 for no minimum term), exit_fee, unit rates and standing charges. Leave a field null only when the document does not state it. If the letter also states a price that stops at renewal (for example "you pay 28 a month now, rising to 39"), you may list that price as a separate entry with price_ends_at_renewal true."""
 

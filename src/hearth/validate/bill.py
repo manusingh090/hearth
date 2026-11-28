@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from hearth.extract.schemas import BillFacts
-from hearth.household import Account, AccountMatch, Household
+from hearth.household import Account, AccountMatch, Household, norm_ref
 from hearth.ledger import Ledger, pence
 from hearth.validate.common import (
     CENT,
@@ -55,7 +55,18 @@ def analyse_bill(
     facts: BillFacts, household: Household, ledger: Ledger, today: date
 ) -> BillAnalysis:
     findings: list[Finding] = []
-    match = household.match(facts.supplier_name, facts.account_reference)
+    reference = facts.account_reference
+    if reference and facts.bill_reference and norm_ref(reference) == norm_ref(facts.bill_reference):
+        # The bill's own number is not an account number: don't hold it against the match.
+        reference = None
+        findings.append(
+            Finding(
+                "reference_is_bill_number",
+                "info",
+                "the only reference on the bill is the bill's own number, not an account number",
+            )
+        )
+    match = household.match(facts.supplier_name, reference)
     account = match.account
     if account is None:
         findings.append(Finding("not_our_account", "error", match.problem or "no matching account"))

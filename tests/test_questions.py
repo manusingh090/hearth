@@ -231,3 +231,29 @@ def test_an_answered_question_leaves_needs_you(q_settings, tmp_path):
     items = _go(q_settings, model, job)
     assert items and all(b["section"] == "done" for b in items)
     assert "You answered: Fibre 150 Flex." in items[0]["body"]
+
+
+def test_a_bill_number_is_never_taken_for_an_account_number():
+    from hearth.extract.schemas import BillFacts
+    from hearth.household import Household
+    from hearth.validate.bill import analyse_bill
+
+    hh = Household.load(REPO / "fixtures" / "household")
+
+    class NoLedger:
+        def find_payment(self, *a, **k):
+            return []
+
+        def rows(self, *a, **k):
+            return []
+
+    facts = BillFacts(
+        supplier_name="Ashcombe Water",
+        account_reference="AGW-1234",
+        bill_reference="AGW-1234",
+        total_due=10.0,
+    )
+    a = analyse_bill(facts, hh, NoLedger(), date(2026, 11, 28))
+    codes = {f.code for f in a.findings}
+    assert a.account is not None and a.account.key == "ashcombe-water"
+    assert "reference_is_bill_number" in codes and "account_match_uncertain" not in codes
