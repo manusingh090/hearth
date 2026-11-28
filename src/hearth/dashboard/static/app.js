@@ -394,9 +394,10 @@ function renderApprovals() {
       el("span", { class: "a-tool" }, icon(ic), what),
       el("p", { class: "a-what" }, a.display),
       a.why ? el("p", { class: "a-why" }, "Why: " + a.why) : null,
+      a.sends_at ? el("p", { class: "a-undo" }, icon("clock"), `Sends by itself at ${time(a.sends_at)} unless you cancel it.`) : null,
       el("div", { class: "a-row" },
-        el("button", { class: "btn primary", onclick: () => decide(a.id, "approve") }, "Approve"),
-        el("button", { class: "btn", onclick: () => decide(a.id, "deny") }, "Deny"),
+        el("button", { class: "btn primary", onclick: () => decide(a.id, "approve") }, a.sends_at ? "Send now" : "Approve"),
+        el("button", { class: "btn", onclick: () => decide(a.id, "deny") }, a.sends_at ? "Cancel" : "Deny"),
         a.tool === "bank_pay_bill" ? el("button", { class: "btn ghost", title: "Make a standing rule: Hearth pays this payee's routine bills by itself, within limits", onclick: () => ruleFrom(a) }, "Pay these by myself") : null,
         el("span", { class: "a-exp" }, "Expires " + (a.expires_at || "").slice(0, 16).replace("T", " "))));
   }));

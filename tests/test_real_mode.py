@@ -415,3 +415,60 @@ def test_no_mail_is_read_while_the_kill_switch_is_engaged(real_settings):
             rt.close()
 
     assert asyncio.run(go()) == [], "no follow-ups while stopped"
+
+
+def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch):
+    """outbox_send at L1: the switch email waits 30 minutes, then sends itself."""
+    from datetime import timedelta
+
+    from hearth.agent.undo import queued, send_due
+    from hearth.clock import utcnow
+    from hearth.policy.autonomy import Autonomy
+
+    settings, sent = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            rt.services.autonomy = Autonomy({"outbox_send": "L1"})
+            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            [first] = rt.services.approvals.list("pending")
+            sends = queued(rt.services.conn)
+            sent.clear()
+            early = await send_due(rt.hearth)
+            later = await send_due(rt.hearth, utcnow() + timedelta(minutes=31))
+            again = await send_due(rt.hearth, utcnow() + timedelta(minutes=62))
+            return first, sends, early, later, again, rt.services.approvals.get(first.id)
+        finally:
+            rt.close()
+
+    first, sends, early, later, again, used = asyncio.run(go())
+    assert first.id in sends
+    assert early == [], "not before the window ends"
+    assert [r["ok"] for r in later] == [True] and again == []
+    assert used.decided_by == "undo-window"
+    assert len(sent) == 1, "the switch email went once"
+
+
+def test_a_denied_or_killed_email_never_leaves_the_undo_queue(real_settings):
+    from datetime import timedelta
+
+    from hearth.agent.undo import send_due
+    from hearth.clock import utcnow
+    from hearth.policy.autonomy import Autonomy
+
+    settings, sent = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            rt.services.autonomy = Autonomy({"outbox_send": "L1"})
+            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            [first] = rt.services.approvals.list("pending")
+            rt.services.approvals.deny(first.id, by="test")
+            sent.clear()
+            return await send_due(rt.hearth, utcnow() + timedelta(minutes=31))
+        finally:
+            rt.close()
+
+    assert asyncio.run(go()) == [] and sent == []

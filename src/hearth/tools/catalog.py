@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from hearth.clock import iso
 from hearth.connectors.mail import Mailer
 from hearth.household import Household
 from hearth.ledger import Ledger, pence
@@ -482,7 +483,21 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             tool="outbox_send",
             display=display,
         )
-        return {"approval_id": approval.id, "status": approval.status, "what": display}
+        out = {"approval_id": approval.id, "status": approval.status, "what": display}
+        if svc.autonomy is not None and svc.autonomy.undo_window("outbox_send"):
+            from hearth.agent.undo import schedule
+
+            when = schedule(svc.conn, approval.id, ctx.run_id)
+            ctx.emit("undo_window", Actor.POLICY, approval_id=approval.id, sends_at=iso(when))
+            ledger.add_brief_item(
+                ctx.run_id,
+                "action_needed",
+                "info",
+                f"Sending at {when:%H:%M} UTC unless you stop it",
+                f"{display}. Read it on the dashboard; deny it there to cancel.",
+            )
+            out["sends_at"] = iso(when)
+        return out
 
     # --- travel and groceries ---------------------------------------------------------------
 

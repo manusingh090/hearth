@@ -315,3 +315,4 @@ button:focus-visible, .composer:focus-within { outline: 3px solid rgba(109, 74, 
 .approval-batch { display: flex; align-items: center; justify-content: space-between; gap: 14px; grid-column: 1 / -1; }
 .approval-batch p { margin: 0; }
 .btn.ghost { background: transparent; border-style: dashed; }
+.approval .a-undo { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; color: var(--wait); }

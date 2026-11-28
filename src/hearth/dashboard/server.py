@@ -31,6 +31,7 @@ from pydantic import BaseModel
 
 from hearth.agent.actions import execute_approval
 from hearth.agent.questions import QuestionError
+from hearth.agent.undo import queued, send_due
 from hearth.app import (
     FOLLOW_UP_EVERY_S,
     RETRY_CHECK_EVERY_S,
@@ -178,6 +179,7 @@ def create_dashboard(
                         await follow_up(runtime)
                         last_follow_up = loop.time()
                     else:
+                        await send_due(runtime.hearth)
                         await runtime.hearth.retry_paused()
                 except Killed:
                     pass  # the kill switch stopped them; nothing runs until resume
@@ -322,8 +324,10 @@ def create_dashboard(
         for r in runs:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         approvals = [a.__dict__ | {"args": a.args} for a in svc.approvals.list("pending")]
+        sends = queued(svc.conn)
         for a in approvals:
             a.pop("args_json", None)
+            a["sends_at"] = sends.get(a["id"])
         return {
             "household": hearth.household.name,
             "provider": cur.llm_provider,

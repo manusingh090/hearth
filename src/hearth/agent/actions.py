@@ -25,7 +25,9 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
     if approval.status != "approved":
         raise ApprovalError(f"{approval_id} is {approval.status}; approve it first")
     ctx = svc.start_run(scope=[approval.tool], kind="approved_action")
-    by_rule = (approval.decided_by or "").startswith("rule:")
+    by_rule = (approval.decided_by or "").startswith("rule:") or (
+        approval.decided_by == "undo-window"
+    )
     ctx.emit(
         "approved_action_started",
         Actor.POLICY if by_rule else Actor.HUMAN,  # a standing rule, not a person, said yes
@@ -65,7 +67,7 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
         ledger.add_brief_item(ctx.run_id, "done", "info", "Approved action done", approval.display)
         ctx.finish(
             RunStatus.DONE,
-            f"ran {approval.tool} under standing rule {approval.decided_by[5:]}"
+            f"ran {approval.tool} under {approval.decided_by}"
             if by_rule
             else f"ran {approval.tool} after human approval",
         )

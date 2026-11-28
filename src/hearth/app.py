@@ -185,6 +185,9 @@ async def follow_up(runtime: Runtime, today: date | None = None) -> list[RunSumm
     """Act on whatever is due in the ledger: paid bills, chases, lapsed approvals."""
     if runtime.services.kill.engaged():
         return []
+    from hearth.agent.undo import send_due
+
+    await send_due(runtime.hearth)
     retried = await runtime.hearth.retry_paused()
     return retried + await runtime.hearth.follow_up(today)
 
