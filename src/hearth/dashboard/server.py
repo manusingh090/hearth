@@ -13,6 +13,9 @@ same browser cannot press the buttons (no CORS is allowed, so it cannot read it)
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
 import json
 import secrets
 from contextlib import asynccontextmanager
@@ -37,6 +40,15 @@ STATIC = Path(__file__).parent / "static"
 
 class KillIn(BaseModel):
     reason: str = "stopped from the dashboard"
+
+
+class UploadIn(BaseModel):
+    name: str
+    data_b64: str
+
+
+UPLOAD_SUFFIXES = {".eml", ".html", ".htm", ".txt", ".csv", ".json", ".md", ".ics"}
+MAX_UPLOAD = 5 * 1024 * 1024
 
 
 class Tail:
@@ -126,6 +138,11 @@ def create_dashboard(
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         html = (STATIC / "index.html").read_text(encoding="utf-8")
+        version = hashlib.sha1(
+            (STATIC / "style.css").read_bytes() + (STATIC / "app.js").read_bytes()
+        ).hexdigest()[:10]
+        for asset in ("/static/style.css", "/static/app.js"):
+            html = html.replace(f'"{asset}"', f'"{asset}?v={version}"')
         return html.replace("{{TOKEN}}", token)
 
     @app.get("/api/state")
@@ -135,14 +152,27 @@ def create_dashboard(
         runs = svc.runs.recent(40)
         cost_today = 0.0
         blocked = egress = hidden = 0
+        savings = 0.0
+        chains_ok = 0
         today = utcnow().date().isoformat()
         for r in runs:
             path = settings.traces_dir / f"{r['id']}.jsonl"
             r["cost_usd"] = 0.0
             if not path.exists():
                 continue
+            chains_ok += 1 if verify_file(path).ok else 0
             for e in read_events(path):
                 t, d = e["type"], e.get("data", {})
+                if t == "run_started":
+                    r["doc_name"] = Path(d.get("doc_path") or "").name or None
+                if t == "validation_finished":
+                    a = d.get("analysis") or {}
+                    r["doc_type"] = d.get("doc_type")
+                    r["action"] = a.get("action")
+                    if a.get("action") == "switch" and a.get("saving_per_year"):
+                        r["saving"] = a["saving_per_year"]
+                        if r["status"] in ("awaiting_approval", "done"):
+                            savings += float(a["saving_per_year"])
                 if t == "llm_call_finished":
                     r["cost_usd"] = d.get("cost_total_usd", r["cost_usd"])
                 elif t == "policy_decision" and not d.get("allowed"):
@@ -155,6 +185,9 @@ def create_dashboard(
                     hidden += len(d.get("hidden", []))
             if r["started_at"][:10] == today:
                 cost_today += r["cost_usd"]
+        counts: dict[str, int] = {}
+        for r in runs:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
         approvals = [a.__dict__ | {"args": a.args} for a in svc.approvals.list("pending")]
         for a in approvals:
             a.pop("args_json", None)
@@ -177,7 +210,11 @@ def create_dashboard(
                 "blocked_actions": blocked,
                 "egress_blocked": egress,
                 "hidden_blocks": hidden,
+                "savings_per_year": round(savings, 2),
+                "chains_ok": chains_ok,
+                "status_counts": counts,
             },
+            "members": hearth.household.members,
         }
 
     @app.get("/api/runs/{run_id}")
@@ -243,6 +280,27 @@ def create_dashboard(
         except ApprovalError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"denied": approval_id}
+
+    @app.post("/api/inbox")
+    def upload(body: UploadIn, request: Request) -> dict[str, Any]:
+        """Drop a document into inbox/; the watcher picks it up within a second."""
+        guard(request)
+        name = Path(body.name.replace("\\", "/")).name.strip()
+        if not name or name.startswith(".") or Path(name).suffix.lower() not in UPLOAD_SUFFIXES:
+            raise HTTPException(422, "Hearth reads .eml .html .txt .csv .json .md .ics files")
+        try:
+            raw = base64.b64decode(body.data_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(422, "file content was not valid base64") from exc
+        if len(raw) > MAX_UPLOAD:
+            raise HTTPException(413, "file is larger than 5 MB")
+        dest = settings.inbox_dir / name
+        n = 1
+        while dest.exists():
+            dest = settings.inbox_dir / f"{Path(name).stem}-{n}{Path(name).suffix}"
+            n += 1
+        dest.write_bytes(raw)
+        return {"saved": dest.name, "model_ready": model_ready}
 
     @app.post("/api/demo")
     async def demo(request: Request) -> dict[str, Any]:

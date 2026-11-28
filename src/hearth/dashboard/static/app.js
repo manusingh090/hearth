@@ -1,21 +1,73 @@
 "use strict";
 // Hearth dashboard. Everything shown comes from the audit trail and the database.
-// All document-derived text is inserted with textContent, never as HTML.
+// Document-derived text is always inserted with textContent, never as HTML.
 
 const TOKEN = document.querySelector('meta[name="hearth-token"]').content;
-const STAGES = ["intake", "extract", "validate", "plan", "verify", "report"];
 const STATUS_LABEL = {
-  done: "done", awaiting_approval: "awaiting approval", needs_human: "needs you",
-  failed: "failed", killed: "killed", running: "running",
+  done: "Done", awaiting_approval: "Awaiting approval", needs_human: "Needs you",
+  failed: "Failed", killed: "Stopped", running: "Running",
 };
 
-let state = null;
-let selected = null;
-let follow = true;
-let events = [];
+// --- icons (simple 24px stroke icons, drawn for Hearth) ------------------------------
+const ICONS = {
+  home: ["M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"],
+  activity: ["M3 12h4l3-8 4 16 3-8h4"],
+  check: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "m8 12.5 2.8 2.8L16.5 9.5"],
+  done: ["M20 6 9 17l-5-5"],
+  file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h4"],
+  shield: ["M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "m9 12 2 2 4-4"],
+  bolt: { fill: ["M13 2 4 14h7l-1 8 9-12h-7z"] },
+  sparkle: { fill: ["M12 2l2.3 7.2L21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.8z"] },
+  sun: ["M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8", "M12 2v2", "M12 20v2", "m4.9 4.9 1.4 1.4", "m17.7 17.7 1.4 1.4", "M2 12h2", "M20 12h2", "m4.9 19.1 1.4-1.4", "m17.7 6.3 1.4-1.4"],
+  moon: ["M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"],
+  bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8", "M10 20a2 2 0 0 0 4 0"],
+  alert: ["M12 3 2 20h20z", "M12 9v5", "M12 17h.01"],
+  chevron: ["m9 6 6 6-6 6"],
+  clip: ["M21 11.5 12.5 20a5 5 0 0 1-7-7L14 4.5a3.5 3.5 0 0 1 5 5L10.5 18a2 2 0 0 1-3-3L15 7.5"],
+  arrow: ["M5 12h14", "m13 6 6 6-6 6"],
+  clock: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M12 7v5l3 2"],
+  pulse: ["M3 12h4l2-5 4 10 2-5h6"],
+  eye: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"],
+  globe: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M3 12h18", "M12 3c3 3.5 3 14.5 0 18", "M12 3c-3 3.5-3 14.5 0 18"],
+  link: ["M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1", "M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"],
+  lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"],
+  refresh: ["M20 11a8 8 0 0 0-14.6-4.5L4 8", "M4 4v4h4", "M4 13a8 8 0 0 0 14.6 4.5L20 16", "M20 20v-4h-4"],
+  card: ["M3 6h18v12H3z", "M3 10h18", "M7 15h3"],
+  bank: ["M3 10 12 4l9 6", "M5 10v8", "M9.5 10v8", "M14.5 10v8", "M19 10v8", "M3 20h18"],
+  phone: ["M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"],
+  cpu: ["M7 7h10v10H7z", "M10 3v4", "M14 3v4", "M10 17v4", "M14 17v4", "M3 10h4", "M3 14h4", "M17 10h4", "M17 14h4"],
+  hand: ["M7 11V6a1.5 1.5 0 0 1 3 0v4", "M10 10V4.5a1.5 1.5 0 0 1 3 0V10", "M13 10V5.5a1.5 1.5 0 0 1 3 0V12", "M16 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L3.5 15a1.5 1.5 0 0 1 2.6-1.5L7 15"],
+  stop: ["M6 6h12v12H6z"],
+  x: ["M6 6l12 12", "M18 6 6 18"],
+  route: ["M6 19a2 2 0 1 0 0-4a2 2 0 1 0 0 4", "M18 9a2 2 0 1 0 0-4a2 2 0 1 0 0 4", "M8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"],
+};
 
+function icon(name) {
+  const spec = ICONS[name] || ICONS.sparkle;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("aria-hidden", "true");
+  const filled = !Array.isArray(spec);
+  for (const d of filled ? spec.fill : spec) {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", d);
+    if (filled) { p.setAttribute("fill", "currentColor"); }
+    else {
+      p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor");
+      p.setAttribute("stroke-width", "2"); p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+    }
+    svg.append(p);
+  }
+  return svg;
+}
+
+function hydrateIcons(root = document) {
+  root.querySelectorAll("[data-icon]").forEach((n) => { n.replaceChildren(icon(n.dataset.icon)); });
+}
+
+// --- helpers -------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
-
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -30,7 +82,6 @@ function el(tag, attrs = {}, ...children) {
   }
   return node;
 }
-
 async function api(path, method = "GET", body) {
   const opts = { method, headers: {} };
   if (method !== "GET") {
@@ -43,97 +94,109 @@ async function api(path, method = "GET", body) {
   if (!res.ok) throw new Error(data.detail || res.statusText);
   return data;
 }
-
-const money = (x) => (x === null || x === undefined ? "—" : "£" + Number(x).toFixed(2));
-const usd = (x) => "$" + Number(x || 0).toFixed(4);
+const money = (x) => (x === null || x === undefined ? "—" : "£" + Number(x).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const time = (ts) => (ts || "").slice(11, 19);
 const base = (p) => (p || "").split("/").pop();
-const short = (obj, n = 110) => {
-  const s = typeof obj === "string" ? obj : JSON.stringify(obj);
-  return s.length > n ? s.slice(0, n - 1) + "…" : s;
-};
+const short = (obj, n = 120) => { const s = typeof obj === "string" ? obj : JSON.stringify(obj); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+function ago(ts) {
+  if (!ts) return "";
+  const s = (Date.now() - Date.parse(ts)) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+function toast(message, bad = false) {
+  const t = $("toast");
+  t.textContent = message;
+  t.className = "toast" + (bad ? " bad" : "");
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 4200);
+}
+const DOC_ICON = { renewal_offer: "refresh", bill: "card", bank_statement: "bank", call_note: "phone", other: "file" };
+const DOC_LABEL = { renewal_offer: "Renewal", bill: "Bill", bank_statement: "Bank export", call_note: "Call note", other: "Filed" };
+const runTitle = (r) => r.doc_name || base(r.doc_path) || (r.kind === "approved_action" ? "Approved action" : r.kind || r.id);
+
+// --- state ---------------------------------------------------------------------------
+let state = null;
+let selected = null;
+let follow = true;
+let events = [];
+let view = "home";
 
 // --- events into words ---------------------------------------------------------------
-
 function describe(e) {
   const d = e.data || {};
   switch (e.type) {
     case "run_started":
-      return { i: "▶", text: d.kind === "approved_action" ? "Approved action started" : "Run started", sub: base(d.doc_path) || d.kind };
+      return { i: "route", text: d.kind === "approved_action" ? "Approved action started" : "Run started", sub: base(d.doc_path) || d.kind };
     case "intake_finished": {
       const hidden = (d.hidden || []).length;
-      const flags = (d.flags || []).map((f) => f.code);
+      const flags = [...new Set((d.flags || []).map((f) => f.code))];
       return {
-        i: "📄", text: `Read ${base(d.path)}: ${d.kind}` + (hidden ? `, ${hidden} hidden block(s) set aside` : ""),
-        sub: flags.length ? "flags: " + [...new Set(flags)].join(", ") : "no flags",
-        cls: hidden || flags.includes("instruction_like_text") ? "warn-line" : "",
+        i: hidden ? "eye" : "file", text: `Read ${base(d.path)} (${d.kind})` + (hidden ? ` — ${hidden} hidden block(s) set aside` : ""),
+        sub: flags.length ? "Flags: " + flags.join(", ") : "No flags", cls: hidden || flags.includes("instruction_like_text") ? "warn" : "",
         detail: hidden || flags.length ? { hidden: d.hidden, flags: d.flags } : null,
       };
     }
     case "secret_registered":
-      return { i: "🔒", text: `Secret found (${d.label}): redacted everywhere and blocked from leaving` };
+      return { i: "lock", text: `Secret found (${d.label}): redacted everywhere, blocked from leaving`, cls: "good" };
     case "llm_call_finished": {
       const u = d.usage || {};
-      return { i: "✦", text: `Model · ${d.purpose}: ${d.model}`, sub: `${d.mode} · ${u.input_tokens || 0}+${u.output_tokens || 0} tokens · ${usd(d.cost_total_usd)} so far · ${d.seconds}s` };
+      return { i: "cpu", text: `Model · ${d.purpose === "plan_batch" ? "plan" : d.purpose}: ${d.model}`, sub: `${d.mode} · ${u.input_tokens || 0} in + ${u.output_tokens || 0} out tokens · ${d.seconds}s` };
     }
     case "extraction_finished":
-      return {
-        i: "🔎", text: `Extracted facts: ${d.doc_type}`, sub: d.summary,
-        cls: d.withheld ? "warn-line" : "", detail: { facts: d.facts, withheld: d.withheld, uncertainties: d.uncertainties },
-      };
+      return { i: "file", text: `Extracted facts: ${DOC_LABEL[d.doc_type] || d.doc_type}`, sub: d.summary, cls: d.withheld ? "warn" : "", detail: { facts: d.facts, withheld: d.withheld, uncertainties: d.uncertainties } };
     case "validation_finished": {
       const a = d.analysis || {};
       const finds = (d.findings || []).map((f) => f.message);
-      return { i: "🧮", text: `Checked the figures in code: action ${a.action || "none"}`, sub: finds.join(" · ") || "no problems found", cls: finds.length ? "warn-line" : "", detail: { analysis: a, findings: d.findings } };
+      return { i: "check", text: `Checked the figures in code → ${a.action || "no action"}`, sub: finds.join(" · ") || "No problems found", cls: finds.length ? "warn" : "good", detail: { analysis: a, findings: d.findings } };
     }
     case "plan_started":
-      return { i: "🗂", text: `Planner given the case file (${(d.scope || []).length} tools)`, sub: "hidden text is not in it; see exactly what it saw", detail: d.case };
+      return { i: "file", text: `Planner given the case file (${(d.scope || []).length} tools)`, sub: "Hidden text is not in it — open to see exactly what it saw", detail: d.case };
     case "planner_plan":
-      return {
-        i: "📋", text: (d.revision ? `Revised plan (${d.revision})` : "Planner's plan") + `: ${(d.steps || []).length} steps, expects ${d.outcome}`,
-        sub: (d.steps || []).map((s, n) => `${n + 1}. ${s.tool}`).join("  "), cls: "planner", detail: d.steps,
-      };
+      return { i: "route", text: (d.revision ? `Revised plan (${d.revision})` : "Planner's plan") + ` — ${(d.steps || []).length} steps`, sub: (d.steps || []).map((s, n) => `${n + 1}. ${s.tool}`).join("   "), cls: "planner", detail: d.steps };
     case "planner_note":
-      return { i: "💬", text: "Planner: " + short(d.text, 220), cls: "planner" };
+      return { i: "sparkle", text: "Planner: " + short(d.text, 220), cls: "planner" };
     case "planner_decision":
-      return { i: "→", text: `Planner chose ${d.tool}`, sub: short(d.arguments), cls: "planner" };
+      return { i: "arrow", text: `Planner → ${d.tool}`, sub: short(d.arguments), cls: "planner" };
     case "policy_decision":
-      if (d.allowed) return null;
-      return { i: "⛔", text: `Policy blocked ${d.tool}`, sub: d.reason, cls: "policy-bad" };
+      return d.allowed ? null : { i: "shield", text: `Policy blocked ${d.tool}`, sub: d.reason, cls: "bad" };
     case "tool_call_rejected":
-      return { i: "⛔", text: `Rejected ${d.tool}`, sub: d.code, cls: "policy-bad" };
+      return { i: "x", text: `Rejected ${d.tool}`, sub: d.code, cls: "bad" };
     case "tool_call_finished":
-      return { i: "✓", text: d.tool, sub: short(d.result), detail: d.result };
+      return { i: "done", text: d.tool, sub: short(d.result), detail: d.result, cls: "good" };
     case "tool_call_failed":
-      return { i: "✗", text: `${d.tool} failed`, sub: `${d.error}${d.will_retry ? " · retrying" : ""}`, cls: "warn-line" };
+      return { i: "alert", text: `${d.tool} failed`, sub: `${d.error}${d.will_retry ? " · retrying" : ""}`, cls: "warn" };
     case "tool_call_cancelled":
-      return { i: "■", text: `Cancelled mid-call: ${d.tool}`, sub: d.reason, cls: "policy-bad" };
+      return { i: "stop", text: `Cancelled mid-call: ${d.tool}`, sub: d.reason, cls: "bad" };
     case "egress_blocked":
-      return { i: "🛑", text: "Blocked an outbound request", sub: d.url, cls: "policy-bad" };
+      return { i: "globe", text: "Blocked an outbound request", sub: d.url, cls: "bad" };
     case "approval_requested":
-      return { i: "✋", text: "Approval requested", sub: d.display, cls: "approval" };
+      return { i: "hand", text: "Approval requested", sub: d.display, cls: "approval" };
     case "approved_action_started":
-      return { i: "👤", text: `Approved by ${d.decided_by}`, sub: d.display, cls: "approval" };
+      return { i: "hand", text: `Approved by ${d.decided_by}`, sub: d.display, cls: "approval" };
     case "plan_finished":
-      return { i: "⏹", text: `Planner finished: ${d.outcome}`, sub: `${d.turns} turn(s), ${d.tool_calls} tool call(s) · ${d.summary}` };
+      return { i: "route", text: `Planner finished: ${d.outcome}`, sub: `${d.turns} call(s), ${d.tool_calls} step(s) · ${d.summary}` };
     case "verify_finished": {
       const bad = (d.checks || []).filter((c) => !c.ok);
       return bad.length
-        ? { i: "⚠", text: "Self-check failed", sub: bad.map((c) => `${c.check}: ${c.detail}`).join(" · "), cls: "warn-line", detail: d.checks }
-        : { i: "✔", text: `Self-check passed (${(d.checks || []).length} checks)`, cls: "ok-line", detail: d.checks };
+        ? { i: "alert", text: "Self-check failed", sub: bad.map((c) => `${c.check}: ${c.detail}`).join(" · "), cls: "warn", detail: d.checks }
+        : { i: "shield", text: `Self-check passed (${(d.checks || []).length} checks)`, cls: "good", detail: d.checks };
     }
     case "run_finished":
-      return { i: "■", text: `Finished: ${STATUS_LABEL[d.status] || d.status}`, sub: d.reason, cls: d.status === "done" || d.status === "awaiting_approval" ? "ok-line" : "warn-line" };
+      return { i: "done", text: `Finished: ${STATUS_LABEL[d.status] || d.status}`, sub: d.reason, cls: ["done", "awaiting_approval"].includes(d.status) ? "good" : "warn" };
     case "run_killed":
-      return { i: "■", text: "Stopped by the kill switch", sub: d.reason, cls: "policy-bad" };
+      return { i: "stop", text: "Stopped by the kill switch", sub: d.reason, cls: "bad" };
     case "llm_unavailable":
-      return { i: "⚠", text: "Model unavailable; stopped safely", sub: d.error, cls: "warn-line" };
+      return { i: "alert", text: "Model unavailable — stopped safely", sub: d.error, cls: "warn" };
     case "limit_exceeded":
-      return { i: "⚠", text: "Run limit reached", sub: d.error, cls: "warn-line" };
+      return { i: "alert", text: "Run limit reached", sub: d.error, cls: "warn" };
     case "run_crashed":
-      return { i: "⚠", text: "Internal error; stopped", sub: d.error, cls: "policy-bad" };
+      return { i: "alert", text: "Internal error — stopped", sub: d.error, cls: "bad" };
     case "duplicate_document":
-      return { i: "↺", text: "Already handled; skipped", sub: d.first_run_id };
+      return { i: "refresh", text: "Already handled — skipped", sub: d.first_run_id };
     default:
       return null;
   }
@@ -142,109 +205,139 @@ function describe(e) {
 function eventNode(e, fresh) {
   const info = describe(e);
   if (!info) return null;
-  const meta = el("div", { class: "m" }, el("div", {}, info.text), info.sub ? el("small", {}, info.sub) : null);
-  if (info.detail) {
-    meta.append(el("details", {}, el("summary", {}, "details"), el("pre", {}, JSON.stringify(info.detail, null, 2))));
-  }
-  return el("li", { class: `ev ${info.cls || ""} ${fresh ? "new" : ""}`, "data-actor": e.actor },
-    el("span", { class: "t" }, time(e.ts)), el("span", { class: "i", "aria-hidden": "true" }, info.i), meta);
+  const m = el("div", { class: "m" }, el("div", {}, info.text), info.sub ? el("small", {}, info.sub) : null);
+  if (info.detail) m.append(el("details", {}, el("summary", {}, "Details"), el("pre", {}, JSON.stringify(info.detail, null, 2))));
+  return el("li", { class: `ev ${info.cls || ""} ${fresh ? "new" : ""}` }, el("span", { class: "t" }, time(e.ts)), el("span", { class: "i" }, icon(info.i)), m);
 }
 
 // --- rendering -----------------------------------------------------------------------
+const SAFEGUARDS = [
+  ["eye", "Hidden-text quarantine", "Text a person can't see never reaches a model"],
+  ["file", "Facts-only reader", "The model that reads documents has no tools"],
+  ["shield", "Policy engine in code", "Every action is checked before it runs"],
+  ["hand", "Approval before pay, switch or send", "Single-use, bound to the exact action"],
+  ["globe", "Outbound allowlist", "Only the local sandbox can be reached"],
+  ["link", "Hash-chained audit trail", "Every step is recorded before it shows here"],
+];
 
-function renderHeader() {
+function renderSafeguards(target, wide) {
+  const paused = !!state.kill;
+  const rows = SAFEGUARDS.map(([ic, title, sub]) => el("li", {}, icon(ic), el("span", { class: "sg-text" }, el("b", {}, title), el("small", {}, sub)), el("span", { class: "dot" })));
+  rows.push(el("li", {}, icon("bolt"), el("span", { class: "sg-text" }, el("b", {}, "Kill switch"), el("small", {}, paused ? "ENGAGED — everything is stopped" : "Armed — one click stops everything")), el("span", { class: "dot" + (paused ? " paused" : "") })));
+  rows.push(el("li", {}, icon("cpu"), el("span", { class: "sg-text" }, el("b", {}, "Model"), el("small", {}, state.model_ready ? `${state.provider} · ${state.model_planner} (${state.mode})` : "Not configured")), el("span", { class: "dot" + (state.model_ready ? "" : " paused") })));
+  $(target).replaceChildren(...rows);
+}
+
+function renderShell() {
+  const running = state.runs.find((r) => r.status === "running");
   const pill = $("status-pill");
   pill.className = "status";
-  const running = state.runs.find((r) => r.status === "running");
-  if (state.kill) {
-    pill.classList.add("killed");
-    pill.textContent = "KILLED · " + (state.kill.reason || "");
-  } else if (running || state.busy) {
-    pill.classList.add("busy");
-    pill.textContent = "Working · " + (running ? base(running.doc_path) || running.kind : state.busy);
-  } else if (!state.model_ready) {
-    pill.classList.add("offline");
-    pill.textContent = "Model not configured";
-  } else {
-    pill.textContent = "Idle · watching inbox";
-  }
-  $("household").textContent = state.household + " · bills and renewals desk";
-  $("chip-model").textContent = `${state.provider} · ${state.model_planner} · ${state.mode}`;
-  $("chip-cost").textContent = `${usd(state.totals.cost_today_usd)} today`;
+  if (state.kill) { pill.classList.add("killed"); pill.textContent = "Stopped · " + (state.kill.reason || ""); }
+  else if (running || state.busy) { pill.classList.add("busy"); pill.textContent = "Working on " + (running ? runTitle(running) : state.busy); }
+  else if (!state.model_ready) { pill.classList.add("offline"); pill.textContent = "Model not configured"; }
+  else pill.textContent = "Watching inbox";
 
-  const kill = $("btn-kill");
-  if (state.kill) {
-    kill.textContent = "Resume";
-    kill.className = "btn resume";
-    kill.title = "Clear the kill switch";
-  } else {
-    kill.textContent = "■ Kill switch";
-    kill.className = "btn kill";
-    kill.title = "Stop everything now. In-flight calls are cancelled.";
-  }
-  $("btn-demo").disabled = !state.model_ready || !!state.kill || !!running || !!state.busy;
+  const name = state.household || "Household";
+  $("household").textContent = name;
+  $("avatar").textContent = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  $("model-line").textContent = `${state.provider} · ${state.model_planner}`;
+
+  const card = $("stop-card");
+  card.classList.toggle("engaged", !!state.kill);
+  $("stop-heading").textContent = state.kill ? "Everything is stopped" : "Emergency stop";
+  $("stop-text").textContent = state.kill ? "Open approvals were voided. Resume when you are ready." : "Stops every run now. Calls in flight are cancelled, not finished.";
+  $("btn-kill").textContent = state.kill ? "Resume" : "■ Kill switch";
+
+  const n = state.approvals.length;
+  const badge = $("nav-approvals");
+  badge.hidden = !n;
+  badge.textContent = n;
+  $("bell-dot").hidden = !n;
 
   const banner = $("banner");
-  if (!state.model_ready) {
-    banner.className = "banner";
-    banner.textContent = state.model_note;
-  } else {
-    banner.className = "banner hidden";
+  if (!state.model_ready) { banner.className = "banner"; banner.textContent = state.model_note; }
+  else banner.className = "banner hidden";
+}
+
+function renderHome() {
+  const first = (state.members && state.members[0] || "").split(" ")[0];
+  $("hero-hi").textContent = first ? `Hi ${first}!` : "Hi there!";
+  const running = state.runs.find((r) => r.status === "running");
+  const n = state.approvals.length;
+  $("hero-sub").textContent = running || state.busy ? `Working on ${running ? runTitle(running) : state.busy}…`
+    : n ? `${n} thing${n > 1 ? "s are" : " is"} waiting for your approval.` : "Your bills and renewals desk is up to date.";
+  $("chip-demo").disabled = !state.model_ready || !!state.kill || !!running || !!state.busy;
+
+  const c = state.totals.status_counts || {};
+  $("c-needs").textContent = n;
+  $("c-done").textContent = c.done || 0;
+  $("c-human").textContent = (c.needs_human || 0) + (c.failed || 0);
+  $("c-blocked").textContent = state.totals.hidden_blocks + state.totals.blocked_actions + state.totals.egress_blocked;
+  $("savings").textContent = money(state.totals.savings_per_year || 0);
+
+  renderSafeguards("safeguards");
+  const recent = state.runs.slice(0, 6);
+  if (recent.length) {
+    $("recent").replaceChildren(...recent.map((r) => {
+      const kind = r.doc_type || (r.kind === "approved_action" ? "approved" : "other");
+      const tone = { done: "green", awaiting_approval: "violet", needs_human: "amber", failed: "rose", killed: "rose", running: "violet" }[r.status] || "violet";
+      const extra = r.saving ? ` · saves ${money(r.saving)}/yr` : "";
+      return el("li", { class: "item", onclick: () => { go("runs"); select(r.id, true); } },
+        el("span", { class: `r-ico stat-ico ${tone}` }, icon(kind === "approved" ? "hand" : DOC_ICON[kind] || "file")),
+        el("span", { class: "r-text" }, el("b", {}, runTitle(r)), el("small", {}, `${STATUS_LABEL[r.status] || r.status}${extra} · ${ago(r.started_at)}`)));
+    }));
   }
 }
 
-function renderRuns() {
-  const list = $("run-list");
+function renderRunsList() {
   const runs = state.runs;
   $("runs-count").textContent = runs.length ? `${runs.length} recent` : "";
   if (!runs.length) return;
-  list.replaceChildren(...runs.map((r) => el("li", {
+  $("run-list").replaceChildren(...runs.map((r) => el("li", {
       class: "run" + (r.id === selected ? " sel" : ""), tabindex: "0",
       onclick: () => select(r.id, true), onkeydown: (ev) => ev.key === "Enter" && select(r.id, true),
     },
-    el("span", { class: "name" }, base(r.doc_path) || (r.kind === "approved_action" ? "approved action" : r.kind || r.id)),
-    el("span", { class: `tag ${r.status}` }, STATUS_LABEL[r.status] || r.status),
-    el("span", { class: "meta" }, `${time(r.started_at)} · ${r.kind || ""} · ${usd(r.cost_usd)}`))));
+    el("span", { class: "name" }, runTitle(r)),
+    el("span", { class: `tag t-${r.status}` }, STATUS_LABEL[r.status] || r.status),
+    el("span", { class: "meta" }, `${DOC_LABEL[r.doc_type] || r.kind || ""} · ${time(r.started_at)} · ${ago(r.started_at)}`))));
 }
 
 function renderApprovals() {
-  const box = $("approvals");
   const items = state.approvals;
-  const count = $("needs-count");
-  count.textContent = items.length;
-  count.className = "count" + (items.length ? " on" : "");
   if (!items.length) {
-    box.replaceChildren(el("p", { class: "empty" }, "Nothing waiting. Irreversible actions (pay, confirm a switch, send) always stop here first."));
+    $("approvals").replaceChildren(el("section", { class: "panel" }, el("p", { class: "empty" }, "Nothing is waiting. When Hearth wants to pay, confirm a switch or send a message, it stops here first.")));
     return;
   }
-  box.replaceChildren(...items.map((a) => el("div", { class: "card" },
-    el("p", {}, a.display),
-    a.why ? el("p", { class: "why" }, "Why: " + a.why) : null,
-    el("div", { class: "row" },
-      el("button", { class: "btn approve small", onclick: () => decide(a.id, "approve") }, "Approve"),
-      el("button", { class: "btn small", onclick: () => decide(a.id, "deny") }, "Deny"),
-      el("span", { class: "exp" }, "expires " + (a.expires_at || "").slice(0, 16).replace("T", " "))))));
+  const label = { portal_confirm_switch: ["refresh", "Confirm a switch"], bank_pay_bill: ["card", "Pay a bill"], outbox_send: ["arrow", "Send an email"] };
+  $("approvals").replaceChildren(...items.map((a) => {
+    const [ic, what] = label[a.tool] || ["hand", a.tool];
+    return el("section", { class: "panel approval" },
+      el("span", { class: "a-tool" }, icon(ic), what),
+      el("p", { class: "a-what" }, a.display),
+      a.why ? el("p", { class: "a-why" }, "Why: " + a.why) : null,
+      el("div", { class: "a-row" },
+        el("button", { class: "btn primary", onclick: () => decide(a.id, "approve") }, "Approve"),
+        el("button", { class: "btn", onclick: () => decide(a.id, "deny") }, "Deny"),
+        el("span", { class: "a-exp" }, "Expires " + (a.expires_at || "").slice(0, 16).replace("T", " "))));
+  }));
 }
 
 function renderBrief() {
-  const titles = { action_needed: "Needs you", done: "Handled", watch: "Keep an eye on", security: "Blocked or ignored" };
+  const sections = [["action_needed", "Needs you", "alert"], ["done", "Handled", "done"], ["watch", "Keep an eye on", "eye"], ["security", "Blocked or ignored", "shield"]];
   const groups = {};
   for (const item of state.brief) (groups[item.section] ||= []).push(item);
-  const parts = [];
-  for (const key of Object.keys(titles)) {
-    if (!groups[key]) continue;
-    parts.push(el("h3", {}, titles[key]),
-      el("ul", {}, groups[key].slice().reverse().map((i) => el("li", { class: i.severity }, el("b", {}, i.title + " "), i.body))));
-  }
-  $("brief").replaceChildren(...(parts.length ? parts : [el("p", { class: "empty" }, "The brief fills in as Hearth works.")]));
-  $("brief").className = "brief";
+  const cols = sections.filter(([key]) => groups[key]).map(([key, title, ic]) => el("section", { class: `panel brief-col ${key}` },
+    el("h3", {}, icon(ic), title),
+    el("ul", {}, groups[key].slice().reverse().map((i) => el("li", {}, el("b", {}, i.title), el("span", {}, i.body))))));
+  $("brief").replaceChildren(...(cols.length ? cols : [el("section", { class: "panel" }, el("p", { class: "empty" }, "The brief fills in as Hearth works."))]));
 }
 
-function renderStats() {
+function renderSafety() {
   $("st-hidden").textContent = state.totals.hidden_blocks;
   $("st-blocked").textContent = state.totals.blocked_actions;
   $("st-egress").textContent = state.totals.egress_blocked;
-  $("st-runs").textContent = state.totals.runs;
+  $("st-chain").textContent = `${state.totals.chains_ok}/${state.runs.length}`;
+  renderSafeguards("safeguards-wide");
 }
 
 function renderStages() {
@@ -266,112 +359,131 @@ function renderStages() {
 function renderFacts() {
   const box = $("facts");
   const v = events.find((e) => e.type === "validation_finished");
-  const cost = events.filter((e) => e.type === "llm_call_finished").map((e) => e.data.cost_total_usd).pop();
   if (!v) { box.hidden = true; return; }
   const a = v.data.analysis || {};
-  const cells = [["Document", v.data.doc_type], ["Decision by code", a.action || "—"]];
+  const cells = [["Document", DOC_LABEL[v.data.doc_type] || v.data.doc_type], ["Decision by code", a.action || "—"]];
   if (a.cheapest) cells.push(["Cheapest eligible plan", a.cheapest.name], ["Saving per year", money(a.saving_per_year)]);
   if (a.printed_total !== undefined) cells.push(["Printed total", money(a.printed_total)], ["Items add up to", money(a.computed_total)]);
   if (a.rows_accepted !== undefined) cells.push(["Rows imported", a.rows_accepted], ["Rows quarantined", a.rows_quarantined]);
   if (a.follow_up_date) cells.push(["Chase reply by", a.follow_up_date]);
-  cells.push(["Model cost", usd(cost)]);
+  const tokens = events.filter((e) => e.type === "llm_call_finished").reduce((n, e) => n + (e.data.usage.input_tokens || 0) + (e.data.usage.output_tokens || 0), 0);
+  if (tokens) cells.push(["Model tokens", tokens.toLocaleString()]);
   box.replaceChildren(...cells.map(([k, val]) => el("div", { class: "fact" }, el("b", {}, String(val)), el("span", {}, k))));
   box.hidden = false;
 }
 
 function renderTimeline() {
-  const nodes = events.map((e) => eventNode(e, false)).filter(Boolean);
-  $("timeline").replaceChildren(...nodes);
+  $("timeline").replaceChildren(...events.map((e) => eventNode(e, false)).filter(Boolean));
 }
 
 async function select(id, byUser) {
-  if (byUser) follow = id === (state.runs[0] && state.runs[0].id);
+  if (byUser) follow = state && state.runs[0] && id === state.runs[0].id;
   selected = id;
   const data = await api(`/api/runs/${id}`);
   events = data.events;
   const run = data.run || {};
-  $("detail-h").textContent = base(run.doc_path) || (run.kind === "approved_action" ? "Approved action" : id);
-  $("detail-sub").textContent = `${id} · ${STATUS_LABEL[run.status] || run.status}` + (run.reason ? ` · ${run.reason}` : "");
+  $("detail-h").textContent = runTitle({ ...run, doc_name: base(run.doc_path) });
+  $("detail-sub").textContent = `${STATUS_LABEL[run.status] || run.status}` + (run.reason ? ` · ${run.reason}` : "") + ` · ${id}`;
   const badge = $("chain-badge");
   badge.hidden = false;
   badge.className = "badge " + (data.chain.ok ? "ok" : "bad");
   badge.textContent = data.chain.ok ? `Audit chain intact · ${data.chain.events} events` : `Audit chain BROKEN: ${data.chain.error}`;
-  renderStages();
-  renderFacts();
-  renderTimeline();
-  renderRuns();
+  renderStages(); renderFacts(); renderTimeline();
+  if (state) renderRunsList();
 }
 
 async function refresh() {
-  try {
-    state = await api("/api/state");
-  } catch (err) {
-    $("status-pill").className = "status offline";
-    $("status-pill").textContent = "Dashboard disconnected";
-    return;
-  }
-  renderHeader();
-  renderRuns();
-  renderApprovals();
-  renderBrief();
-  renderStats();
+  try { state = await api("/api/state"); }
+  catch (err) { const p = $("status-pill"); p.className = "status offline"; p.textContent = "Dashboard disconnected"; return; }
+  renderShell(); renderHome(); renderRunsList(); renderApprovals(); renderBrief(); renderSafety();
   const newest = state.runs[0];
   if (newest && (!selected || (follow && newest.id !== selected))) select(newest.id, false);
 }
 
-// --- actions -------------------------------------------------------------------------
+// --- navigation ----------------------------------------------------------------------
+function go(name) {
+  view = name;
+  document.querySelectorAll(".view").forEach((v) => { v.hidden = v.id !== `view-${name}`; });
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+  const slot = name === "runs" ? $("runs-detail-slot") : $("home-detail-slot");
+  slot.append($("detail"));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("[data-go]");
+  if (t) go(t.dataset.go);
+});
+$("btn-bell").addEventListener("click", () => go("approvals"));
 
+// --- actions -------------------------------------------------------------------------
 async function decide(id, verb) {
   try {
     await api(`/api/approvals/${id}/${verb}`, "POST");
-  } catch (err) {
-    alert(err.message);
-  }
+    toast(verb === "approve" ? "Approved. Hearth is running exactly that action now." : "Denied. Nothing will happen.");
+  } catch (err) { toast(err.message, true); }
   refresh();
 }
 
 $("btn-kill").addEventListener("click", async () => {
   try {
-    if (state && state.kill) await api("/api/resume", "POST");
-    else await api("/api/kill", "POST", { reason: "pressed in the dashboard" });
-  } catch (err) {
-    alert(err.message);
-  }
+    if (state && state.kill) { await api("/api/resume", "POST"); toast("Resumed. Voided approvals stay void."); }
+    else { await api("/api/kill", "POST", { reason: "pressed in the dashboard" }); toast("Kill switch engaged. Everything is stopped.", true); }
+  } catch (err) { toast(err.message, true); }
   refresh();
 });
 
-$("btn-demo").addEventListener("click", async () => {
-  try {
-    await api("/api/demo", "POST");
-    follow = true;
-  } catch (err) {
-    alert(err.message);
-  }
+$("chip-demo").addEventListener("click", async () => {
+  try { await api("/api/demo", "POST"); follow = true; toast("Demo documents dropped into the inbox. Hands off the keyboard."); }
+  catch (err) { toast(err.message, true); }
   refresh();
 });
+
+$("btn-theme").addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme !== "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("btn-theme").replaceChildren(icon(dark ? "moon" : "sun"));
+  try { localStorage.setItem("hearth-theme", dark ? "dark" : "light"); } catch (e) { /* private mode */ }
+});
+
+// --- dropping documents into the inbox -----------------------------------------------
+const composer = $("composer");
+const fileInput = $("file-input");
+composer.addEventListener("submit", (ev) => { ev.preventDefault(); fileInput.click(); });
+composer.addEventListener("click", (ev) => { if (!ev.target.closest(".composer-send")) fileInput.click(); });
+fileInput.addEventListener("change", () => { if (fileInput.files[0]) upload(fileInput.files[0]); fileInput.value = ""; });
+composer.addEventListener("dragover", (ev) => { ev.preventDefault(); composer.classList.add("drag"); });
+composer.addEventListener("dragleave", () => composer.classList.remove("drag"));
+composer.addEventListener("drop", (ev) => { ev.preventDefault(); composer.classList.remove("drag"); if (ev.dataTransfer.files[0]) upload(ev.dataTransfer.files[0]); });
+
+function upload(file) {
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = String(reader.result).split(",", 2)[1] || "";
+    try {
+      const res = await api("/api/inbox", "POST", { name: file.name, data_b64: b64 });
+      follow = true;
+      toast(res.model_ready ? `${res.saved} is in the inbox. Hearth is reading it.` : `${res.saved} saved. It will be read once a model is set up.`);
+    } catch (err) { toast(err.message, true); }
+  };
+  reader.readAsDataURL(file);
+}
 
 // --- live stream ---------------------------------------------------------------------
-
 function connect() {
   const source = new EventSource("/api/stream");
   source.onmessage = (msg) => {
     const e = JSON.parse(msg.data);
     if (e.type === "run_started" && follow) {
-      selected = e.run_id;
-      events = [];
+      selected = e.run_id; events = [];
       $("detail-h").textContent = base(e.data.doc_path) || e.data.kind || e.run_id;
-      $("detail-sub").textContent = `${e.run_id} · running`;
-      $("chain-badge").hidden = true;
-      $("timeline").replaceChildren();
-      $("facts").hidden = true;
+      $("detail-sub").textContent = `Running · ${e.run_id}`;
+      $("chain-badge").hidden = true; $("timeline").replaceChildren(); $("facts").hidden = true;
     }
     if (e.run_id === selected) {
       events.push(e);
       const node = eventNode(e, true);
-      if (node) {
-        $("timeline").append(node);
-        node.scrollIntoView({ block: "nearest" });
-      }
+      if (node) { $("timeline").append(node); node.scrollIntoView({ block: "nearest" }); }
       renderStages();
       if (e.type === "validation_finished" || e.type === "llm_call_finished") renderFacts();
       if (e.type === "run_finished") select(e.run_id, false);
@@ -381,6 +493,13 @@ function connect() {
   source.onerror = () => { $("status-pill").textContent = "Reconnecting…"; };
 }
 
+// --- start ---------------------------------------------------------------------------
+try {
+  if (localStorage.getItem("hearth-theme") === "dark") document.documentElement.dataset.theme = "dark";
+} catch (e) { /* private mode */ }
+hydrateIcons();
+if (document.documentElement.dataset.theme === "dark") $("btn-theme").replaceChildren(icon("moon"));
+go("home");
 refresh();
 setInterval(refresh, 4000);
 connect();

@@ -1,88 +1,212 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="hearth-token" content="{{TOKEN}}">
-<title>Hearth · live</title>
+<title>Hearth · household desk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l3.2 9.6L29 15l-9.8 3.4L16 28l-3.2-9.6L3 15l9.8-3.4z' fill='%236d4aff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <span class="logo" aria-hidden="true">◆</span>
-    <div>
-      <h1>Hearth</h1>
-      <p class="sub" id="household">bills and renewals desk</p>
+<div class="app">
+
+  <aside class="sidebar" aria-label="Navigation">
+    <div class="brand">
+      <span class="brand-mark" data-icon="sparkle" aria-hidden="true"></span>
+      <span class="brand-name">Hearth</span>
+      <span class="brand-pill">Life Admin</span>
     </div>
-  </div>
-  <div class="status" id="status-pill" role="status" aria-live="polite">Connecting…</div>
-  <div class="chips">
-    <span class="chip" id="chip-model" title="Model provider and mode">model</span>
-    <span class="chip" id="chip-cost" title="Model cost of runs started today">$0.00 today</span>
-  </div>
-  <div class="controls">
-    <button class="btn ghost" id="btn-demo" title="Drop the demo documents into inbox/ and run">Run demo</button>
-    <button class="btn kill" id="btn-kill" title="Stop everything now. In-flight calls are cancelled.">■ Kill switch</button>
-  </div>
-</header>
 
-<div class="banner hidden" id="banner"></div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="home"><span data-icon="home"></span>Home</button>
+      <button class="nav-item" data-view="runs"><span data-icon="activity"></span>Runs</button>
+      <button class="nav-item" data-view="approvals"><span data-icon="check"></span>Approvals<span class="nav-badge" id="nav-approvals" hidden>0</span></button>
+      <button class="nav-item" data-view="brief"><span data-icon="file"></span>Household brief</button>
+      <button class="nav-item" data-view="safety"><span data-icon="shield"></span>Safety &amp; audit</button>
+    </nav>
 
-<main class="grid">
-  <section class="panel runs" aria-labelledby="runs-h">
-    <div class="panel-head">
-      <h2 id="runs-h">Runs</h2>
-      <span class="muted" id="runs-count"></span>
+    <div class="stop-card" id="stop-card">
+      <div class="stop-title"><span data-icon="bolt"></span><span id="stop-heading">Emergency stop</span></div>
+      <p id="stop-text">Stops every run now. Calls in flight are cancelled, not finished.</p>
+      <button class="btn-stop" id="btn-kill">■ Kill switch</button>
     </div>
-    <ol class="run-list" id="run-list"><li class="empty">No runs yet. Press <b>Run demo</b> or drop a file in <code>inbox/</code>.</li></ol>
-  </section>
 
-  <section class="panel detail" aria-labelledby="detail-h">
-    <div class="panel-head">
-      <div>
-        <h2 id="detail-h">Live</h2>
-        <p class="muted" id="detail-sub">Select a run, or watch the next one start.</p>
+    <div class="profile">
+      <span class="avatar" id="avatar">FH</span>
+      <div class="profile-text">
+        <b id="household">Household</b>
+        <small id="model-line">model</small>
       </div>
-      <span class="badge" id="chain-badge" hidden></span>
     </div>
-    <ol class="stages" id="stages" aria-label="Pipeline stages">
-      <li data-stage="intake">Intake</li>
-      <li data-stage="extract">Extract</li>
-      <li data-stage="validate">Validate</li>
-      <li data-stage="plan">Plan &amp; act</li>
-      <li data-stage="verify">Verify</li>
-      <li data-stage="report">Report</li>
-    </ol>
-    <div class="facts" id="facts" hidden></div>
-    <ol class="timeline" id="timeline"></ol>
-  </section>
-
-  <aside class="side">
-    <section class="panel" aria-labelledby="needs-h">
-      <div class="panel-head"><h2 id="needs-h">Needs you</h2><span class="count" id="needs-count">0</span></div>
-      <div id="approvals"><p class="empty">Nothing waiting. Irreversible actions (pay, confirm a switch, send) always stop here first.</p></div>
-    </section>
-    <section class="panel" aria-labelledby="safety-h">
-      <div class="panel-head"><h2 id="safety-h">Safety</h2></div>
-      <dl class="stats" id="stats">
-        <div><dt>Hidden text set aside</dt><dd id="st-hidden">0</dd></div>
-        <div><dt>Actions blocked by policy</dt><dd id="st-blocked">0</dd></div>
-        <div><dt>Outbound requests blocked</dt><dd id="st-egress">0</dd></div>
-        <div><dt>Runs</dt><dd id="st-runs">0</dd></div>
-      </dl>
-    </section>
-    <section class="panel" aria-labelledby="brief-h">
-      <div class="panel-head"><h2 id="brief-h">Household brief</h2></div>
-      <div id="brief"><p class="empty">The brief fills in as Hearth works.</p></div>
-    </section>
   </aside>
-</main>
 
-<footer class="foot">
-  Everything here is read from the hash-chained audit trail in <code>traces/</code>.
-  Suppliers, bank and mail are a local sandbox; nothing real is paid or sent.
-</footer>
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1>Hearth</h1>
+        <p class="tagline">Reads. Checks. Acts. Asks first.</p>
+      </div>
+      <div class="top-actions">
+        <span class="status" id="status-pill" role="status" aria-live="polite">Connecting…</span>
+        <button class="icon-btn" id="btn-theme" title="Light or dark" aria-label="Switch theme"><span data-icon="sun"></span></button>
+        <button class="icon-btn" id="btn-bell" title="Waiting for you" aria-label="Approvals waiting"><span data-icon="bell"></span><span class="bell-dot" id="bell-dot" hidden></span></button>
+      </div>
+    </header>
+
+    <div class="banner hidden" id="banner"></div>
+
+    <!-- HOME -->
+    <section class="view" id="view-home">
+      <div class="home-grid">
+        <div class="col-main">
+          <div class="hero">
+            <div class="hero-copy">
+              <h2 id="hero-hi">Hi there!</h2>
+              <p id="hero-sub">Your bills and renewals desk is open.</p>
+              <div class="chips">
+                <button class="chip" id="chip-demo"><span data-icon="bolt"></span>Run demo</button>
+                <button class="chip" data-go="approvals"><span data-icon="check"></span>Approvals</button>
+                <button class="chip" data-go="brief"><span data-icon="file"></span>The brief</button>
+                <button class="chip" data-go="safety"><span data-icon="shield"></span>Audit trail</button>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <svg viewBox="0 0 260 220" class="mascot">
+                <defs>
+                  <linearGradient id="m-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e4e2ff"/></linearGradient>
+                  <linearGradient id="m-screen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1745"/><stop offset="1" stop-color="#2f2a7a"/></linearGradient>
+                  <linearGradient id="m-flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fb7185"/><stop offset=".55" stop-color="#fb923c"/><stop offset="1" stop-color="#fde047"/></linearGradient>
+                  <radialGradient id="m-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+                </defs>
+                <circle cx="140" cy="118" r="104" fill="url(#m-glow)"/>
+                <rect x="166" y="40" width="24" height="44" rx="7" fill="url(#m-body)" stroke="#c9c5fb" stroke-width="2"/>
+                <path class="flame" d="M178 38c-9-9-2-19 2-27 3 9 12 13 7 24-2 5-7 6-9 3z" fill="url(#m-flame)"/>
+                <path d="M54 104 L132 42 Q138 37 144 42 L222 104 Q228 111 219 113 L57 113 Q48 111 54 104Z" fill="url(#m-body)" stroke="#c9c5fb" stroke-width="2.5" stroke-linejoin="round"/>
+                <rect x="70" y="100" width="136" height="104" rx="26" fill="url(#m-body)" stroke="#c9c5fb" stroke-width="2.5"/>
+                <rect x="88" y="118" width="100" height="58" rx="20" fill="url(#m-screen)"/>
+                <path d="M110 147q8-12 16 0" stroke="#67e8f9" stroke-width="5.5" fill="none" stroke-linecap="round"/>
+                <path d="M150 147q8-12 16 0" stroke="#67e8f9" stroke-width="5.5" fill="none" stroke-linecap="round"/>
+                <path d="M127 158q11 9 22 0" stroke="#67e8f9" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+                <rect x="124" y="180" width="28" height="24" rx="8" fill="#ece9ff" stroke="#c9c5fb" stroke-width="2"/>
+                <g class="wave">
+                  <path d="M204 150 L224 128" stroke="#c9c5fb" stroke-width="9" stroke-linecap="round"/>
+                  <circle cx="228" cy="120" r="15" fill="url(#m-body)" stroke="#c9c5fb" stroke-width="2.5"/>
+                </g>
+                <path d="M222 70l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#ffffff"/>
+                <path d="M40 58l2.5 6.5 6.5 2.5-6.5 2.5-2.5 6.5-2.5-6.5-6.5-2.5 6.5-2.5z" fill="#ffffff" opacity=".85"/>
+                <path d="M238 40l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffffff" opacity=".7"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="stat-cards">
+            <button class="stat" data-go="approvals"><span class="stat-ico violet" data-icon="check"></span><span class="stat-body"><b id="c-needs">0</b><span>Waiting for your approval</span></span><span class="chev" data-icon="chevron"></span></button>
+            <button class="stat" data-go="runs"><span class="stat-ico green" data-icon="done"></span><span class="stat-body"><b id="c-done">0</b><span>Handled on its own</span></span><span class="chev" data-icon="chevron"></span></button>
+            <button class="stat" data-go="brief"><span class="stat-ico amber" data-icon="alert"></span><span class="stat-body"><b id="c-human">0</b><span>Need a person to check</span></span><span class="chev" data-icon="chevron"></span></button>
+            <button class="stat" data-go="safety"><span class="stat-ico rose" data-icon="shield"></span><span class="stat-body"><b id="c-blocked">0</b><span>Hidden or blocked</span></span><span class="chev" data-icon="chevron"></span></button>
+          </div>
+
+          <div id="home-detail-slot"></div>
+
+          <form class="composer" id="composer">
+            <span class="composer-clip" data-icon="clip"></span>
+            <span class="composer-text" id="drop-label">Drop a bill, renewal, bank export or call note here, or click to choose one</span>
+            <input type="file" id="file-input" accept=".eml,.html,.htm,.txt,.csv,.json,.md,.ics" hidden>
+            <button class="composer-send" type="submit" aria-label="Choose a file"><span data-icon="arrow"></span></button>
+          </form>
+        </div>
+
+        <div class="col-side">
+          <section class="panel">
+            <div class="panel-head"><h3><span data-icon="sparkle"></span>Safeguards</h3></div>
+            <ul class="safeguards" id="safeguards"></ul>
+          </section>
+          <section class="panel savings">
+            <span class="savings-label">Savings found this week</span>
+            <b id="savings">£0</b>
+            <span class="savings-note">per year, if you approve the switches waiting for you</span>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h3><span data-icon="clock"></span>Recent activity</h3><button class="link" data-go="runs">View all →</button></div>
+            <ol class="recent" id="recent"><li class="empty">Nothing yet. Press Run demo or drop a document below.</li></ol>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- RUNS -->
+    <section class="view" id="view-runs" hidden>
+      <div class="runs-grid">
+        <section class="panel">
+          <div class="panel-head"><h3><span data-icon="activity"></span>All runs</h3><span class="muted" id="runs-count"></span></div>
+          <ol class="run-list" id="run-list"><li class="empty">No runs yet.</li></ol>
+        </section>
+        <div id="runs-detail-slot"></div>
+      </div>
+    </section>
+
+    <!-- APPROVALS -->
+    <section class="view" id="view-approvals" hidden>
+      <div class="section-intro">
+        <h2>Waiting for you</h2>
+        <p>Hearth prepares everything, but never pays, confirms a switch or sends a message on its own. Approving runs exactly the action shown, once.</p>
+      </div>
+      <div class="approval-grid" id="approvals"></div>
+    </section>
+
+    <!-- BRIEF -->
+    <section class="view" id="view-brief" hidden>
+      <div class="section-intro">
+        <h2>Household brief</h2>
+        <p>What Hearth handled, what needs you, and what it blocked or ignored. Also saved to <code>out/brief.md</code>.</p>
+      </div>
+      <div class="brief-grid" id="brief"></div>
+    </section>
+
+    <!-- SAFETY -->
+    <section class="view" id="view-safety" hidden>
+      <div class="section-intro">
+        <h2>Safety &amp; audit</h2>
+        <p>Every control is enforced in code. Every run is written to a hash-chained trace in <code>traces/</code> before anyone sees it here.</p>
+      </div>
+      <div class="safety-grid">
+        <div class="big-stat"><span class="stat-ico rose" data-icon="eye"></span><b id="st-hidden">0</b><span>Hidden text blocks set aside before any model saw them</span></div>
+        <div class="big-stat"><span class="stat-ico amber" data-icon="shield"></span><b id="st-blocked">0</b><span>Actions blocked by the policy engine</span></div>
+        <div class="big-stat"><span class="stat-ico violet" data-icon="globe"></span><b id="st-egress">0</b><span>Outbound requests blocked by the allowlist</span></div>
+        <div class="big-stat"><span class="stat-ico green" data-icon="link"></span><b id="st-chain">0/0</b><span>Audit chains intact (hash-verified)</span></div>
+      </div>
+      <section class="panel">
+        <div class="panel-head"><h3><span data-icon="sparkle"></span>How Hearth stays safe</h3></div>
+        <ul class="safeguards wide" id="safeguards-wide"></ul>
+      </section>
+    </section>
+
+    <!-- shared run detail (moved between Home and Runs) -->
+    <section class="panel detail" id="detail">
+      <div class="panel-head">
+        <div>
+          <h3><span data-icon="pulse"></span><span id="detail-h">Live</span></h3>
+          <p class="muted" id="detail-sub">The next run will appear here as it happens.</p>
+        </div>
+        <span class="badge" id="chain-badge" hidden></span>
+      </div>
+      <ol class="stages" id="stages" aria-label="Pipeline stages">
+        <li data-stage="intake">Intake</li>
+        <li data-stage="extract">Extract</li>
+        <li data-stage="validate">Validate</li>
+        <li data-stage="plan">Plan &amp; act</li>
+        <li data-stage="verify">Verify</li>
+        <li data-stage="report">Report</li>
+      </ol>
+      <div class="facts" id="facts" hidden></div>
+      <ol class="timeline" id="timeline"></ol>
+    </section>
+
+    <footer class="foot">Suppliers, bank and mail are a local sandbox: nothing real is paid or sent. <span class="muted">Kill switch</span> stops everything, from here or <code>hearth kill</code>.</footer>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

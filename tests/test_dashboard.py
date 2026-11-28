@@ -84,3 +84,25 @@ def test_demo_runs_and_approval_can_be_given_from_the_page(settings, home):
             time.sleep(0.3)
         else:
             raise AssertionError("approved payment did not run")
+
+
+def test_dropping_a_document_puts_it_in_the_inbox(settings, home):
+    import base64
+
+    client, s = _client(settings, home)
+    with client:
+        token = {"X-Hearth-Token": _token(client)}
+        body = {
+            "name": "../../evil/bill.txt",
+            "data_b64": base64.b64encode(b"Total due 1.00").decode(),
+        }
+        assert client.post("/api/inbox", json=body).status_code == 403, "token required"
+        saved = client.post("/api/inbox", json=body, headers=token).json()["saved"]
+        assert saved == "bill.txt", "path parts are stripped"
+        assert (s.inbox_dir / "bill.txt").read_bytes() == b"Total due 1.00"
+        again = client.post("/api/inbox", json=body, headers=token).json()["saved"]
+        assert again == "bill-1.txt", "never overwrites"
+        bad = {"name": "run.exe", "data_b64": base64.b64encode(b"MZ").decode()}
+        assert client.post("/api/inbox", json=bad, headers=token).status_code == 422
+        page = client.get("/").text
+        assert "/static/app.js?v=" in page and "/static/style.css?v=" in page
