@@ -216,3 +216,18 @@ def test_the_dashboard_lists_questions_and_needs_the_token_to_answer(q_settings,
             time.sleep(0.3)
         assert state["questions"] == []
         assert any(r["status"] == "awaiting_approval" for r in state["runs"])
+
+
+def test_an_answered_question_leaves_needs_you(q_settings, tmp_path):
+    doc = _doc(tmp_path, "kestrel-unclear.txt")
+    model = FakeModel({**EXTRACTIONS, doc.name: UNCLEAR})
+
+    async def job(rt):
+        first = await rt.hearth.process(doc)
+        q = rt.hearth.questions.pending()[0]
+        await rt.hearth.answer(q["id"], "Fibre 150 Flex", by="test")
+        return [b for b in rt.hearth.ledger.brief() if b["run_id"] == first.run_id]
+
+    items = _go(q_settings, model, job)
+    assert items and all(b["section"] == "done" for b in items)
+    assert "You answered: Fibre 150 Flex." in items[0]["body"]

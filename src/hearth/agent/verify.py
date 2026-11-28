@@ -17,6 +17,7 @@ from hearth.validate.bank import BankAnalysis
 from hearth.validate.bill import BillAnalysis
 from hearth.validate.call import CallAnalysis
 from hearth.validate.renewal import RenewalAnalysis
+from hearth.validate.reply import ReplyAnalysis
 
 QUOTE_TOLERANCE = Decimal("0.02")
 
@@ -116,6 +117,18 @@ def verify(
             )
         if analysis.action == "pay":
             report.check("payment approval requested", bool(pay_requests), "none requested")
+
+    elif isinstance(analysis, ReplyAnalysis):
+        if analysis.request is not None:
+            now = ledger.get("renewals", analysis.request["id"]) or {}
+            want = {"confirm": "switched", "refused": "refused"}.get(
+                analysis.action, "switch_requested"
+            )
+            report.check(
+                "switch settled as the reply says",
+                now.get("status") == want,
+                f"renewal is {now.get('status')}, the reply analysis says {want}",
+            )
 
     elif isinstance(analysis, BankAnalysis):
         report.check(

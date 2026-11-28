@@ -284,6 +284,27 @@ class FakeModel:
                 step("finish_run", outcome="awaiting_approval", summary="switch email drafted"),
             ]
             return {"steps": steps, "outcome": "awaiting_approval", "summary": "drafted"}
+        if doc_type == "supplier_reply":
+            if action in ("confirm", "refused"):
+                outcome = "switched" if action == "confirm" else "refused"
+                steps = [
+                    step("ledger_settle_switch", outcome=outcome, note="per the supplier's reply"),
+                    step(
+                        "brief_add",
+                        section="done" if action == "confirm" else "action_needed",
+                        severity="info",
+                        title=f"Switch {outcome}",
+                        body="The supplier answered the switch request.",
+                    ),
+                ]
+                done = "done" if action == "confirm" else "needs_human"
+                return {"steps": steps, "outcome": done, "summary": outcome}
+            section = "watch" if action == "file" else "action_needed"
+            steps = [
+                step("brief_add", section=section, severity="warn", title="Reply", body="Checked."),
+            ]
+            outcome = "done" if action == "file" else "needs_human"
+            return {"steps": steps, "outcome": outcome, "summary": action}
         if doc_type == "bill" and action == "remind":
             due = date.fromisoformat(a["due_date"])
             steps = [

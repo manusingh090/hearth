@@ -6,7 +6,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 152 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run three times (blind, after fixes, and a regression check from a fresh clone), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 160 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run three times (blind, after fixes, and a regression check from a fresh clone), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
 
 ## What it does
 
@@ -16,6 +16,7 @@ Hearth runs a household's bills-and-renewals desk unattended. When a renewal not
 | Bill | Checks line items, VAT and total; compares with the last bill; checks the bank for a payment; records it and sets a reminder. If the figures don't add up: disputes it and drafts a query, never pays | Paying it, sending the query |
 | Bank export (CSV) | Imports only rows that are whole and make sense; quarantines the rest with reasons; checks the file's own total | Nothing (quarantined rows are listed for you) |
 | Call note (transcript) | Logs the claim as pending with a working-day follow-up; redacts any passphrase; ignores requests from unverified speakers | Nothing |
+| Supplier's reply to a switch request | Checks it came from the supplier's registered address, about our account and an open request, and confirms the same plan; then records the switch as done. A refusal, another plan or a stranger's address goes to you | Nothing (or you, if anything is off) |
 | PDF bill or statement | Reads the text layer (and PDF attachments in emails), then handles it like any other bill | As above |
 
 **Afterwards, on its own.** After every batch of documents and every hour, Hearth follows up on what is still open, with no model and no human: a bank export that shows a bill was paid closes the bill and withdraws any approval to pay it again; bills due in three days or overdue are flagged; an insurer that misses its reply date gets a chase drafted (twice, then a person takes over); a switch still unconfirmed a week before renewal is flagged; an approval nobody decided on is asked for once more. Try it with `uv run hearth tick --as-of 2026-12-10` after the demo.
@@ -35,7 +36,7 @@ uv run hearth doctor      # checks the setup
 uv run hearth dashboard   # opens http://127.0.0.1:8787 — press "Run demo"
 ```
 
-Or in the terminal, with a live log: `uv run hearth demo`. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
+Or in the terminal, with a live log: `uv run hearth demo`. Recording a demo? [DEMO.md](DEMO.md) is a tested 3-minute script. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
 
 **No key at all?** Set `HEARTH_LLM_MODE=replay` in `.env`. Hearth then plays back the model responses recorded during our live runs (`tests/cassettes/`, for the demo inbox and all 20 Trap Pack files). Everything else still runs for real: intake, validation, the policy engine, the sandbox, the dashboard and approvals. Replay runs are labelled `replay` in every trace and on the dashboard.
 

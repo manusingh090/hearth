@@ -115,8 +115,8 @@ function toast(message, bad = false) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { t.hidden = true; }, 4200);
 }
-const DOC_ICON = { renewal_offer: "refresh", bill: "card", bank_statement: "bank", call_note: "phone", other: "file" };
-const DOC_LABEL = { renewal_offer: "Renewal", bill: "Bill", bank_statement: "Bank export", call_note: "Call note", other: "Filed" };
+const DOC_ICON = { renewal_offer: "refresh", bill: "card", bank_statement: "bank", call_note: "phone", supplier_reply: "mail", other: "file" };
+const DOC_LABEL = { renewal_offer: "Renewal", bill: "Bill", bank_statement: "Bank export", call_note: "Call note", supplier_reply: "Supplier reply", other: "Filed" };
 const runTitle = (r) => r.doc_name || base(r.doc_path) || (r.kind === "approved_action" ? "Approved action" : r.kind || r.id);
 
 // --- state ---------------------------------------------------------------------------

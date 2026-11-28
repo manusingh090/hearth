@@ -25,10 +25,11 @@ from hearth.clock import iso, utcnow
 from hearth.config import fallback_models
 from hearth.connectors.mail import Mailer
 from hearth.extract.extractor import extract
-from hearth.extract.schemas import BillFacts, CallFacts, RenewalFacts
+from hearth.extract.schemas import BillFacts, CallFacts, RenewalFacts, ReplyFacts
 from hearth.household import Household
 from hearth.intake import IntakeError, IntakeResult, Kind, ingest
 from hearth.intake.csvparse import CsvDoc
+from hearth.intake.eml import EmailDoc
 from hearth.intake.transcript import Transcript
 from hearth.ledger import Ledger
 from hearth.llm import LLMError, LLMRequest, LLMResult, LLMUnavailable, Provider, Session
@@ -46,6 +47,7 @@ from hearth.validate.call import analyse_call
 from hearth.validate.common import Finding, set_currency
 from hearth.validate.filed import analyse_filed
 from hearth.validate.renewal import analyse_renewal
+from hearth.validate.reply import analyse_reply
 
 # When the model is down, a document is tried again after these many minutes, then left
 # for a person (`hearth run <file>`, or a dashboard restart, tries again).
@@ -412,8 +414,14 @@ class Hearth:
             ext = resume["extraction"]
             doc_type, summary = ext["doc_type"], ext["summary"]
             withheld, uncertainties = ext["withheld"], ext["uncertainties"]
-            schema = {"renewal_offer": RenewalFacts, "bill": BillFacts, "call_note": CallFacts}
+            schema = {
+                "renewal_offer": RenewalFacts,
+                "bill": BillFacts,
+                "call_note": CallFacts,
+                "supplier_reply": ReplyFacts,
+            }
             facts_obj = schema[doc_type].model_validate(ext["facts"]) if ext["facts"] else None
+            self.ledger.resolve_brief([resume["run_id"]], f"You answered: {resume['answer']}.")
             ctx.emit(
                 "resumed_with_answer",
                 Actor.HUMAN,
@@ -439,10 +447,16 @@ class Hearth:
             ext = outcome.extraction
             withheld, summary, uncertainties = outcome.withheld, ext.summary, ext.uncertainties
             doc_type = ext.doc_type
-            facts_obj = {"renewal_offer": ext.renewal, "bill": ext.bill, "call_note": ext.call}.get(
-                doc_type
-            )
-            if doc_type in ("renewal_offer", "bill", "call_note") and facts_obj is None:
+            facts_obj = {
+                "renewal_offer": ext.renewal,
+                "bill": ext.bill,
+                "call_note": ext.call,
+                "supplier_reply": ext.reply,
+            }.get(doc_type)
+            if (
+                doc_type in ("renewal_offer", "bill", "call_note", "supplier_reply")
+                and facts_obj is None
+            ):
                 uncertainties = [*uncertainties, f"no {doc_type} details could be read"]
                 doc_type = "other"
             ctx.emit(
@@ -485,6 +499,11 @@ class Hearth:
                 )
         elif doc_type == "bank_statement":
             analysis = bank
+        elif doc_type == "supplier_reply":
+            email = intake.parsed if isinstance(intake.parsed, EmailDoc) else None
+            analysis = analyse_reply(
+                facts_obj, self.household, self.ledger, email.from_domain if email else None
+            )
         elif doc_type == "call_note":
             transcript = intake.parsed if isinstance(intake.parsed, Transcript) else None
             analysis = analyse_call(facts_obj, self.household, transcript, today)

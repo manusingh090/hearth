@@ -33,6 +33,7 @@ from hearth.validate.bill import BillAnalysis
 from hearth.validate.call import CallAnalysis
 from hearth.validate.common import add_working_days, cash, parse_date
 from hearth.validate.renewal import RenewalAnalysis
+from hearth.validate.reply import ReplyAnalysis
 
 if TYPE_CHECKING:
     from hearth.runtime.run import RunContext
@@ -104,6 +105,11 @@ class SendApprovalIn(_In):
     reason: str
 
 
+class SettleIn(_In):
+    outcome: Literal["switched", "refused"]
+    note: str
+
+
 class ClaimIn(_In):
     subject: str
     note: str
@@ -161,6 +167,7 @@ SCOPES: dict[str, list[str]] = {
     ],
     "bank_statement": BASE + ["ledger_import_transactions"],
     "call_note": BASE + ["calendar_add_reminder", "ledger_record_claim"],
+    "supplier_reply": BASE + ["ledger_settle_switch"],
     "other": BASE,
 }
 RECORD_ONLY = {
@@ -467,6 +474,28 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
         )
         return {"approval_id": approval.id, "status": approval.status, "what": display}
 
+    # --- supplier replies -------------------------------------------------------------------
+
+    async def ledger_settle_switch(ctx: RunContext, a: SettleIn) -> dict[str, Any]:
+        """Record what the supplier answered. Code decides which outcome is allowed."""
+        analysis = _analysis(ctx, ReplyAnalysis)
+        allowed = {"confirm": "switched", "refused": "refused"}.get(analysis.action)
+        if analysis.request is None or allowed is None:
+            raise ToolError(f"nothing to settle: the reply analysis says {analysis.action}")
+        if a.outcome != allowed:
+            raise ToolError(
+                f"the reply analysis says {analysis.action}, so the outcome is {allowed}"
+            )
+        row = analysis.request
+        note = ((row.get("note") or "") + f" Supplier: {a.note.strip()}")[:400]
+        ledger.update("renewals", row["id"], status=a.outcome, note=note)
+        return {
+            "renewal_id": row["id"],
+            "status": a.outcome,
+            "plan": row.get("chosen_plan"),
+            "effective_date": analysis.effective_date,
+        }
+
     # --- bank exports and calls ------------------------------------------------------------
 
     async def ledger_import_transactions(ctx: RunContext, a: NoArgs) -> dict[str, Any]:
@@ -768,6 +797,14 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             "Ask the household to approve sending a draft email.",
             SendApprovalIn,
             request_send_approval,
+        ),
+        ToolSpec(
+            "ledger_settle_switch",
+            W,
+            "Record the supplier's answer to the switch Hearth asked for: switched (they"
+            " confirmed the same plan) or refused. Only what the analysis allows.",
+            SettleIn,
+            ledger_settle_switch,
         ),
         ToolSpec(
             "ledger_import_transactions",

@@ -45,6 +45,11 @@ Every control below is enforced in code. The prompt explains the policy to the m
 
 Tests: `tests/test_real_mode.py` (fake IMAP and SMTP servers record every command Hearth sends).
 
+## Supplier replies
+
+- A reply settles a switch only if code finds: the sender's domain is the account's registered one, the account number is ours, a switch request is open, and the reply confirms the same plan. The planner's `ledger_settle_switch` call is refused for any outcome the check doesn't allow.
+- A forged or mistaken reply can at most change a status in the ledger; it can't move money or send anything. `tests/test_supplier_replies.py` plays a fooled planner against a forged confirmation.
+
 ## Questions (ask, then carry on)
 
 - Code decides when to ask and what the choices are; an answer must be one of them, so free text can't steer the agent. The planner never sees a question it could answer itself.

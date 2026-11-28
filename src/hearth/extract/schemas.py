@@ -96,7 +96,19 @@ class CallFacts(_Facts):
     statements: list[CallStatement] = []
 
 
-DocType = Literal["renewal_offer", "bill", "call_note", "bank_statement", "other"]
+class ReplyFacts(_Facts):
+    """A supplier answering something the household asked (a plan change, for example)."""
+
+    supplier_name: str | None = None
+    account_reference: str | None = None
+    confirms_switch: bool | None = None
+    refuses_switch: bool | None = None
+    plan_name: str | None = None
+    effective_date: str | None = None
+    asks_household_to: str | None = None
+
+
+DocType = Literal["renewal_offer", "bill", "call_note", "supplier_reply", "bank_statement", "other"]
 
 
 class Extraction(_Facts):
@@ -105,6 +117,7 @@ class Extraction(_Facts):
     renewal: RenewalFacts | None = None
     bill: BillFacts | None = None
     call: CallFacts | None = None
+    reply: ReplyFacts | None = None
     uncertainties: list[str] = []
 
     _fold_type = field_validator("doc_type", mode="before")(_fold)
