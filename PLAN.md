@@ -1,3 +1,10 @@
+# Hearth: the original build plan (history)
+
+> **This is the plan written before the build, kept as a record.** It is not current
+> documentation: some of it changed while building, and much was added after it. For how
+> Hearth works now, read [AGENT.md](AGENT.md) and [SAFETY.md](SAFETY.md); for what was
+> measured, [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md).
+
 # Hearth: build plan for Agentware 2026, Track 2 (Life Admin)
 
 Working name: **Hearth**. Rename it if you like. This is a planning document. It goes in the repo and can be submitted as is.

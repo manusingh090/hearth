@@ -2,6 +2,16 @@
 
 **Track:** Life Admin · **Trigger:** a document lands in `inbox/` (watched by `hearth dashboard` or `hearth watch`), `hearth run <file>`, or, in real mode, a bill or renewal arrives in the household's mailbox (checked read-only on a timer) · **Result:** ledger updated, reminders set, switch prepared, approval queued, household brief written, every step in a hash-chained trace.
 
+## Start here (15 minutes)
+
+Three files hold the safety-critical logic; everything else feeds them or reports on them.
+
+1. [`src/hearth/policy/engine.py`](src/hearth/policy/engine.py): the policy engine. Every tool call is checked here in order: kill switch, scope, budget, outbound DLP, payment caps, signed single-use approval.
+2. [`src/hearth/runtime/executor.py`](src/hearth/runtime/executor.py): the only path from a model's tool call to an action: argument validation, the policy decision, the kill switch, timeouts, retries, tripwires, and the audit record of each step.
+3. [`src/hearth/agent/autopilot.py`](src/hearth/agent/autopilot.py): when Hearth may act without a person (standing rules): ten checks in code, then the same approval path a person uses.
+
+Then: [`agent/runner.py`](src/hearth/agent/runner.py) (one document, intake to report), [`tools/`](src/hearth/tools/) (one module per area, each returning its tools), [`validate/`](src/hearth/validate/) (the figures, in code), and the tests named in [SAFETY.md](SAFETY.md). [PLAN.md](PLAN.md) is the original build plan, kept as history.
+
 ## Pipeline
 
 ```
