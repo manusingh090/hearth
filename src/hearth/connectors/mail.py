@@ -86,9 +86,20 @@ class FetchReport:
     reasons: dict[str, int] = field(default_factory=dict)
 
 
-def is_relevant(from_header: str, subject: str, household: Household) -> str | None:
-    """Why this mail looks like household admin, or None if it does not."""
+FORWARDED = re.compile(r"^\s*(fwd?|fw)\s*:", re.IGNORECASE)
+
+
+def is_relevant(
+    from_header: str, subject: str, household: Household, own: str | None = None
+) -> str | None:
+    """Why this mail looks like household admin, or None if it does not.
+
+    Mail the household forwards from its own address ("Fwd: ...") is always read: that
+    is how to hand Hearth one email without it reading anything else. (A forward is
+    never acted on by a standing rule: its sender is the household, not the supplier.)"""
     _, addr = parseaddr(from_header or "")
+    if own and addr.lower() == own.strip().lower() and FORWARDED.match(subject or ""):
+        return "forwarded by you"
     domain = addr.rpartition("@")[2].lower()
     if domain and any(domain == d or domain.endswith("." + d) for d in household.contact_domains()):
         return "from a registered supplier"
@@ -151,7 +162,10 @@ class Mailbox:
                 raw_head = next((part[1] for part in head if isinstance(part, tuple)), b"")
                 headers = email.message_from_bytes(raw_head, policy=default_policy)
                 why = is_relevant(
-                    str(headers.get("From", "")), str(headers.get("Subject", "")), self.household
+                    str(headers.get("From", "")),
+                    str(headers.get("Subject", "")),
+                    self.household,
+                    own=getattr(self.settings, "household_email", None),
                 )
                 if why is None:
                     report.skipped += 1

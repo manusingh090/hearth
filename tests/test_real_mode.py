@@ -116,6 +116,11 @@ def test_relevance_uses_registered_supplier_domains_and_bill_words():
     assert is_relevant("x@anywhere.test", "Policy renewal notice", HOUSEHOLD)
     assert is_relevant("x@anywhere.test", "Lunch?", HOUSEHOLD) is None
     assert is_relevant("x@kestrel-broadband.test.evil.test", "hi", HOUSEHOLD) is None
+    me = "me@example.test"
+    assert is_relevant(f"Me <{me}>", "Fwd: your account", HOUSEHOLD, own=me) == "forwarded by you"
+    assert is_relevant(f"Me <{me}>", "FW: hello", HOUSEHOLD, own=me) == "forwarded by you"
+    assert is_relevant(f"Me <{me}>", "dinner plans", HOUSEHOLD, own=me) is None
+    assert is_relevant("x@anywhere.test", "Fwd: hello", HOUSEHOLD, own=me) is None
 
 
 def test_mailbox_needs_credentials(tmp_path):

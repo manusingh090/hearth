@@ -80,6 +80,18 @@ You can also drop PDF bills, saved emails (`.eml`) and bank exports (`.csv`) str
 - **The kill switch** stops mail checks and sending along with everything else.
 - **Your password** is held in memory like the model key. It is redacted from every trace and blocked from leaving in any tool call.
 
+## Even more private: give Hearth a mailbox of its own
+
+You do not have to let Hearth near your personal inbox at all.
+
+1. Create a new mailbox just for Hearth (for example a second Gmail account), turn on 2-step verification there and make an app password for it.
+2. In your personal mail, add a filter that forwards your suppliers' mail to it (or forward bills by hand when you want Hearth to deal with one).
+3. Run `hearth setup` with the new mailbox's address and app password.
+
+Hearth then only ever sees what you chose to send it. Mail forwarded from your own address with a subject starting `Fwd:` or `FW:` is always read, even if the supplier is not in your profile yet. A forwarded email is never acted on by a standing rule, because its sender is you, not the supplier: it always waits for you.
+
+**Calendar.** Every reminder and trip is an `.ics` invite attached to Hearth's email to you; one tap adds it to Google, Apple or Outlook calendar. Hearth does not ask for access to your calendar.
+
 ## Privacy: what the model provider sees
 
 To read a bill, Hearth sends its visible text to the model provider you chose. Hidden text, passwords and other people's emails are not sent. The planner model sees typed facts and Hearth's own analysis, not the document.
