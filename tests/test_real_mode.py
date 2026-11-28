@@ -477,3 +477,25 @@ def test_a_denied_or_killed_email_never_leaves_the_undo_queue(real_settings):
             rt.close()
 
     assert asyncio.run(go()) == [] and sent == []
+
+
+def test_the_weekly_digest_is_emailed_to_the_household_on_sunday(real_settings):
+    from hearth.app import follow_up
+
+    settings, sent = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            sent.clear()
+            runs = await follow_up(rt, date(2026, 11, 29))
+            return runs
+        finally:
+            rt.close()
+
+    runs = asyncio.run(go())
+    assert [r.status for r in runs if "digest" in r.file] == ["done"]
+    digests = [m for m in sent if "your week" in str(m["Subject"])]
+    assert len(digests) == 1 and digests[0]["To"] == "me@example.test"
+    assert "Waiting for you" in digests[0].get_content()

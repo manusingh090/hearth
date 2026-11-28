@@ -102,6 +102,7 @@ class Hearth:
         self.household.aliases = self.questions.aliases()
         set_currency(self.household.currency)
         self.ledger = Ledger(services.conn, self.settings.out_dir)
+        self.digest_enabled = self.real  # the Sunday email; the sandbox has `hearth digest`
         self.rules = RuleStore(
             services.conn,
             self.settings.approval_secret,

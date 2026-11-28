@@ -189,6 +189,7 @@ IRREVERSIBLE = ["portal_confirm_switch", "bank_pay_bill", "outbox_send"]
 # playbooks (agent/followup.py).
 CODE_ONLY = [
     "notify_household",
+    "digest_send",
     "ledger_mark_bill_paid",
     "ledger_reschedule_claim",
     "approvals_reask",
@@ -762,6 +763,31 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             "attachments": len(attachments),
         }
 
+    async def digest_send(ctx: RunContext, a: NoArgs) -> dict[str, Any]:
+        """The weekly digest, composed by code from the ledger (agent/digest.py). Real and
+        trial mode email it to the household's own address; the sandbox saves it."""
+        from hearth.agent.digest import compose, week_key
+
+        today = ctx.artifacts.get("today") or env.today()
+        subject, body = compose(env.hearth, today)
+        found = dlp.scan({"subject": subject, "body": body}, ctx.vault, ctx.untrusted)
+        if found:
+            raise ToolError(
+                "digest blocked: it contains " + ", ".join(sorted({f.kind for f in found}))
+            )
+        saved = ledger.out_dir / f"digest-{week_key(today)}.md"
+        saved.write_text(f"# {subject}\n\n{body}\n", encoding="utf-8")
+        if env.mailer is not None and env.mailer.household_address:
+            sent = await env.mailer.send(
+                env.mailer.household_address,
+                subject,
+                body,
+                ctx.run_id,
+                key=f"digest:{week_key(today)}",
+            )
+            return {"sent": True, "to": sent["to"], "subject": subject, "saved": saved.name}
+        return {"sent": False, "subject": subject, "saved": saved.name}
+
     # --- follow-ups: run by code (agent/followup.py) ---------------------------------------
 
     async def ledger_mark_bill_paid(ctx: RunContext, a: BillIdIn) -> dict[str, Any]:
@@ -1036,6 +1062,14 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             "Email the household what this run needs from them (code only).",
             NoArgs,
             notify_household,
+            timeout_s=40,
+        ),
+        ToolSpec(
+            "digest_send",
+            X,
+            "Send the household its weekly digest (code only).",
+            NoArgs,
+            digest_send,
             timeout_s=40,
         ),
     ]

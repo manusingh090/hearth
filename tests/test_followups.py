@@ -205,3 +205,23 @@ def test_follow_up_tools_are_never_offered_to_the_model():
 
     offered = {t for tools in SCOPES.values() for t in tools}
     assert not offered & set(CODE_ONLY)
+
+
+def test_the_weekly_digest_goes_out_on_sunday_once(fu_settings):
+    from datetime import date as _date
+
+    async def job(rt):
+        rt.hearth.digest_enabled = True  # on by default in real and trial mode
+        await rt.hearth.process(REPO / "fixtures" / "demo-inbox" / "02-larkfield-mobile-bill.txt")
+        saturday = await follow_up(rt, _date(2026, 11, 28))
+        sunday = await follow_up(rt, _date(2026, 11, 29))
+        again = await follow_up(rt, _date(2026, 11, 29))
+        return saturday, sunday, again
+
+    saturday, sunday, again = _go(fu_settings, job)
+    assert not [r for r in saturday if "digest" in r.file]
+    assert [r.status for r in sunday if "digest" in r.file] == ["done"]
+    assert not [r for r in again if "digest" in r.file]
+    text = (fu_settings.out_dir / "digest-2026-W48.md").read_text(encoding="utf-8")
+    assert "Waiting for you" in text and "Larkfield Mobile" in text
+    assert "Coming up" in text and "2026-12-12" in text

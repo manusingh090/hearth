@@ -999,6 +999,20 @@ def resume(
 
 
 @app.command()
+def digest() -> None:
+    """Show this week's digest (Hearth emails it to you on Sundays in real mode)."""
+    from hearth.agent.digest import compose
+
+    async def job(rt: Any) -> tuple[str, str]:
+        return compose(rt.hearth, rt.hearth.today())
+
+    subject, body = _with_runtime(job, start_sandbox=False)
+    console.print(f"[bold]{escape(subject)}[/bold]")
+    console.print()
+    console.print(escape(body))
+
+
+@app.command()
 def autonomy() -> None:
     """How far Hearth may go on its own, per action (config/autonomy.toml)."""
     svc = _services()

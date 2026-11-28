@@ -486,12 +486,42 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                     "awaiting_approval",
                 )
             )
+
+    # 5. the weekly digest, on Sundays (real and trial mode; `hearth digest` shows it anywhere)
+    if today.weekday() == 6 and hearth.digest_enabled:
+        from hearth.agent.digest import week_key
+
+        week = week_key(today)
+        add(
+            FollowUp(
+                f"digest:{week}",
+                "weekly_digest",
+                f"Weekly digest {week}",
+                None,
+                [
+                    _step("digest_send"),
+                    _brief(
+                        "done",
+                        "info",
+                        f"Weekly digest {week}",
+                        "Hearth wrote this week's digest"
+                        + (
+                            " and emailed it to you."
+                            if hearth.mailer
+                            else f" (out/digest-{week}.md)."
+                        ),
+                    ),
+                    _finish("done", f"weekly digest {week}"),
+                ],
+                "done",
+            )
+        )
     return out
 
 
 def _verify(hearth: Hearth, item: FollowUp, ctx: RunContext, results: list[Any]) -> list[str]:
     """Read the ledger and approvals back; the playbook's word is not proof."""
-    problems = [f"{r.name}: {r.error}" for r in results if not r.ok]
+    problems = [f"{r.code}: {r.error}" for r in results if not r.ok]
     records = hearth.ledger.for_run(ctx.run_id)
     if not records["brief_items"]:
         problems.append("no brief item written")
