@@ -213,6 +213,8 @@ class Hearth:
                 seconds=round(time.monotonic() - started, 2),
             )
             ctx.budget.charge_llm(tokens)
+            if self.services.tripwires is not None:
+                self.services.tripwires.add_tokens(ctx, tokens)
             return result
 
         return complete

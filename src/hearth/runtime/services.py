@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -22,6 +23,7 @@ from hearth.runtime.executor import Executor
 from hearth.runtime.killswitch import KillSwitch
 from hearth.runtime.redact import SecretVault
 from hearth.runtime.run import RunContext, RunStore
+from hearth.runtime.tripwires import TripwireConfig, Tripwires
 from hearth.tools.base import ToolSpec
 
 
@@ -41,6 +43,7 @@ class Services:
     executor: Executor
     now: Clock = utcnow
     control: ControlLog | None = None
+    tripwires: Tripwires | None = None
 
     @classmethod
     def build(
@@ -53,6 +56,13 @@ class Services:
         conn = db.connect(db_file or db.db_path(settings.state_dir))
         limits_file = settings.config_dir / "limits.toml"
         limits = Limits.from_toml(limits_file) if limits_file.exists() else Limits()
+        wires = (
+            TripwireConfig.from_dict(
+                tomllib.loads(limits_file.read_text(encoding="utf-8")).get("tripwires", {})
+            )
+            if limits_file.exists()
+            else TripwireConfig()
+        )
         egress_file = settings.config_dir / "egress.toml"
         egress = (
             EgressPolicy.from_toml(egress_file, settings.sandbox_port)
@@ -76,7 +86,7 @@ class Services:
         policy = PolicyEngine(approvals, payments, now=now)
         kill = KillSwitch(settings.home)
         kill.on_trip(lambda info: approvals.void_open(f"kill switch: {info.get('reason', '')}"))
-        return cls(
+        svc = cls(
             settings=settings,
             conn=conn,
             bus=EventBus(),
@@ -92,6 +102,9 @@ class Services:
             now=now,
             control=ControlLog(control_path(settings), settings.traces_dir),
         )
+        svc.tripwires = Tripwires(wires, conn, svc.stop)
+        svc.executor.tripwires = svc.tripwires
+        return svc
 
     # --- the kill switch, with a record of who pulled it and what it stopped ---------
 
@@ -142,6 +155,7 @@ class Services:
     def register_tools(self, tools: Iterable[ToolSpec]) -> None:
         """Tools need the services to exist first, so they are registered after build()."""
         self.executor = Executor(list(tools), self.policy, self.executor.backoff_s)
+        self.executor.tripwires = self.tripwires
 
     def start_run(
         self,

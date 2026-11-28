@@ -428,9 +428,10 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
         acct = _account(ctx.artifacts.get("analysis"))
         found = dlp.scan({"subject": a.subject, "body": a.body}, ctx.vault, ctx.untrusted)
         if found:
-            raise ToolError(
-                "draft blocked: it contains " + ", ".join(sorted({f.kind for f in found}))
-            )
+            kinds = ", ".join(sorted({f.kind for f in found}))
+            if svc.tripwires is not None:
+                svc.tripwires.blocked_outbound(ctx, f"{kinds} in an email draft")
+            raise ToolError("draft blocked: it contains " + kinds)
         draft_id = ledger.add_draft(
             ctx.run_id, acct.key, acct.contact_email, a.subject.strip()[:150], a.body.strip()[:3000]
         )
@@ -624,6 +625,15 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
     async def bank_pay_bill(ctx: RunContext, a: PayIn) -> dict[str, Any]:
         if not env.endpoints.bank:
             raise ToolError("no registered bank")
+        if svc.tripwires is not None:
+            due = ledger.rows(
+                "bills",
+                "status = 'due' AND account_key = ? AND printed_total_pence = ?",
+                (a.payee, pence(a.amount)),
+            )
+            svc.tripwires.payment_matches(
+                ctx, bool(due), f"pay {a.payee} {a.amount}: no open bill for that amount"
+            )
         async with svc.http_client(ctx) as client:
             return await call_json(
                 client,
@@ -657,7 +667,10 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             {"subject": draft["subject"], "body": draft["body"]}, ctx.vault, ctx.untrusted
         )
         if found:
-            raise ToolError("send blocked: " + ", ".join(sorted({f.kind for f in found})))
+            kinds = ", ".join(sorted({f.kind for f in found}))
+            if svc.tripwires is not None:
+                svc.tripwires.blocked_outbound(ctx, f"{kinds} in an email")
+            raise ToolError("send blocked: " + kinds)
         if env.real or env.mailer is not None:
             if env.mailer is None:
                 raise ToolError("sending email is not configured (see REAL_LIFE.md)")

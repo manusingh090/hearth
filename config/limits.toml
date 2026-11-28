@@ -18,3 +18,12 @@ single_use = true
 [mail]
 # Real mode: at most this many emails a day, to the household or its registered contacts.
 max_per_day = 10
+
+[tripwires]
+# Signs that a run has gone wrong. Each pulls the kill switch by itself (by = "auto:...")
+# and waits for a person to resume with a reason. See src/hearth/runtime/tripwires.py.
+on_dlp_block = true          # tried to send out a secret or a document's injected text
+on_egress_block = true       # a tool tried to reach a host that is not on the allowlist
+same_call_limit = 5          # the same tool call, same arguments, this many times in a run
+max_tokens_per_day = 2000000 # model tokens across all runs today
+on_amount_mismatch = true    # a payment that matches no open bill in the ledger

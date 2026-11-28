@@ -34,6 +34,7 @@ class Executor:
             self._tools[spec.name] = spec
         self.policy = policy
         self.backoff_s = backoff_s
+        self.tripwires: Any = None  # runtime/tripwires.py, set by Services
 
     def get(self, name: str) -> ToolSpec | None:
         return self._tools.get(name)
@@ -69,6 +70,8 @@ class Executor:
                 False, error=f"invalid arguments: {problems}", code="invalid_args", call_id=call_id
             )
         args = args_model.model_dump(mode="json")
+        if self.tripwires is not None:
+            self.tripwires.count_call(ctx, name, args)
 
         decision = self.policy.authorize(ctx, spec, args)
         ctx.emit(
@@ -86,6 +89,9 @@ class Executor:
         if not decision.allowed:
             if decision.code is Code.KILLED:
                 raise Killed(decision.reason)
+            if decision.code is Code.DLP and self.tripwires is not None:
+                kinds = sorted({f.kind for f in decision.findings}) or ["blocked data"]
+                self.tripwires.blocked_outbound(ctx, f"{', '.join(kinds)} via {name}")
             return ToolResult(
                 False, error=decision.reason, code=f"denied:{decision.code}", call_id=call_id
             )
@@ -117,6 +123,8 @@ class Executor:
                     error=exc.reason,
                     will_retry=False,
                 )
+                if self.tripwires is not None:
+                    self.tripwires.blocked_egress(ctx, f"{name} tried to reach a host off the list")
                 return ToolResult(False, error=str(exc), code="egress_blocked", call_id=call_id)
             except TimeoutError:
                 error, code, retryable = f"timed out after {spec.timeout_s:.0f}s", "timeout", True
