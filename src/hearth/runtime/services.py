@@ -17,7 +17,7 @@ from hearth.policy.autonomy import Autonomy
 from hearth.policy.egress import EgressPolicy, GuardedClient
 from hearth.policy.engine import PolicyEngine
 from hearth.policy.limits import Limits, PaymentGuard, RunBudget
-from hearth.runtime import db
+from hearth.runtime import db, liveness
 from hearth.runtime.control import ControlLog, control_path, last_actions
 from hearth.runtime.events import Actor, EventBus
 from hearth.runtime.executor import Executor
@@ -67,6 +67,7 @@ class Services:
     control: ControlLog | None = None
     tripwires: Tripwires | None = None
     autonomy: Autonomy | None = None
+    process_id: str | None = None
 
     @classmethod
     def build(
@@ -107,6 +108,7 @@ class Services:
         )
         payments = PaymentGuard(conn, limits)
         policy = PolicyEngine(approvals, payments, now=now)
+        process_id = liveness.new_process_id()
         kill = KillSwitch(settings.home)
         kill.on_trip(lambda info: approvals.void_open(f"kill switch: {info.get('reason', '')}"))
         kill.on_trip(lambda info: suspend_rules(conn, f"kill:{info.get('by', 'unknown')}", now()))
@@ -121,10 +123,11 @@ class Services:
             payments=payments,
             policy=policy,
             egress=egress,
-            runs=RunStore(conn, now=now),
+            runs=RunStore(conn, now=now, process_id=process_id),
             executor=Executor(tools, policy),
             now=now,
             control=ControlLog(control_path(settings), settings.traces_dir),
+            process_id=process_id,
         )
         svc.tripwires = Tripwires(wires, conn, svc.stop)
         svc.autonomy = Autonomy.load(settings.config_dir / "autonomy.toml")
@@ -144,6 +147,7 @@ class Services:
                 " AND used_at IS NULL"
             )
         ]
+        self.sweep()  # runs of a process that died are not "in progress"
         running = [r[0] for r in self.conn.execute("SELECT id FROM runs WHERE status = 'running'")]
         rules = active_rules(self.conn)
         info = self.kill.engage(reason, by=by)
@@ -159,6 +163,12 @@ class Services:
                 last_actions=last_actions(self.settings.traces_dir),
             )
         return info
+
+    def sweep(self) -> list[dict[str, Any]]:
+        """Close the runs of Hearth processes that died mid-run (runtime/liveness.py)."""
+        return liveness.sweep(
+            self.conn, self.settings.traces_dir, self.process_id, self.limits.max_seconds
+        )
 
     def resume(self, reason: str, by: str) -> bool:
         """Clear the kill switch. Only a person does this, and must say why."""

@@ -8,11 +8,13 @@ import shutil
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from hearth.agent.runner import Hearth, RunSummary
 from hearth.config import Settings, load_settings, with_fresh_mail
 from hearth.connectors.mail import FetchReport, Mailbox
 from hearth.llm import Provider, build_provider, pick_model
+from hearth.runtime import liveness
 from hearth.runtime.services import Services
 
 log = logging.getLogger(__name__)
@@ -45,8 +47,13 @@ class Runtime:
     hearth: Hearth
     sandbox: object | None
     mailserver: object | None = None
+    beat_task: object | None = None
 
     def close(self) -> None:
+        if self.beat_task is not None:
+            self.beat_task.cancel()  # type: ignore[attr-defined]
+        if self.services.process_id:
+            liveness.stopped(self.services.conn, self.services.process_id)
         if self.mailserver is not None:
             self.mailserver.stop()  # type: ignore[attr-defined]
         if self.sandbox is not None:
@@ -76,7 +83,38 @@ async def open_runtime(
         else None
     )
     mailserver = start_trial_mail(settings) if settings.trial else None
-    return Runtime(settings, services, Hearth(services, provider), sandbox, mailserver)
+    runtime = Runtime(settings, services, Hearth(services, provider), sandbox, mailserver)
+    # This process checks in while it runs, and closes the runs of one that died.
+    liveness.register(services.conn, services.process_id or "", "runtime")
+    runtime.beat_task = asyncio.create_task(_beat(services))
+    sweep_interrupted(runtime)
+    return runtime
+
+
+async def _beat(services: Services) -> None:
+    while True:
+        await asyncio.sleep(liveness.BEAT_EVERY_S)
+        liveness.beat(services.conn, services.process_id or "")
+
+
+def sweep_interrupted(runtime: Runtime) -> list[dict[str, Any]]:
+    """Runs left "running" by a Hearth process that died: mark them interrupted and say so
+    in the brief. Their documents were never counted as handled, so they are done again."""
+    swept = runtime.services.sweep()
+    for run in swept:
+        name = Path(run["doc_path"] or "").name or run["kind"] or run["run_id"]
+        runtime.hearth.ledger.add_brief_item(
+            run["run_id"],
+            "watch",
+            "warn",
+            f"Interrupted: {name}",
+            "Hearth was stopped (the computer or the process) in the middle of this. Nothing"
+            " was finished for it; a document in inbox/ is handled again by itself (or run it"
+            " again). An interrupted payment is checked with the bank at the next follow-up.",
+        )
+    if swept:
+        log.info("closed %d run(s) left by a process that stopped", len(swept))
+    return swept
 
 
 def start_trial_mail(settings: Settings) -> object | None:
@@ -183,6 +221,7 @@ RETRY_CHECK_EVERY_S = 300
 
 async def follow_up(runtime: Runtime, today: date | None = None) -> list[RunSummary]:
     """Act on whatever is due in the ledger: paid bills, chases, lapsed approvals."""
+    sweep_interrupted(runtime)
     if runtime.services.kill.engaged():
         return []
     from hearth.agent.undo import send_due

@@ -49,6 +49,7 @@ from hearth.app import (
     process_all,
     refresh_mail,
     stage_demo,
+    sweep_interrupted,
 )
 from hearth.audit.chain import read_events, verify_file
 from hearth.clock import iso, utcnow
@@ -255,6 +256,7 @@ def create_dashboard(
                         await follow_up(runtime)
                         last_follow_up = loop.time()
                     else:
+                        sweep_interrupted(runtime)
                         await send_due(runtime.hearth)
                         await runtime.hearth.retry_paused()
                 except Killed:

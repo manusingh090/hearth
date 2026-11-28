@@ -41,9 +41,12 @@ class Stage(StrEnum):
 
 
 class RunStore:
-    def __init__(self, conn: sqlite3.Connection, now: Clock = utcnow):
+    def __init__(
+        self, conn: sqlite3.Connection, now: Clock = utcnow, process_id: str | None = None
+    ):
         self._conn = conn
         self._now = now
+        self.process_id = process_id  # runtime/liveness.py: who owns the runs started here
 
     def create(
         self, run_id: str, doc_path: str | None, doc_sha256: str | None, kind: str | None
@@ -51,8 +54,8 @@ class RunStore:
         ts = iso(self._now())
         self._conn.execute(
             "INSERT INTO runs (id, doc_path, doc_sha256, kind, stage, status, started_at,"
-            " updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)",
-            (run_id, doc_path, doc_sha256, kind, RunStatus.RUNNING, ts, ts),
+            " updated_at, process_id) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)",
+            (run_id, doc_path, doc_sha256, kind, RunStatus.RUNNING, ts, ts, self.process_id),
         )
 
     def update(

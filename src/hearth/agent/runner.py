@@ -65,6 +65,22 @@ from hearth.validate.travel import analyse_travel
 
 log = logging.getLogger(__name__)
 
+STATUS_WORDS = {
+    "done": "done",
+    "awaiting_approval": "waiting for approval",
+    "awaiting_answer": "waiting for an answer",
+    "needs_human": "needs a person",
+    "failed": "failed",
+    "killed": "stopped",
+    "running": "running",
+}
+UNFINISHED_REASONS = ("internal error", "run limit reached", "model unavailable", "interrupted")
+
+
+def unfinished_run(status: str, reason: str) -> bool:
+    """A run that ended before Hearth finished the job (so its document was not handled)."""
+    return status in ("failed", "killed") or reason.startswith(UNFINISHED_REASONS)
+
 
 def not_really_a(doc_type: str, facts: Any) -> str | None:
     """Code's check on the extractor's label, for labels that would create records."""
@@ -262,16 +278,32 @@ class Hearth:
             ctx.finish(RunStatus.FAILED, f"could not read the file: {exc}")
             return self._summary(ctx, path, "unknown", started)
 
-        seen = self.services.conn.execute(
+        conn = self.services.conn
+        seen = conn.execute(
             "SELECT first_run_id FROM documents WHERE sha256 = ?", (intake.sha256,)
         ).fetchone()
         ctx = self.services.start_run(
             scope=[], doc_path=self.shown(path), doc_sha256=intake.sha256, kind=str(intake.kind)
         )
         if seen:
-            ctx.emit("duplicate_document", first_run_id=seen[0])
-            ctx.finish(RunStatus.DONE, f"already handled in {seen[0]}; skipped")
-            return self._summary(ctx, path, "duplicate", started)
+            first = conn.execute(
+                "SELECT status, reason FROM runs WHERE id = ?", (seen[0],)
+            ).fetchone()
+            status, reason = (first[0], first[1] or "") if first else ("unknown", "")
+            if unfinished_run(status, reason):
+                # Recorded by a version of Hearth that counted a crash as handled: the job
+                # was never done, so do it now.
+                conn.execute("DELETE FROM documents WHERE sha256 = ?", (intake.sha256,))
+                ctx.emit("retrying_unfinished_document", previous_run=seen[0], status=status)
+            else:
+                ctx.emit("duplicate_document", first_run_id=seen[0], first_status=status)
+                ctx.finish(
+                    RunStatus.DONE,
+                    f"already handled in {seen[0]} ({STATUS_WORDS.get(status, status)}"
+                    + (f": {reason}" if reason else "")
+                    + "); skipped",
+                )
+                return self._summary(ctx, path, "duplicate", started)
         earlier = self.services.conn.execute(
             "SELECT run_id, attempts FROM paused WHERE sha256 = ?", (intake.sha256,)
         ).fetchone()
@@ -281,6 +313,7 @@ class Hearth:
         watcher = asyncio.create_task(self.services.kill.watch())
         doc_type = "unknown"
         paused = False
+        unfinished = False  # Hearth did not get to the end of its job (crash, limit, model)
         try:
             doc_type = await self._run(ctx, intake, resume)
         except Killed as exc:
@@ -321,11 +354,14 @@ class Hearth:
                     + " Nothing was paid or sent for it. If this keeps happening, check the"
                     " model provider's status or your key, or set HEARTH_MODEL_FALLBACK.",
                 )
+            unfinished = True
             ctx.finish(RunStatus.NEEDS_HUMAN, f"model unavailable: {exc}")
         except LimitExceeded as exc:
+            unfinished = True
             ctx.emit("limit_exceeded", kind=exc.kind, error=str(exc))
             ctx.finish(RunStatus.NEEDS_HUMAN, f"run limit reached: {exc}")
         except Exception as exc:  # a bug: record it fully and stop cleanly
+            unfinished = True
             ctx.emit(
                 "run_crashed",
                 error=f"{type(exc).__name__}: {exc}",
@@ -337,7 +373,11 @@ class Hearth:
             if earlier and not paused and ctx.status is not RunStatus.KILLED:
                 self._unpause(intake.sha256, ctx.run_id)
             asked = ctx.status is RunStatus.AWAITING_ANSWER
-            if ctx.status is not RunStatus.KILLED and not paused and not asked:
+            # Only a document Hearth finished (whatever the verdict, including "a person
+            # must look at this") counts as handled. A crash, a run limit or a model error
+            # means dropping it again runs it again.
+            finished = ctx.status is not RunStatus.KILLED and not paused and not asked
+            if finished and not unfinished:
                 self.services.conn.execute(
                     "INSERT OR IGNORE INTO documents (sha256, path, first_run_id, seen_at)"
                     " VALUES (?, ?, ?, ?)",

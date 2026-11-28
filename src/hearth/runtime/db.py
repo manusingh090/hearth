@@ -77,6 +77,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(approvals)")}
     if "args_json" not in cols:
         conn.execute("ALTER TABLE approvals ADD COLUMN args_json TEXT")
+    if "process_id" not in {row[1] for row in conn.execute("PRAGMA table_info(runs)")}:
+        conn.execute("ALTER TABLE runs ADD COLUMN process_id TEXT")
 
 
 def db_path(home: Path) -> Path:

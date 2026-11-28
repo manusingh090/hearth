@@ -117,20 +117,26 @@ def test_hearth_stops_retrying_after_the_last_attempt(out_settings):
     assert "tried several times" in last["body"]
 
 
-def test_other_model_errors_are_not_retried(out_settings):
+def test_other_model_errors_are_not_retried_by_themselves_but_a_redrop_runs_again(
+    out_settings,
+):
     model = FlakyModel(down={"*"}, error=LLMError)
 
     async def job(rt):
         r = await rt.hearth.process(BILL)
         conn = rt.services.conn
-        return (
-            r,
+        counts = (
             conn.execute("SELECT COUNT(*) FROM paused").fetchone()[0],
             conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0],
         )
+        model.down = set()  # fixed
+        again = await rt.hearth.process(BILL)
+        return r, counts, again
 
-    r, paused, known = _go(out_settings, model, job)
-    assert r.status == "needs_human" and paused == 0 and known == 1
+    r, (paused, known), again = _go(out_settings, model, job)
+    assert r.status == "needs_human" and paused == 0
+    assert known == 0, "not finished, so not counted as handled"
+    assert again.status == "awaiting_approval", "dropping it again does the job"
 
 
 class KilledDuringOutage(FlakyModel):
@@ -184,3 +190,27 @@ def test_an_outage_raises_one_alert(out_settings):
     alerts = _go(out_settings, model, job)
     assert [a["subject"] for a in alerts] == ["Hearth could not reach its model"]
     assert alerts[0]["status"] == "on dashboard", "the sandbox has no mailbox: it stays here"
+
+
+def test_a_document_counted_as_handled_after_a_crash_is_run_again(out_settings):
+    """Documents an older Hearth recorded as handled although their run failed."""
+
+    async def job(rt):
+        conn = rt.services.conn
+        ctx = rt.services.start_run(scope=[], doc_path="inbox/x", kind="text")
+        ctx.finish("failed", "internal error: KeyError: 'x'")
+        import hashlib
+
+        sha = hashlib.sha256(BILL.read_bytes()).hexdigest()
+        conn.execute(
+            "INSERT INTO documents (sha256, path, first_run_id, seen_at) VALUES (?, ?, ?, ?)",
+            (sha, BILL.as_posix(), ctx.run_id, "2026-11-28T00:00:00Z"),
+        )
+        retried = await rt.hearth.process(BILL)
+        duplicate = await rt.hearth.process(BILL)
+        return retried, duplicate
+
+    retried, duplicate = _go(out_settings, FlakyModel(), job)
+    assert retried.status == "awaiting_approval", retried.reason
+    assert duplicate.status == "done"
+    assert "(waiting for approval" in duplicate.reason, "says what really happened"
