@@ -21,7 +21,7 @@ behave the same in replay mode.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -51,6 +51,7 @@ class FollowUp:
     steps: list[dict[str, Any]]
     outcome: str  # done | awaiting_approval | needs_human
     check: dict[str, Any] = field(default_factory=dict)
+    record: bool = True  # False: try this follow-up again next time
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -139,6 +140,27 @@ def _rule_ready(hearth: Hearth, bill: dict[str, Any], pending: list[Any], today:
     return None
 
 
+PAYMENT_SETTLE_MIN = 5  # a payment still unrecorded this long after its approval was used
+
+
+def _payment_to_check(hearth: Hearth, bill: dict[str, Any], now: Any) -> Any:
+    """An approved payment for this open bill that was used but never recorded: the run was
+    cut off (a crash, a timeout) and only the bank knows whether it went through."""
+    if hearth.real:
+        return None  # real mode has no bank connection and never pays
+    for a in hearth.services.approvals.list("used"):
+        if a.tool != "bank_pay_bill" or not a.used_at:
+            continue
+        if parse_iso(a.used_at) > now - timedelta(minutes=PAYMENT_SETTLE_MIN):
+            continue  # may still be in flight
+        args = a.args
+        if args.get("payee") == bill.get("account_key") and money(args.get("amount")) == money(
+            (bill.get("printed_total_pence") or 0) / 100
+        ):
+            return a
+    return None
+
+
 def _rule_pay_item(approval: Any, bill: dict[str, Any], name: str, account: Any) -> FollowUp:
     return FollowUp(
         f"rule_pay:{approval.id}",
@@ -203,6 +225,20 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                     ],
                     "done",
                     {"bill_id": bill["id"], "status": "paid"},
+                )
+            )
+            continue
+        cut_off = _payment_to_check(hearth, bill, now)
+        if cut_off is not None:
+            add(
+                FollowUp(
+                    f"payment_check:{cut_off.id}",
+                    "payment_check",
+                    f"Check the {name} payment with the bank",
+                    account,
+                    [_finish("done", f"{name} payment checked with the bank")],
+                    "done",
+                    {"approval_id": cut_off.id, "bill_id": bill["id"]},
                 )
             )
             continue
@@ -573,6 +609,8 @@ async def run_follow_ups(
             break
         started = utcnow()
         scope = {s["tool"] for s in item.steps} | {"brief_add", "finish_run"}
+        if item.kind == "payment_check":
+            scope.add("bank_find_payment")
         label = item.title.replace("/", "-")
         ctx = hearth.services.start_run(
             scope=scope, doc_path=f"follow-up: {label}", kind="follow_up"
@@ -587,6 +625,8 @@ async def run_follow_ups(
         status, reason = RunStatus.FAILED, "follow-up did not finish"
         try:
             ctx.set_stage(Stage.PLAN)
+            if item.kind == "payment_check":
+                await _check_payment(hearth, ctx, item)
             if item.kind == "rule_pay":
                 approval = hearth.services.approvals.get(item.check["approval_id"])
                 if not await hearth._pay_under_rules(ctx, [approval]):
@@ -657,7 +697,8 @@ async def run_follow_ups(
             )
             status, reason = RunStatus.FAILED, f"internal error: {type(exc).__name__}: {exc}"
         ctx.finish(status, reason)
-        hearth.ledger.record_follow_up(item.key, item.kind, ctx.run_id)
+        if item.record:
+            hearth.ledger.record_follow_up(item.key, item.kind, ctx.run_id)
         seconds = (utcnow() - started).total_seconds()
         summaries.append(
             RunSummary(ctx.run_id, label, "follow_up", str(status), reason, 0.0, round(seconds, 2))
@@ -665,3 +706,84 @@ async def run_follow_ups(
     if summaries:
         hearth.ledger.write_brief_markdown(hearth.household.name)
     return summaries
+
+
+async def _check_payment(hearth: Hearth, ctx: RunContext, item: FollowUp) -> None:
+    """Ask the bank about a cut-off payment by its key (the approval's id). Paid: record it
+    and withdraw any request to pay it again. Not paid: ask the household again, once.
+    The bank can't be reached: say so and try again at the next follow-up."""
+    svc = hearth.services
+    used = svc.approvals.get(item.check["approval_id"])
+    title = item.title.replace("Check the ", "").replace(" payment with the bank", "")
+    found = await svc.executor.call(ctx, "bank_find_payment", {"key": used.id})
+    again = [
+        a for a in svc.approvals.list("pending") if a.tool == used.tool and a.args == used.args
+    ]
+    if not found.ok:
+        item.record = False
+        item.outcome = "needs_human"
+        item.steps = [
+            _brief(
+                "watch",
+                "info",
+                f"Couldn't check {title} payment yet",
+                "A payment was cut off and the bank could not be reached to check it."
+                " Hearth asks again at the next follow-up; nothing is paid meanwhile.",
+            ),
+            _finish("needs_human", "bank not reachable; will check again"),
+        ]
+    elif found.data.get("found"):
+        hearth.ledger.update("bills", item.check["bill_id"], status="paid")
+        for a in again:
+            svc.approvals.lapse(a.id, by="code:payment-check")
+        paid = found.data["payment"]
+        item.steps = [
+            _brief(
+                "done",
+                "info",
+                f"{title} payment confirmed by the bank",
+                f"The payment was cut off before Hearth recorded it, but the bank took it"
+                f" ({paid.get('payment_id')}, {paid.get('amount')}). Bill marked paid"
+                + ("; the request to pay it again was withdrawn." if again else "."),
+            ),
+            _finish("done", "payment confirmed by the bank"),
+        ]
+    elif again:
+        item.outcome = "awaiting_approval"
+        item.steps = [
+            _brief(
+                "action_needed",
+                "warn",
+                f"{title} payment did not go through",
+                "The bank confirms it never took the payment that was cut off. Your"
+                " request to pay it again is waiting on the dashboard.",
+            ),
+            _finish("awaiting_approval", "not paid; approval to retry is waiting"),
+        ]
+    else:
+        new = svc.approvals.request(
+            ctx.run_id,
+            used.tool,
+            used.args,
+            "the payment was cut off and the bank confirms it was not made; approve again to pay",
+            used.display,
+        )
+        ctx.emit(
+            "approval_requested",
+            Actor.POLICY,
+            approval_id=new.id,
+            tool=used.tool,
+            display=used.display,
+            replaces=used.id,
+        )
+        item.outcome = "awaiting_approval"
+        item.steps = [
+            _brief(
+                "action_needed",
+                "warn",
+                f"{title} payment did not go through",
+                "It was cut off, and the bank confirms it never took it. Approve it again"
+                " on the dashboard to pay; nothing is paid until you do.",
+            ),
+            _finish("awaiting_approval", "not paid; asked again"),
+        ]

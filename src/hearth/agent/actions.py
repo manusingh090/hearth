@@ -50,6 +50,7 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
     elif not await is_up(hearth.endpoints):
         ctx.finish(RunStatus.FAILED, "the sandbox is not reachable; the approval was not used")
         return {"ok": False, "run_id": ctx.run_id, "error": "sandbox not reachable"}
+    ctx.artifacts["approval_id"] = approval.id  # the bank's idempotency key
     try:
         result = await svc.executor.call(ctx, approval.tool, approval.args)
     except Killed as exc:

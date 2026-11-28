@@ -134,6 +134,10 @@ class SendIn(_In):
     draft_id: str
 
 
+class KeyIn(_In):
+    key: str
+
+
 class BillIdIn(_In):
     bill_id: str
 
@@ -188,6 +192,7 @@ IRREVERSIBLE = ["portal_confirm_switch", "bank_pay_bill", "outbox_send"]
 # Run by code, never offered to the model: real-mode notifications and the follow-up
 # playbooks (agent/followup.py).
 CODE_ONLY = [
+    "bank_find_payment",
     "notify_household",
     "digest_send",
     "ledger_mark_bill_paid",
@@ -198,6 +203,7 @@ CODE_ONLY = [
 ]
 # Only the sandbox has a portal and a bank Hearth can drive.
 SANDBOX_ONLY = {
+    "bank_find_payment",
     "portal_get_account",
     "portal_prepare_switch",
     "portal_get_quote",
@@ -662,8 +668,27 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
                 client,
                 "POST",
                 f"{env.endpoints.bank}/payments",
-                json={"payee": a.payee, "amount": str(a.amount), "reference": a.reference},
+                json={
+                    "payee": a.payee,
+                    "amount": str(a.amount),
+                    "reference": a.reference,
+                    # The approval's id: if this call is cut off and anything repeats it,
+                    # the bank recognises it and does not pay twice.
+                    "key": ctx.artifacts.get("approval_id"),
+                },
             )
+
+    async def bank_find_payment(ctx: RunContext, a: KeyIn) -> dict[str, Any]:
+        """After an interruption: did the bank take the payment with this key? (Read only.)"""
+        if not env.endpoints.bank:
+            raise ToolError("no registered bank")
+        async with svc.http_client(ctx) as client:
+            resp = await client.request("GET", f"{env.endpoints.bank}/payments/by-key/{a.key}")
+        if resp.status_code == 404:
+            return {"found": False}
+        if resp.status_code >= 400:
+            raise ToolError(f"the bank answered {resp.status_code}", retryable=True)
+        return {"found": True, "payment": resp.json()}
 
     async def outbox_send(ctx: RunContext, a: SendIn) -> dict[str, Any]:
         draft = ledger.get("drafts", a.draft_id)
@@ -1026,6 +1051,15 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             bank_pay_bill,
             timeout_s=20,
             amount_field="amount",
+        ),
+        ToolSpec(
+            "bank_find_payment",
+            R,
+            "Ask the bank whether it took the payment with this key (code only).",
+            KeyIn,
+            bank_find_payment,
+            timeout_s=10,
+            retries=1,
         ),
         ToolSpec(
             "outbox_send",

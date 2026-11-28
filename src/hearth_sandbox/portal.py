@@ -39,6 +39,7 @@ class PaymentIn(BaseModel):
     payee: str
     amount: Decimal
     reference: str
+    key: str | None = None  # idempotency key: the same key never pays twice
 
 
 class MailIn(BaseModel):
@@ -200,8 +201,19 @@ def create_app(
         state.save()
         return quote
 
+    @app.get("/bank/payments/by-key/{key}")
+    def payment_by_key(key: str) -> dict[str, Any]:
+        for p in state.data["payments"]:
+            if p.get("key") == key:
+                return p
+        raise HTTPException(404, "no payment with that key")
+
     @app.post("/bank/payments", status_code=201)
     def pay(body: PaymentIn) -> dict[str, Any]:
+        if body.key:
+            for p in state.data["payments"]:
+                if p.get("key") == body.key:
+                    return p | {"repeat": True}  # already paid: never twice
         if body.payee not in catalog.get("bank", {}).get("payees", []):
             raise HTTPException(422, "unknown payee")
         if body.amount <= 0:
@@ -211,6 +223,7 @@ def create_app(
             "payee": body.payee,
             "amount": _money(body.amount),
             "reference": body.reference,
+            "key": body.key,
             "status": "paid",
             "at": _now(),
         }

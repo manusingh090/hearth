@@ -94,3 +94,119 @@ def test_a_cleanly_closed_process_is_not_mistaken_for_a_live_one(cr_settings):
     pid = asyncio.run(go())
     conn = Services.build(cr_settings).conn
     assert conn.execute("SELECT stopped_at FROM processes WHERE id = ?", (pid,)).fetchone()[0]
+
+
+# --- a payment cut off mid-call ------------------------------------------------------------
+
+
+def _port() -> int:
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+async def _cut_off_payment(rt, bank_took_it: bool):
+    """Approve the bill's payment, then 'crash' after the approval was used: the bank may or
+    may not have taken it; Hearth recorded nothing."""
+    import httpx
+
+    await rt.hearth.process(BILL)
+    [a] = rt.services.approvals.list("pending")
+    rt.services.approvals.approve(a.id, by="human:test")
+    assert rt.services.approvals.consume(a.tool, a.args) is not None
+    if bank_took_it:
+        async with httpx.AsyncClient(trust_env=False) as client:
+            body = {**a.args, "key": a.id}
+            await client.post(f"{rt.hearth.endpoints.bank}/payments", json=body)
+    old = iso(utcnow() - timedelta(minutes=10))
+    rt.services.conn.execute("UPDATE approvals SET used_at = ? WHERE id = ?", (old, a.id))
+    return a
+
+
+def _sandbox_settings(cr_settings):
+    return dataclasses.replace(cr_settings, sandbox_port=_port())
+
+
+def test_a_cut_off_payment_the_bank_took_is_recorded_not_paid_again(cr_settings):
+    from hearth.app import follow_up
+
+    settings = _sandbox_settings(cr_settings)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            a = await _cut_off_payment(rt, bank_took_it=True)
+            runs = await follow_up(rt)
+            return a, runs, rt.hearth.ledger.rows("bills"), rt.services.approvals.list("pending")
+        finally:
+            rt.close()
+
+    a, runs, bills, pending = asyncio.run(go())
+    checked = [r for r in runs if "with the bank" in r.file]
+    assert [r.status for r in checked] == ["done"], [(r.file, r.reason) for r in runs]
+    assert [b["status"] for b in bills] == ["paid"]
+    assert pending == [], "nothing asks to pay it again"
+
+
+def test_a_cut_off_payment_the_bank_never_took_is_asked_for_again_once(cr_settings):
+    from hearth.app import follow_up
+
+    settings = _sandbox_settings(cr_settings)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            a = await _cut_off_payment(rt, bank_took_it=False)
+            first = await follow_up(rt)
+            second = await follow_up(rt)
+            return a, first, second, rt.services.approvals.list("pending")
+        finally:
+            rt.close()
+
+    a, first, second, pending = asyncio.run(go())
+    assert [r.status for r in first if "with the bank" in r.file] == ["awaiting_approval"]
+    assert not [r for r in second if "with the bank" in r.file], "checked once"
+    assert len(pending) == 1 and pending[0].args == a.args and pending[0].id != a.id
+    assert "bank confirms it was not made" in pending[0].why
+
+
+def test_the_bank_never_pays_the_same_key_twice(cr_settings):
+    import httpx
+
+    settings = _sandbox_settings(cr_settings)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            body = {"payee": "larkfield-mobile", "amount": "21.60", "reference": "R", "key": "k1"}
+            async with httpx.AsyncClient(trust_env=False) as client:
+                one = (await client.post(f"{rt.hearth.endpoints.bank}/payments", json=body)).json()
+                two = (await client.post(f"{rt.hearth.endpoints.bank}/payments", json=body)).json()
+            return one, two
+        finally:
+            rt.close()
+
+    one, two = asyncio.run(go())
+    assert one["payment_id"] == two["payment_id"] and two.get("repeat") is True
+
+
+def test_when_the_bank_cannot_be_reached_the_check_is_tried_again_later(cr_settings):
+    from hearth.app import follow_up
+
+    settings = _sandbox_settings(cr_settings)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            a = await _cut_off_payment(rt, bank_took_it=False)
+            rt.sandbox.stop()
+            runs = await follow_up(rt)
+            return a, runs, rt.hearth.ledger.follow_up_keys()
+        finally:
+            rt.close()
+
+    a, runs, keys = asyncio.run(go())
+    assert [r.status for r in runs if "with the bank" in r.file] == ["needs_human"]
+    assert f"payment_check:{a.id}" not in keys, "asked again at the next follow-up"
