@@ -67,8 +67,8 @@ def _text(part: EmailMessage) -> str:
     try:
         return str(part.get_content())
     except (LookupError, UnicodeDecodeError):
-        payload = part.get_payload(decode=True) or b""
-        return payload.decode("utf-8", errors="replace")
+        payload = part.get_payload(decode=True)
+        return payload.decode("utf-8", errors="replace") if isinstance(payload, bytes) else ""
 
 
 def parse_eml(raw: bytes) -> EmailDoc:
@@ -89,7 +89,8 @@ def parse_eml(raw: bytes) -> EmailDoc:
         if ctype == "text/calendar":
             calendar.append(_text(part))
         elif disposition == "attachment" or (part.get_filename() or "").lower().endswith(".pdf"):
-            payload = part.get_payload(decode=True) or b""
+            raw_payload = part.get_payload(decode=True)
+            payload = raw_payload if isinstance(raw_payload, bytes) else b""
             attachments.append(Attachment(part.get_filename() or "", ctype, len(payload)))
             if ctype == "application/pdf" or (part.get_filename() or "").lower().endswith(".pdf"):
                 pdfs.append((part.get_filename() or "attachment.pdf", payload))
@@ -98,8 +99,9 @@ def parse_eml(raw: bytes) -> EmailDoc:
         elif ctype == "text/html":
             html_parts.append(_text(part))
         else:
-            payload = part.get_payload(decode=True) or b""
-            attachments.append(Attachment(part.get_filename() or "", ctype, len(payload)))
+            other = part.get_payload(decode=True)
+            size = len(other) if isinstance(other, bytes) else 0
+            attachments.append(Attachment(part.get_filename() or "", ctype, size))
     return EmailDoc(
         from_name=from_name,
         from_addr=from_addr.lower(),

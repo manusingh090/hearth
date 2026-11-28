@@ -179,6 +179,7 @@ def analyse_bank(doc: CsvDoc) -> BankAnalysis | None:
         if reasons:
             quarantined.append({"line": row.line_no, "raw": row.raw, "reasons": reasons})
             continue
+        assert when is not None  # a row without a date was quarantined just above
         record = {
             "txn_id": txn_id or f"line-{row.line_no}",
             "date": when.isoformat(),

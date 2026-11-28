@@ -201,14 +201,16 @@ def digest() -> None:
 @app.command()
 def autonomy() -> None:
     """How far Hearth may go on its own, per action (config/autonomy.toml)."""
-    svc = _services()
+    from hearth.policy.autonomy import Autonomy
+
+    levels = _services().autonomy or Autonomy()
     table = Table(title="Autonomy levels")
     for col in ("Action", "Level", "What it means", "Floor"):
         table.add_column(col)
-    for row in svc.autonomy.describe():
+    for row in levels.describe():
         table.add_row(row["what"], row["level"], row["meaning"], row["floor"] or "")
     console.print(table)
-    for p in svc.autonomy.problems:
+    for p in levels.problems:
         console.print(f"[yellow]autonomy.toml[/yellow]: {escape(p)}")
     console.print("Anything not listed: L3, Hearth asks you every time.")
 

@@ -466,11 +466,11 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
             continue
         account = hearth.household.get(renewal.get("account_key") or "")
         name = account.display if account else (renewal.get("supplier") or "the supplier")
-        waiting = [a for a in pending if a.run_id == renewal["run_id"]]
+        asked = [a for a in pending if a.run_id == renewal["run_id"]]
         days = (when - today).days
         how = (
             "Your approval is still waiting in Hearth; without it nothing changes."
-            if waiting
+            if asked
             else f"Check that {name} confirmed the move to {renewal.get('chosen_plan')}."
         )
         add(
@@ -587,9 +587,8 @@ def _verify(hearth: Hearth, item: FollowUp, ctx: RunContext, results: list[Any])
         if not bill or bill["status"] != "paid":
             problems.append("bill not marked paid")
     if item.kind == "claim_chase":
-        if not records["drafts"] or any(
-            d["to_addr"] != item.account.contact_email for d in records["drafts"]
-        ):
+        to = item.account.contact_email if item.account else None
+        if not records["drafts"] or any(d["to_addr"] != to for d in records["drafts"]):
             problems.append("no chase drafted to the registered address")
         pending = [a for a in hearth.services.approvals.list("pending") if a.run_id == ctx.run_id]
         if not any(a.tool == "outbox_send" for a in pending):

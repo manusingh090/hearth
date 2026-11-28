@@ -6,7 +6,7 @@ import asyncio
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import typer
 from rich.console import Console
@@ -15,6 +15,9 @@ from rich.table import Table
 
 from hearth.config import load_settings, resolve_home
 from hearth.runtime.killswitch import Killed
+
+if TYPE_CHECKING:
+    from hearth.runtime.services import Services
 
 app = typer.Typer(
     help="Hearth: an unattended bills-and-renewals agent for a household.",
@@ -58,13 +61,13 @@ def _not_built(block: str) -> None:
     raise typer.Exit(code=2)
 
 
-def _services():
+def _services() -> Services:
     from hearth.runtime.services import Services
 
     return Services.build(load_settings())
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     console.print(f"[red]{escape(message)}[/red]")
     raise typer.Exit(code=1)
 

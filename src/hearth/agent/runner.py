@@ -14,10 +14,13 @@ import hashlib
 import logging
 import time
 import traceback
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel
 
 from hearth.agent.alerts import on_kill, raise_alert, send_alerts
 from hearth.agent.case import build_case
@@ -205,7 +208,9 @@ class Hearth:
 
     # --- model calls, guarded and metered -----------------------------------------------
 
-    def _completer(self, ctx: RunContext, session: Session):
+    def _completer(
+        self, ctx: RunContext, session: Session
+    ) -> Callable[[str, LLMRequest], Awaitable[LLMResult]]:
         async def complete(purpose: str, req: LLMRequest) -> LLMResult:
             ctx.kill.check()
             ctx.budget.check_time()
@@ -534,7 +539,7 @@ class Hearth:
             ext = resume["extraction"]
             doc_type, summary = ext["doc_type"], ext["summary"]
             withheld, uncertainties = ext["withheld"], ext["uncertainties"]
-            schema = {
+            schema: dict[str, type[BaseModel]] = {
                 "renewal_offer": RenewalFacts,
                 "bill": BillFacts,
                 "call_note": CallFacts,
@@ -764,12 +769,12 @@ class Hearth:
         ctx.emit("verify_finished", Actor.CODE, ok=report.ok, checks=report.checks)
 
         # 5b. standing rules: a routine bill a rule covers is paid with nobody involved ------
-        outcome, summary_line = planned.outcome, planned.summary
-        if report.ok and outcome == "awaiting_approval":
+        plan_outcome, summary_line = planned.outcome, planned.summary
+        if report.ok and plan_outcome == "awaiting_approval":
             paid = await self._pay_under_rules(ctx)
             left = [a for a in self.services.approvals.list("pending") if a.run_id == ctx.run_id]
             if paid and not left:
-                outcome = "done"
+                plan_outcome = "done"
                 summary_line = f"paid under your standing rule ({', '.join(paid)})"
 
         # 6. report ------------------------------------------------------------------------
@@ -790,7 +795,7 @@ class Hearth:
                 "done": RunStatus.DONE,
                 "awaiting_approval": RunStatus.AWAITING_APPROVAL,
                 "needs_human": RunStatus.NEEDS_HUMAN,
-            }[outcome]
+            }[plan_outcome]
             ctx.finish(status, summary_line)
         return doc_type
 

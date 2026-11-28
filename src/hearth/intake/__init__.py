@@ -158,8 +158,8 @@ def ingest(path: Path) -> IntakeResult:
         elif kind is Kind.CSV:
             doc_csv = parse_csv(text)
             parsed = doc_csv
-            for problem in doc_csv.problems:
-                flags.append(Flag("csv_header_problem", problem, Severity.WARN, "header"))
+            for issue in doc_csv.problems:
+                flags.append(Flag("csv_header_problem", issue, Severity.WARN, "header"))
             if doc_csv.quarantined:
                 lines = ", ".join(str(r.line_no) for r in doc_csv.quarantined)
                 flags.append(

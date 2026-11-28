@@ -19,6 +19,7 @@ import hashlib
 import json
 import secrets
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
@@ -160,7 +161,14 @@ def trace_stats(path: Path, cache: dict[str, Any]) -> dict[str, Any]:
     hit = cache.get(path.name)
     if hit and hit[0] == size:
         return hit[1]
-    out = {"steps": 0, "human": 0, "tokens": 0, "cost": 0.0, "day": None, "status": None}
+    out: dict[str, Any] = {
+        "steps": 0,
+        "human": 0,
+        "tokens": 0,
+        "cost": 0.0,
+        "day": None,
+        "status": None,
+    }
     for e in read_events(path):
         t, d = e["type"], e.get("data", {})
         if t == "run_started":
@@ -498,9 +506,7 @@ def create_dashboard(
                 r.to_dict()
                 | {
                     "text": r.describe(
-                        hearth.household.get(r.payee).display
-                        if hearth.household.get(r.payee)
-                        else None
+                        acct.display if (acct := hearth.household.get(r.payee)) else None
                     )
                 }
                 for r in hearth.rules.list()
@@ -561,7 +567,7 @@ def create_dashboard(
     async def stream(request: Request) -> StreamingResponse:
         tail = Tail(settings.traces_dir)
 
-        async def gen():  # type: ignore[no-untyped-def]
+        async def gen() -> AsyncIterator[str]:
             # A 2 KB comment first: proxies and antivirus HTTPS scanners that buffer
             # responses flush once they have seen this much, so live events get through.
             yield ":" + " " * 2048 + "\n\nretry: 2000\n\n"
@@ -703,8 +709,9 @@ def create_dashboard(
         if body.approval_id and not hearth.services.kill.engaged():
             # Check the waiting bill now, through the same checks and run as a follow-up.
             asyncio.create_task(pay_now_under_rule(hearth, body.approval_id))
+        acct = hearth.household.get(payee)
         return {
-            "rule": rule.to_dict() | {"text": rule.describe(hearth.household.get(payee).display)},
+            "rule": rule.to_dict() | {"text": rule.describe(acct.display if acct else None)},
             "checking_now": bool(body.approval_id),
         }
 

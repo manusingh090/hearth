@@ -56,7 +56,7 @@ def analyse_receipt(facts: ReceiptFacts, ledger: Ledger) -> ReceiptAnalysis:
     findings: list[Finding] = []
     store = facts.store_name or "the shop"
     when = parse_date(facts.purchase_date)
-    items = []
+    items: list[dict[str, Any]] = []
     for it in facts.items:
         line = money(it.line_total)
         unit = money(it.unit_price)
@@ -95,19 +95,19 @@ def analyse_receipt(facts: ReceiptFacts, ledger: Ledger) -> ReceiptAnalysis:
         )
 
     rises = []
-    for it in items:
-        if it["unit"] is None:
+    for item in items:
+        if item["unit"] is None:
             continue
-        before = ledger.last_price(store, it["key"])
-        if before and before["unit_pence"] and pence(it["unit"]) > before["unit_pence"]:
+        before = ledger.last_price(store, item["key"])
+        if before and before["unit_pence"] and pence(item["unit"]) > before["unit_pence"]:
             old = Decimal(before["unit_pence"]) / 100
-            change = (it["unit"] - old) / old
+            change = (item["unit"] - old) / old
             if change >= PRICE_RISE_MIN:
                 rises.append(
                     {
-                        "item": it["name"],
+                        "item": item["name"],
                         "was": to_jsonable_money(old),
-                        "now": to_jsonable_money(it["unit"]),
+                        "now": to_jsonable_money(item["unit"]),
                         "percent": round(float(change) * 100),
                         "last_bought": before["purchased"],
                     }
@@ -116,8 +116,8 @@ def analyse_receipt(facts: ReceiptFacts, ledger: Ledger) -> ReceiptAnalysis:
                     Finding(
                         "price_rise",
                         "info",
-                        f"{it['name']}: {cash(old)} on {before['purchased']},"
-                        f" now {cash(it['unit'])} (+{round(float(change) * 100)}%)",
+                        f"{item['name']}: {cash(old)} on {before['purchased']},"
+                        f" now {cash(item['unit'])} (+{round(float(change) * 100)}%)",
                     )
                 )
 

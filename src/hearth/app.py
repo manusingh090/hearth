@@ -30,7 +30,7 @@ async def resolve_models(settings: Settings, provider: Provider) -> Settings:
     ):
         return settings
     try:
-        available = await provider.list_models()  # type: ignore[attr-defined]
+        available = await provider.list_models()
     except Exception as exc:
         log.warning("could not list models (%s); using %s", exc, settings.model_planner)
         return settings

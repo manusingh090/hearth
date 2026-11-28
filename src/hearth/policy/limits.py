@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from typing import Any
 
 from hearth.clock import iso, new_id
 
@@ -123,7 +124,7 @@ class PaymentGuard:
         )
 
 
-def retype_needed(approval_args: dict, limits: Limits) -> Decimal | None:
+def retype_needed(approval_args: dict[str, Any], limits: Limits) -> Decimal | None:
     """A big payment is not one click: the amount to retype, or None for a small one."""
     raw = approval_args.get("amount")
     if raw is None:

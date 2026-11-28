@@ -14,6 +14,7 @@ policy engine, hard payment caps and kill switch then apply.
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import hmac
 import sqlite3
@@ -174,7 +175,7 @@ class RuleStore:
         if not 1 <= int(days) <= 730:
             raise RuleError("a rule lasts from 1 day to 2 years")
         now = self._now()
-        fields = {
+        fields: dict[str, Any] = {
             "id": new_id("rule", now),
             "action": action,
             "payee": payee,
@@ -265,7 +266,7 @@ class RuleStore:
     def list(self, status: str | None = None) -> list[Rule]:
         sql, params = "SELECT * FROM rules", ()
         if status:
-            sql, params = sql + " WHERE status = ?", (status,)
+            sql, params = sql + " WHERE status = ?", (status,)  # type: ignore[assignment]
         return [self._row(r) for r in self._conn.execute(sql + " ORDER BY created_at", params)]
 
     def usable(self, action: str, payee: str) -> tuple[Rule | None, str]:
@@ -285,8 +286,11 @@ class RuleStore:
                 return rule, ""
         return None, "; ".join(reasons)
 
-    def uses(self, payee: str | None = None, since: datetime | None = None) -> list[dict]:
-        sql, params = "SELECT * FROM rule_uses WHERE 1 = 1", []
+    def uses(
+        self, payee: str | None = None, since: datetime | None = None
+    ) -> builtins.list[dict[str, Any]]:
+        sql = "SELECT * FROM rule_uses WHERE 1 = 1"
+        params: builtins.list[str] = []
         if payee:
             sql += " AND payee = ?"
             params.append(payee)

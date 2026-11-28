@@ -125,7 +125,7 @@ class Mailbox:
         self.state_path = Path(state_path)
         self._connect = connect or self._default_connect
 
-    def _default_connect(self) -> imaplib.IMAP4_SSL:
+    def _default_connect(self) -> imaplib.IMAP4:
         s = self.settings
         port = getattr(s, "imap_port", 993)
         if is_local(s.imap_host):
@@ -150,10 +150,10 @@ class Mailbox:
             if typ != "OK":
                 raise MailError(f"cannot open folder {self.settings.imap_folder}")
             if last:
-                typ, data = conn.uid("search", None, f"UID {last + 1}:*")
+                typ, data = conn.uid("search", None, f"UID {last + 1}:*")  # type: ignore[arg-type]
             else:
                 since = (date.today() - timedelta(days=FIRST_RUN_DAYS)).strftime("%d-%b-%Y")
-                typ, data = conn.uid("search", None, f"SINCE {since}")
+                typ, data = conn.uid("search", None, f"SINCE {since}")  # type: ignore[arg-type]
             uids = sorted(int(u) for u in (data[0] or b"").split() if int(u) > last)
             for uid in uids[-MAX_PER_FETCH:]:
                 report.checked += 1
@@ -240,12 +240,11 @@ class Mailer:
                 "sending not configured: set HEARTH_SMTP_USER, HEARTH_SMTP_PASSWORD"
                 " and HEARTH_HOUSEHOLD_EMAIL"
             )
+        server: smtplib.SMTP
         if is_local(s.smtp_host):
-            server: smtplib.SMTP = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
+            server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
         elif s.smtp_port == 465:
-            server: smtplib.SMTP = smtplib.SMTP_SSL(
-                s.smtp_host, s.smtp_port, context=tls_context(), timeout=30
-            )
+            server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=tls_context(), timeout=30)
         else:
             server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
             server.starttls(context=tls_context())

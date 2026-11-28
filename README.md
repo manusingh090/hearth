@@ -105,7 +105,7 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 | `hearth inspect <file>` | Intake only, no model: what is visible, hidden, instruction-like or secret |
 | `hearth brief` · `hearth models` · `hearth doctor` · `hearth reset --yes` | Read the brief · list models · check setup · clear local state (traces are kept) |
 
-Tests: `uv run pytest` (no key or network needed: a scripted model and the local sandbox).
+Tests: `uv run pytest` (no key or network needed: a scripted model and the local sandbox). Types: `uv run mypy`, strict on the safety core (`policy/`, `audit/`). Both run in CI on Linux and Windows.
 
 ## Honest limits
 

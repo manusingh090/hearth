@@ -93,7 +93,9 @@ def verify(
             account = analysis.account
             report.check(
                 "switch request drafted to the supplier",
-                bool(drafts) and all(d["to_addr"] == account.contact_email for d in drafts),
+                account is not None
+                and bool(drafts)
+                and all(d["to_addr"] == account.contact_email for d in drafts),
                 "no draft to the supplier's registered address",
             )
             report.check(

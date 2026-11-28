@@ -31,6 +31,8 @@ jobs:
         run: |
           uv run ruff check src tests
           uv run ruff format --check src tests
+      - name: Types (mypy; strict on the safety core, policy/ and audit/)
+        run: uv run mypy
       - name: "Tests (no key or network needed: a scripted model and the local sandbox)"
         run: uv run pytest -q
       - name: Audit trail of the committed runs is intact

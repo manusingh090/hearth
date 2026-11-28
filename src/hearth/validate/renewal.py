@@ -85,7 +85,7 @@ def _cost(plan: Plan, usage: float | None) -> tuple[Decimal | None, str]:
 
 
 def _requirements(plan: Plan, account: Account | None) -> list[str]:
-    unmet = []
+    unmet: list[str] = []
     if account is None:
         return unmet
     min_speed = account.requirements.get("min_speed_mbps")
@@ -143,7 +143,7 @@ def _one_price_per_plan(
                 )
         if len(later) > 1:
             costed = [(_cost(p, usage)[0], p) for p in later]
-            known = [c for c in costed if c[0] is not None]
+            known = [(cost, p) for cost, p in costed if cost is not None]
             chosen = max(known, key=lambda c: c[0])[1] if known else later[0]
             findings.append(
                 Finding(
@@ -161,7 +161,9 @@ def _one_price_per_plan(
 
 
 def _same(a: str | None, b: str | None) -> bool:
-    return bool(a and b) and " ".join(a.casefold().split()) == " ".join(b.casefold().split())
+    if not (a and b):
+        return False
+    return " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
 
 def analyse_renewal(facts: RenewalFacts, household: Household, today: date) -> RenewalAnalysis:

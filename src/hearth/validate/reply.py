@@ -52,7 +52,9 @@ class ReplyAnalysis:
 
 
 def _same(a: str | None, b: str | None) -> bool:
-    return bool(a and b) and " ".join(a.casefold().split()) == " ".join(b.casefold().split())
+    if not (a and b):
+        return False
+    return " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
 
 def analyse_reply(

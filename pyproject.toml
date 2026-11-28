@@ -27,7 +27,11 @@ dependencies = [
 hearth = "hearth.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -55,3 +59,19 @@ select = ["E", "F", "I", "B", "UP"]
 "tests/*" = ["E501"]
 # Prompts are prose; wrapping them mid-sentence would change what the model reads.
 "src/hearth/agent/prompts.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src/hearth", "src/hearth_sandbox"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+# Values parsed from JSON (files, HTTP) are Any; only the strict core must not return them.
+disable_error_code = ["no-any-return"]
+
+# The safety core is held to strict typing: the policy engine, approvals, rules,
+# provenance, limits, DLP and egress, and the audit chain.
+[[tool.mypy.overrides]]
+module = ["hearth.policy.*", "hearth.audit.*"]
+strict = true
+enable_error_code = ["no-any-return"]

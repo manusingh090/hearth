@@ -47,7 +47,7 @@ class KillSwitch:
         self._info: dict[str, Any] | None = None
         self._lock = threading.Lock()
         self._tasks: set[asyncio.Task[Any]] = set()
-        self._listeners: list[Callable[[dict[str, Any]], None]] = []
+        self._listeners: list[Callable[[dict[str, Any]], object]] = []
         self._tripped_at: float | None = None  # time.monotonic() when it tripped here
         self.last: dict[str, Any] | None = None  # the last kill, kept after resume
 
@@ -111,7 +111,7 @@ class KillSwitch:
         if self.engaged():
             raise Killed((self._info or {}).get("reason", "kill switch engaged"))
 
-    def on_trip(self, fn: Callable[[dict[str, Any]], None]) -> None:
+    def on_trip(self, fn: Callable[[dict[str, Any]], object]) -> None:
         self._listeners.append(fn)
 
     # --- guarding in-flight work ----------------------------------------------
