@@ -139,3 +139,35 @@ def test_kill_latency_is_measured(tmp_path):
     assert info["stopped_in_ms"] is not None and info["stopped_in_ms"] < 500
     assert took < 500
     shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+def test_a_resume_in_another_process_resumes_this_one(tmp_path):
+    """The KILL file decides: the dashboard trips, `hearth resume` runs in a terminal."""
+    dashboard, terminal = KillSwitch(tmp_path), KillSwitch(tmp_path)
+    dashboard.engage("stopped on the dashboard")
+    assert terminal.engaged()
+    assert terminal.clear()
+    assert not dashboard.engaged(), "cleared here too"
+    assert dashboard.info() is None and dashboard.last["reason"] == "stopped on the dashboard"
+    terminal.engage("stopped again from the terminal")
+    assert dashboard.engaged(), "and a new kill is seen again"
+
+
+def test_the_dashboard_watcher_keeps_watching_after_a_resume(tmp_path):
+    kill = KillSwitch(tmp_path, poll_interval=0.02)
+
+    async def go():
+        watcher = asyncio.ensure_future(kill.watch_forever())
+        (tmp_path / "KILL").write_text('{"reason": "first"}', encoding="utf-8")
+        await asyncio.sleep(0.1)
+        first = kill._tripped.is_set()
+        (tmp_path / "KILL").unlink()
+        await asyncio.sleep(0.1)
+        cleared = not kill._tripped.is_set()
+        (tmp_path / "KILL").write_text('{"reason": "second"}', encoding="utf-8")
+        await asyncio.sleep(0.1)
+        second = kill._tripped.is_set()
+        watcher.cancel()
+        return first, cleared, second
+
+    assert asyncio.run(go()) == (True, True, True)

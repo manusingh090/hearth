@@ -179,3 +179,27 @@ def test_the_provenance_gate(tmp_path):
     spoofed = _eml(tmp_path, "billing@larkfield-mobile.test", "dkim=fail; spf=pass")
     assert check_provenance(spoofed, account).reasons == ["DKIM fail"]
     assert check_provenance(ingest(BILL), account).source == "household file"
+
+
+def test_a_kill_pauses_every_rule_and_resume_does_not_turn_them_back_on(rule_settings):
+    from hearth.runtime.services import Services
+
+    async def job(rt):
+        rule = rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        # `hearth kill` in another terminal: its own Services, with no agent around it.
+        terminal = Services.build(rt.settings)
+        terminal.stop("checking something", by="human:cli")
+        paused = rt.hearth.rules.get(rule.id)
+        terminal.resume("all fine", by="human:cli")
+        still = rt.hearth.rules.get(rule.id)
+        await rt.hearth.process(BANK)
+        r = await rt.hearth.process(BILL)
+        record = terminal.control.records()[0]["data"]
+        return paused, still, r, record, rt.services.kill.engaged()
+
+    paused, still, r, record, engaged = _go(rule_settings, job)
+    assert paused.status == "suspended" and paused.status_by == "kill:human:cli"
+    assert still.status == "suspended", "a person turns each rule back on"
+    assert not engaged, "the terminal's resume reached this process too"
+    assert r.status == "awaiting_approval", "no automatic payment after the kill"
+    assert record["rules_paused"] == [paused.id]

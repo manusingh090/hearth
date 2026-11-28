@@ -6,11 +6,11 @@ import sqlite3
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from hearth.clock import Clock, new_id, utcnow
+from hearth.clock import Clock, iso, new_id, utcnow
 from hearth.config import Settings
 from hearth.policy.approvals import ApprovalStore
 from hearth.policy.autonomy import Autonomy
@@ -26,6 +26,27 @@ from hearth.runtime.redact import SecretVault
 from hearth.runtime.run import RunContext, RunStore
 from hearth.runtime.tripwires import TripwireConfig, Tripwires
 from hearth.tools.base import ToolSpec
+
+
+def active_rules(conn: sqlite3.Connection) -> list[str]:
+    try:
+        return [r[0] for r in conn.execute("SELECT id FROM rules WHERE status = 'active'")]
+    except sqlite3.OperationalError:  # no rules table yet: no rules
+        return []
+
+
+def suspend_rules(conn: sqlite3.Connection, by: str, when: datetime) -> list[str]:
+    """Pause every standing rule. Done here, in SQL, so it happens whoever pulls the kill
+    switch (the dashboard, `hearth kill` in a terminal, a tripwire). Resuming does not turn
+    them back on: a person re-enables each one, as after a spending limit."""
+    ids = active_rules(conn)
+    if ids:
+        conn.execute(
+            "UPDATE rules SET status = 'suspended', status_at = ?, status_by = ?"
+            " WHERE status = 'active'",
+            (iso(when), by),
+        )
+    return ids
 
 
 @dataclass
@@ -88,6 +109,7 @@ class Services:
         policy = PolicyEngine(approvals, payments, now=now)
         kill = KillSwitch(settings.home)
         kill.on_trip(lambda info: approvals.void_open(f"kill switch: {info.get('reason', '')}"))
+        kill.on_trip(lambda info: suspend_rules(conn, f"kill:{info.get('by', 'unknown')}", now()))
         svc = cls(
             settings=settings,
             conn=conn,
@@ -123,6 +145,7 @@ class Services:
             )
         ]
         running = [r[0] for r in self.conn.execute("SELECT id FROM runs WHERE status = 'running'")]
+        rules = active_rules(self.conn)
         info = self.kill.engage(reason, by=by)
         if self.control is not None:
             self.control.append(
@@ -132,6 +155,7 @@ class Services:
                 kill_ts=info["ts"],
                 runs_in_progress=running,
                 approvals_voided=voided,
+                rules_paused=rules,
                 last_actions=last_actions(self.settings.traces_dir),
             )
         return info

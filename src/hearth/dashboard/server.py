@@ -243,7 +243,7 @@ def create_dashboard(
         rt["runtime"] = runtime
         tasks = [
             asyncio.create_task(watch_inbox()),
-            asyncio.create_task(runtime.services.kill.watch()),
+            asyncio.create_task(runtime.services.kill.watch_forever()),
             asyncio.create_task(follow_up_loop()),
         ]
         if settings.real:

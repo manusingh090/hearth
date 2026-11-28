@@ -64,19 +64,28 @@ class KillSwitch:
     def clear(self) -> bool:
         existed = self.flag_path.exists()
         self.flag_path.unlink(missing_ok=True)
+        self._reset()
+        return existed
+
+    def engaged(self) -> bool:
+        """The KILL file decides, in every process. Tripped here but the file is gone means
+        a person resumed elsewhere (`hearth resume` in a terminal): clear here too. If the
+        Hearth folder itself can't be seen, stay stopped."""
+        if self.flag_path.exists():
+            if not self._tripped.is_set():
+                self._trip(self._read_flag())
+            return True
+        if self._tripped.is_set():
+            if not self.flag_path.parent.is_dir():
+                return True  # can't tell: fail closed
+            self._reset()
+        return False
+
+    def _reset(self) -> None:
         with self._lock:
             self._tripped.clear()
             self._info = None
             self._tripped_at = None
-        return existed
-
-    def engaged(self) -> bool:
-        if self._tripped.is_set():
-            return True
-        if self.flag_path.exists():
-            self._trip(self._read_flag())
-            return True
-        return False
 
     def info(self) -> dict[str, Any] | None:
         if self.engaged():
@@ -131,6 +140,13 @@ class KillSwitch:
     async def watch(self) -> None:
         """Poll the flag file so a kill from another process cancels work here."""
         while not self.engaged():
+            await asyncio.sleep(self.poll_interval)
+
+    async def watch_forever(self) -> None:
+        """For long-running processes (the dashboard): keep polling through kills and
+        resumes, so a later kill from another terminal is noticed at once too."""
+        while True:
+            self.engaged()
             await asyncio.sleep(self.poll_interval)
 
     # --- internals ------------------------------------------------------------
