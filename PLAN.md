@@ -206,7 +206,7 @@ hearth/
 ## 9. The judge's 15-minute path
 
 ```
-git clone <repo> && cd hearth
+git clone https://github.com/manusingh090/hearth.git && cd hearth
 uv sync
 uv run hearth init          # .env + approval secret; paste a free GROQ_API_KEY (or set HEARTH_LLM_MODE=replay)
 uv run hearth dashboard     # opens http://127.0.0.1:8787, then press Run demo

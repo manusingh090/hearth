@@ -22,7 +22,7 @@ Everything lands in a **household brief** (`out/brief.md` and the dashboard), a 
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and, for live runs, a **free** Groq API key from [console.groq.com/keys](https://console.groq.com/keys) (no card needed).
 
 ```
-git clone <this repo> && cd <repo>
+git clone https://github.com/manusingh090/hearth.git && cd hearth
 uv sync
 uv run hearth init        # creates .env and an approval secret
 # paste your key into GROQ_API_KEY in .env
