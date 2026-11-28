@@ -32,3 +32,6 @@ KILL
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local code-index tooling output
+graphify-out/
