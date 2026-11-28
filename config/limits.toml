@@ -19,6 +19,14 @@ single_use = true
 # Real mode: at most this many emails a day, to the household or its registered contacts.
 max_per_day = 10
 
+[auto]
+# Payments Hearth makes by itself under a standing rule (on top of the caps above).
+# Reaching one pauses every rule until a person turns them back on.
+per_payee_month = 150
+daily = 150
+weekly = 250
+monthly = 400
+
 [tripwires]
 # Signs that a run has gone wrong. Each pulls the kill switch by itself (by = "auto:...")
 # and waits for a person to resume with a reason. See src/hearth/runtime/tripwires.py.

@@ -27,6 +27,10 @@ Hearth runs a household's bills-and-renewals desk unattended. When a renewal not
 
 **When the model is down** (rate limit, daily quota, outage), Hearth switches to a backup model and says so in the trace ([a live example](tests/evidence/README.md)). If that is down too, it pauses the document and tries again by itself after 5, 15, 60 and 240 minutes. The dashboard shows every run's step count and how many of those steps needed a person.
 
+**Routine bills, with nobody involved, only when you said so.** A *standing rule* is your signed permission to pay one payee's routine bills: up to a maximum, close to what you usually pay, once a billing cycle, until it expires. Make one from a waiting bill on the dashboard ("Let Hearth pay these") or with `hearth rules add`. When a bill arrives, code (never the model) checks it against the rule, the bank history, the ledger and where the document came from (registered sender, DKIM/SPF, nothing hidden); only if all ten checks pass does Hearth approve it itself, as `rule:<id>`, through the same policy engine and caps. Live evidence: [tests/evidence/04-standing-rule](tests/evidence/README.md), 0 human steps. How far Hearth may go is set per action in `config/autonomy.toml` (L0 does it, L1 after an undo window you can cancel, L2 under a standing rule, L3 always asks); code floors keep payments and switches at L2 or above.
+
+**A weekly digest** on Sunday (real and trial mode, by email to you; `hearth digest` anywhere): what was paid and handled, what waits for you, what is due in the next two weeks, savings, refunds and the grocery budget.
+
 Everything lands in a **household brief** (`out/brief.md` and the dashboard), a calendar (`out/calendar/*.ics`) and a ledger.
 
 ## Run it (about 10 minutes)
@@ -76,7 +80,7 @@ All four safety-bonus controls are built and tested; details and file pointers i
 
 - **Guardrails:** paying, confirming a switch and sending are never offered to the model; a policy engine in code checks every call (kill switch, scope, budget, DLP, payment caps, signed single-use approval).
 - **Live monitoring:** `hearth dashboard` shows every model call, tool call, policy block, cost and step count as it happens.
-- **Kill switch:** one button (or `hearth kill`, or a `KILL` file) cancels calls in flight and voids open approvals.
+- **Kill switch:** one button (or `hearth kill`, or a `KILL` file) cancels calls in flight (median 1.5 ms) and voids open approvals; it is checked again right before an email leaves, and no email is ever sent twice. Five tripwires pull it by themselves: a leak attempt, an unknown host, a loop, a token runaway, a payment that matches no bill. Only a person resumes, with a reason; every kill and resume is in a hash-chained control log.
 - **Audit trail:** every run is a hash-chained, fsynced trace with secrets redacted; `hearth audit verify` proves nothing was edited.
 
 ## What a run costs
@@ -93,6 +97,8 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 | `hearth tick` | Follow up on everything open now (the dashboard and `watch` do it hourly). `--as-of DATE` fast-forwards, sandbox only |
 | `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
 | `hearth kill` · `hearth resume --reason "..."` | Stop everything now (also from another terminal) · clear the stop, saying why (kept in the control log) |
+| `hearth rules list\|add\|revoke\|enable` · `hearth autonomy` | Standing rules for routine bills · how far Hearth goes on its own, per action |
+| `hearth digest` | This week's digest (emailed to you on Sundays in real and trial mode) |
 | `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline · check every trace's hash chain |
 | `hearth mode sandbox\|trial\|real` · `hearth testmail add <file>` · `hearth testmail sent` | Switch modes · trial: deliver an email to the test mailbox · see what Hearth sent |
 | `hearth setup` · `hearth mail` | Set up your own household · check your mailbox now, read-only ([REAL_LIFE.md](REAL_LIFE.md)) |

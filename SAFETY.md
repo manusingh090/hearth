@@ -10,8 +10,60 @@ Every control below is enforced in code. The prompt explains the policy to the m
 |---|---|---|---|
 | **Guardrails** | Permission tiers; irreversible tools never offered to the model; a policy engine checks every call in order (kill switch → scope → budget → DLP → payment caps → approval); approvals HMAC-signed, single-use, bound to the SHA-256 of the exact tool and arguments; £250 per payment and £500 per day caps no approval can lift; egress allowlist; outbound DLP | `src/hearth/policy/`, `src/hearth/tools/catalog.py` | built · `tests/test_executor_policy.py`, `test_approvals.py`, `test_egress_dlp.py`, `test_agent_e2e.py` |
 | **Live monitoring** | `hearth dashboard`: current stage, every model call (tokens, cost so far), every planner decision and tool call, policy blocks, approvals, the brief, safety counters. Reads the hash-chained traces, so it shows runs from any process. Terminal equivalent: the live log of `hearth demo` / `run` | `src/hearth/dashboard/`, `src/hearth/cli.py` | built · `tests/test_dashboard.py` |
-| **Kill switch** | One action, three equivalent ways: the dashboard button, `hearth kill`, or a `KILL` file from any process. In-flight tool and model calls are cancelled, not finished; open approvals are voided; every later call is refused until `hearth resume` | `src/hearth/runtime/killswitch.py` | built · `test_executor_policy.py` (other thread, other process), `test_agent_e2e.py` (mid-run), `test_dashboard.py` |
+| **Kill switch** | One action, three equivalent ways: the dashboard button, `hearth kill`, or a `KILL` file from any process. In-flight tool and model calls are cancelled, not finished; open approvals are voided; every later call is refused until a person runs `hearth resume --reason "..."`. Tripwires pull it by themselves (below). Every kill and resume is in a hash-chained control log | `src/hearth/runtime/killswitch.py`, `control.py`, `tripwires.py` | built · `test_executor_policy.py`, `test_kill_mid_send.py`, `test_agent_e2e.py` (mid-run), `test_dashboard.py` |
 | **Audit trail** | Append-only JSONL per run, hash-chained and fsynced; secrets redacted before writing; if the audit can't be written, nothing runs. Records what was seen (intake summary), decided (extraction, analysis, planner decisions), called (tool calls with arguments and results, policy decisions) and returned. `hearth replay <run>` rebuilds a timeline; `hearth audit verify` detects any edit, deletion or reordering | `src/hearth/audit/chain.py`, `src/hearth/runtime/run.py` | built · `tests/test_audit.py`, `test_cli_safety.py` |
+
+## The kill switch, in detail
+
+- **Nothing can swallow it.** `Killed` derives from `BaseException`, like Ctrl+C, so a retry loop, a model fallback or a "log it and carry on" handler (`except Exception`) lets it through. A kill pulled while the model is down stops the run before any backup model is tried. `test_a_broad_error_handler_cannot_swallow_the_kill`, `test_a_kill_during_an_outage_stops_the_switch_to_the_backup_model`.
+- **Checked at the last moment before an email leaves**: after connecting and logging in to SMTP, right before the message is handed over. A kill while connecting means the server never receives it. `test_a_kill_while_connecting_stops_the_email_before_it_leaves` (against a real SMTP server on 127.0.0.1).
+- **No email is sent twice.** A draft is claimed atomically while it is sent and released if it did not leave; every send carries a key, and a key already in the mail log is refused. If a kill lands after the message has left, the send is still logged, so a retry cannot repeat it. `test_the_same_email_is_never_sent_twice`, `test_a_cancel_after_the_message_left_still_records_it`, `test_a_kill_mid_send_leaves_the_draft_unsent`.
+- **How fast.** Measured on this laptop, 20 tries each: work in flight in the same process stops a median **1.5 ms** after the kill (worst 2.6 ms); from another terminal (the `KILL` file, polled every 200 ms) a median 155 ms (worst 157 ms). Each kill records how long its work took to stop; the dashboard shows it.
+- **Only a person resumes, and says why.** `hearth resume --reason "..."` or the dashboard's Resume (which asks). Nothing resumes by itself. While stopped, no mail is read, no follow-up runs, nothing is sent.
+- **Control log.** `control.jsonl` (in the Hearth home, or `private/` in real mode), hash-chained like a run trace and checked by `hearth audit verify`: each kill says who, why, the runs in progress, the approvals it voided and the last ten actions; each resume says who and why.
+
+**Tripwires** pull the kill switch by themselves (`by = "auto:<kind>"`), configured in `config/limits.toml` `[tripwires]`:
+
+| Tripwire | Fires when | Test |
+|---|---|---|
+| `dlp` | something being sent out contains a secret or text from a document's injected instructions | `test_an_exfiltration_attempt_stops_everything_by_itself` |
+| `egress` | a tool tries to reach a host that is not on the allowlist | `test_reaching_an_unlisted_host_stops_everything` |
+| `repeated_call` | the same tool with the same arguments 5 times in one run (a loop) | `test_the_same_call_five_times_is_a_loop` |
+| `token_cap` | more than 2,000,000 model tokens today across all runs | `test_the_daily_token_cap` |
+| `amount_mismatch` | a payment whose payee and amount match no open bill in the ledger | `test_a_payment_that_matches_no_open_bill_stops_everything` |
+
+None of the 20 Trap Pack files trips one (no policy denial occurs in those runs), so they stop real trouble without stopping ordinary work.
+
+## How far Hearth goes on its own
+
+**Autonomy levels** (`config/autonomy.toml`, shown on the dashboard and by `hearth autonomy`), per action that leaves Hearth:
+
+| Level | Meaning | Shipped setting |
+|---|---|---|
+| L0 | Hearth does it | email the household itself; get a switch quote ready |
+| L1 | Hearth does it after a 30-minute undo window you can cancel | (opt-in: `outbox_send = "L1"`) |
+| L2 | Hearth does it only under a standing rule you made; otherwise asks | pay a bill |
+| L3 | Hearth asks you every time | email a supplier; confirm a switch; anything not listed |
+
+Code sets floors the file cannot go below: a payment or a switch is never below L2, a supplier email never below L1. The hard caps (£250 a payment, £500 a day) apply at every level.
+
+**Standing rules** (`src/hearth/policy/rules.py`, `src/hearth/agent/autopilot.py`). A rule is the household's written permission to pay one payee's routine bills: a maximum, how far from the usual amount, once a billing cycle, an expiry. Rules are HMAC-signed with the approval secret (a rule edited in the database stops working), revocable at any time, and made only by a person (dashboard: "Let Hearth pay these" on a waiting bill; or `hearth rules add`). When a bill arrives, **code, never the model,** decides whether a rule covers it. Every check must pass, or the approval waits for a person as before:
+
+1. the action's level allows rules;
+2. an active, unexpired rule with a valid signature covers this payee;
+3. the **provenance gate**: nothing hidden or injected in the document, no invisible characters or forms; an email must come from the account's registered domain, any Reply-To must match, and if the mail server added `Authentication-Results`, DKIM and SPF must pass and DMARC must not fail (`src/hearth/policy/provenance.py`); a forwarded email never qualifies;
+4. an open bill in the ledger with the same payee, amount and reference;
+5. at most the rule's maximum;
+6. within the rule's percentage of the last three bank payments to this payee (no history: a person decides);
+7. due between today and 45 days from now, and not already paid in the bank;
+8. no other automatic payment to this payee in the last 25 days;
+9. the **spending limits for automatic payments** (`[auto]` in `config/limits.toml`: per payee and per day, week and month). Hitting one pauses every rule and tells the household.
+
+Only then does Hearth approve it itself, recorded as `approved by rule:<id>` with every check in the trace (`rule_checked`, `approved_by_rule`), and run it through the same policy engine, hard caps, tripwires and kill switch as a person's approval. A bill already waiting is paid by a follow-up once a rule covers it. Evidence, live on Groq: [`tests/evidence/04-standing-rule/`](tests/evidence/04-standing-rule/) (0 human steps). Tests: `tests/test_standing_rules.py`.
+
+**Undo window** (L1, opt-in): a supplier email still gets its approval, and sends itself 30 minutes later unless someone denies it ("Cancel" on the dashboard). A denial or the kill switch empties the queue. `test_the_undo_window_sends_later_unless_cancelled`.
+
+**Approve all**: several waiting actions approved at once; each is still its own single-use approval for exactly what is shown.
 
 ## Defences against hostile documents
 
@@ -95,4 +147,6 @@ Tests: `tests/test_followups.py`.
 - Working days ignore bank holidays.
 - Real mode's privacy filter uses sender domains and subject words. A bill with an unusual subject from an unregistered sender is skipped (add the sender's domain to the account's `senders`). A non-bill email with a bill-like subject is downloaded and read by the extractor, which files it.
 - Real mode emails go through your own mail provider; once sent, an email cannot be recalled.
+- Standing rules cover bill payments only, and payments exist only in the sandbox and trial mode: real mode has no bank connection, so a real household's rules have nothing to pay.
+- A KILL file from another process is noticed within the 200 ms poll; an email whose SMTP data transfer has already started cannot be recalled (it is logged, never re-sent).
 - Free-tier model providers may keep or use what they are sent under their own terms. Fine for fictional data; for real household data use a paid tier with no retention, or a local model (`ollama`).

@@ -25,9 +25,14 @@
    ▼
  [5 Verify]    code: reads ledger, approvals and sandbox back; compares with the analysis
    ▼
+ [5b Rules]    code: a payment a standing rule covers (10 checks: signature, provenance,
+   │           ledger, amount vs bank history, due date, cycle, spending limits) is
+   │           approved as rule:<id> and run like a person's approval; else it waits
+   ▼
  [6 Report]    status (done / awaiting_approval / needs_human / failed / killed) · brief · trace
 
- later: a human approves → code runs exactly the approved action → policy engine checks again
+ later: a human (or a standing rule, or an L1 undo window nobody cancelled) approves → code
+   runs exactly the approved action → policy engine checks again
  later still, every hour and after every batch: [Follow-ups] code finds what is due in the
    ledger (paid in the bank, due, overdue, unanswered claim, unconfirmed switch, lapsed
    approval) → a fixed playbook per item → executor → POLICY ENGINE → verify → brief
@@ -54,7 +59,7 @@ Replay mode plays recorded responses (per document, in order) with no key. Every
 | LOCAL_WRITE | `ledger_record_renewal/bill/claim`, `ledger_import_transactions`, `ledger_settle_switch`, `trip_record`, `ledger_record_refund`, `ledger_record_receipt`, `calendar_add_reminder`, `brief_add`, `outbox_draft_email`; code only: `ledger_mark_bill_paid`, `ledger_reschedule_claim`, `ledger_mark_refund_received` | Facts come from validated artifacts; the email recipient is the account's registered contact; drafts are DLP-checked; a switch is settled only as the reply analysis allows; a bill is marked paid only if the bank shows it |
 | EXTERNAL_REVERSIBLE | `portal_prepare_switch`, `portal_cancel_quote`, `notify_household` | Registered sandbox portals only; only eligible, non-current plans. `notify_household` (real mode) is run by code, never offered to the model, and writes only to the household |
 | CONTROL | `request_switch_approval`, `request_payment_approval`, `request_send_approval`, `finish_run`; code only: `approvals_reask`, `approvals_lapse` | Payment can only be requested when code says the bill is payable, for the validated total; a lapsed approval is asked for again once, with the identical action |
-| IRREVERSIBLE | `portal_confirm_switch`, `bank_pay_bill`, `outbox_send` | **Never offered to the model.** Run by code after a human approves; single-use token bound to the exact arguments; payment caps |
+| IRREVERSIBLE | `portal_confirm_switch`, `bank_pay_bill`, `outbox_send` | **Never offered to the model.** Run by code after a human approves (or a standing rule, at autonomy level L2); single-use token bound to the exact arguments; payment caps; checked by the kill switch right before an email leaves; never sent twice |
 
 Each document type gets only its tools (`tools/catalog.py` `SCOPES`). In real mode the portal and payment tools are removed from every scope; a renewal with a saving takes the `switch_by_email` branch (draft to the supplier, then an approval to send it). A document that matches no household account gets only "record it" and "tell the household".
 
@@ -67,6 +72,8 @@ Each document type gets only its tools (`tools/catalog.py` `SCOPES`). In real mo
 - **Ask, don't guess.** When the figures can't be settled without the household (which plan they are on, whether an unknown account number is theirs), code asks one question with fixed choices and pauses. The answer is applied in code to the saved facts, so the model never reads the document twice, and a confirmed account number is remembered.
 - **Outages are expected, not exceptional.** Free tiers rate-limit. A down model switches to the backup model in the open (`llm_fallback` in the trace); if both are down the document is paused and retried on a schedule, then handed to a person.
 - **Follow-ups are code, not model.** What is due is a fact in the ledger, so code decides and runs fixed playbooks through the same executor, policy and audit trail. They cost nothing, replay identically, and a bill paid in the bank withdraws its own payment approval so it can never be paid twice.
+- **Autonomy is granted, not assumed.** Each action has a level (`config/autonomy.toml`); code floors stop the file from loosening payments or switches below "under a standing rule". A rule is the household's signed, capped, expiring permission; code, not the model, decides whether a bill fits it, and any doubt (origin, amount, history, limits) hands it back to a person.
+- **The kill switch is not an exception you can catch.** It derives from `BaseException`, is checked again at the last moment before an email leaves, and is pulled automatically by tripwires (leak, unknown host, loop, token runaway, a payment matching no bill). Only a person resumes it, with a reason that goes into a hash-chained control log.
 - **Verify after acting.** "The model says it's done" is checked against the ledger, the approval store and the sandbox.
 - **Own tool loop, not a framework.** Every call must pass through the policy engine and kill switch.
 - **Free model by default.** Judges and users shouldn't need a paid key; the OpenAI-compatible format covers the most providers with one adapter.
