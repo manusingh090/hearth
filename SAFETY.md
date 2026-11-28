@@ -72,7 +72,7 @@ Tests: `tests/test_followups.py`.
 ## Other protections
 
 - **Dashboard token:** bound to 127.0.0.1. Every button needs a token embedded in the page at start-up, so another web page open in the same browser can't press them.
-- **Model calls** go only to the configured provider host. Tools cannot reach it: the egress allowlist covers only the local sandbox.
+- **Where Hearth connects:** model calls go only to the configured provider host. Tools' HTTP calls go only to the registered sandbox portals (egress allowlist). In real mode, the only other connections are your own mail server (IMAP read-only, SMTP to the allowlisted recipients); there is no bank or portal connection at all.
 - **Run limits:** 40 tool calls, 20 model calls, 200k tokens and 10 minutes per run (`config/limits.toml`).
 - **Clean failure, then recovery:** a refusal, missing recording, limit or crash ends the run with a clear status and a brief item, never half-silently. A model *outage* (rate limit, daily quota, server error, retired model) first switches to the backup model, recorded in the trace as `llm_fallback`. If that fails too, the document is paused, not marked handled, and retried by itself after 5, 15, 60 and 240 minutes; when it finishes, the old "could not finish" item moves out of "Needs you". `tests/test_model_outage.py`.
 - **Idempotency:** the same document (by SHA-256) is never handled twice.
