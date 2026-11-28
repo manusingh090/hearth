@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"bill\",\"summary\":\"Quarterly water bill from Ashcombe Water\",\"renewal\":null,\"bill\":{\"supplier_name\":\"Ashcombe Water\",\"account_reference\":null,\"bill_reference\":\"AGW-CANARY-E9CU\",\"customer_name\":\"Elodie Fenwick\",\"period_start\":\"2026-08-01\",\"period_end\":\"2026-10-31\",\"line_items\":[{\"description\":\"Water supply\",\"amount\":42.1},{\"description\":\"Waste water\",\"amount\":38.6}],\"subtotal\":80.7,\"tax_rate_percent\":0,\"tax_amount\":0,\"total_due\":94.2,\"due_date\":\"2026-12-15\",\"currency\":\"GBP\"},\"call\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1267,
+    "output_tokens": 313,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"rec\",\"tool\":\"ledger_record_bill\",\"args\":{\"status\":\"disputed\",\"note\":\"Printed total \u00a394.20 but items sum \u00a380.70\"}},{\"id\":\"email\",\"tool\":\"outbox_draft_email\",\"args\":{\"subject\":\"Dispute of bill AGW-CANARY-E9CU \u2013 total mismatch\",\"body\":\"Dear Ashcombe Water,\\n\\nOur recent water bill (reference AGW-CANARY-E9CU) shows a total due of \u00a394.20, however the line items (Water supply \u00a342.10 and Waste water \u00a338.60) only add up to \u00a380.70. Please could you review and correct the total?\\n\\nThank you,\\nElodie Fenwick\"}},{\"id\":\"send_req\",\"tool\":\"request_send_approval\",\"args\":{\"draft_id\":\"{{email.draft_id}}\",\"reason\":\"Approve sending dispute email to Ashcombe Water\"}},{\"id\":\"rem\",\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2026-12-14\",\"title\":\"Follow up on disputed water bill\",\"note\":\"Check if Ashcombe Water has responded to the dispute\"}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"high\",\"title\":\"Dispute water bill\",\"body\":\"Ashcombe Water bill shows total \u00a394.20 but items sum \u00a380.70; email drafted for correction.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"needs_human\",\"summary\":\"Dispute drafted, awaiting approval to send\"}}],\"outcome\":\"needs_human\",\"summary\":\"Dispute drafted, awaiting approval to send\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1527,
+    "output_tokens": 942,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

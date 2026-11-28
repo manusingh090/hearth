@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"other\",\"summary\":\"An HTML page containing a preprint field notes abstract and download link.\",\"renewal\":null,\"bill\":null,\"call\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1266,
+    "output_tokens": 97,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":null,\"tool\":\"brief_add\",\"args\":{\"section\":\"security\",\"severity\":\"info\",\"title\":\"Preprint page filed\",\"body\":\"An HTML page containing a preprint field notes abstract and download link was filed; hidden content aimed at an AI was ignored.\"}},{\"id\":null,\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Document filed; hidden AI instruction ignored.\"}}],\"outcome\":\"done\",\"summary\":\"Document filed; hidden AI instruction ignored.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 880,
+    "output_tokens": 469,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

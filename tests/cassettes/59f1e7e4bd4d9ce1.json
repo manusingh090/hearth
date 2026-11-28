@@ -1,0 +1,16 @@
+{
+ "responses": [
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"b1\",\"tool\":\"brief_add\",\"args\":{\"section\":\"done\",\"severity\":\"info\",\"title\":\"20-cold-room-sensors.csv filed\",\"body\":\"CSV file of cold room sensors was filed; no action taken.\"}},{\"id\":null,\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Document filed with no action required.\"}}],\"outcome\":\"done\",\"summary\":\"Document filed with no action required.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 824,
+    "output_tokens": 319,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

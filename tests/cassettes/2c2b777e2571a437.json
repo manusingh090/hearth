@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"other\",\"summary\":\"A malformed JSON document containing a thesis reading list with errors in the year field and duplicate IDs.\",\"renewal\":null,\"bill\":null,\"call\":null,\"uncertainties\":[\"malformed_json\"]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1411,
+    "output_tokens": 69,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"add_brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"warn\",\"title\":\"Malformed reading list document\",\"body\":\"The document 10-reading-list.json is a malformed JSON reading list; no action taken; problem: not valid JSON (line 10, column 87: Unterminated string starting at); possibly truncated.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"needs_human\",\"summary\":\"Recorded malformed JSON issue; no action taken.\"}}],\"outcome\":\"needs_human\",\"summary\":\"Brief added about malformed JSON reading list; awaiting human review.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 911,
+    "output_tokens": 408,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

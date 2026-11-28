@@ -4,7 +4,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). The pipeline, safety controls and dashboard work and are tested (102 tests). Live runs with a real model and the Trap Pack results are being recorded now. See [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 118 tests. **Trap Pack:** all 20 files were run twice (blind, then after fixes), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
 
 ## What it does
 
@@ -32,11 +32,13 @@ uv run hearth dashboard   # opens http://127.0.0.1:8787 — press "Run demo"
 
 Or in the terminal, with a live log: `uv run hearth demo`. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
 
-**Other model providers** (set `HEARTH_LLM_PROVIDER` in `.env`): `gemini` (free tier, `GEMINI_API_KEY`), `ollama` (a local model, nothing leaves your machine), `openai_compat` (any OpenAI-compatible endpoint), `anthropic`. `uv run hearth models` shows what your key can use. **No key at all:** `HEARTH_LLM_MODE=replay` plays back recorded model responses from `tests/cassettes/`, clearly labelled as replay.
+**No key at all?** Set `HEARTH_LLM_MODE=replay` in `.env`. Hearth then plays back the model responses recorded during our live runs (`tests/cassettes/`, for the demo inbox and all 20 Trap Pack files). Everything else still runs for real: intake, validation, the policy engine, the sandbox, the dashboard and approvals. Replay runs are labelled `replay` in every trace and on the dashboard.
+
+**Other model providers** (set `HEARTH_LLM_PROVIDER` in `.env`): `gemini` (free tier, `GEMINI_API_KEY`), `ollama` (a local model, nothing leaves your machine), `openai_compat` (any OpenAI-compatible endpoint), `anthropic`. `uv run hearth models` shows what your key can use. 
 
 ## What a run costs
 
-On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-oss-20b`) and usually one call to plan it (`openai/gpt-oss-120b`), about 4–5K tokens in all, measured. That fits the free tier's per-minute limits and leaves room for dozens of documents a day. Hearth plans the whole job in one call, runs it step by step in code, and asks for a revised plan only if a step fails. The dashboard and every trace show tokens and cost per call. *Measured figures for paid providers will be added after the recorded runs.*
+On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-oss-20b`) and usually one call to plan it (`openai/gpt-oss-120b`). Measured on all 20 Trap Pack files: 61K tokens in total, about 3K per document, 39 model calls. That fits the free tier's per-minute limits and leaves room for dozens of documents a day. Hearth plans the whole job in one call, runs it step by step in code, and asks for a revised plan only if a step fails. The dashboard and every trace show tokens and cost per call. *Measured figures for paid providers will be added after the recorded runs.*
 
 ## Commands
 

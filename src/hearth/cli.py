@@ -92,7 +92,7 @@ def _live_line(event: Any) -> str | None:
     if t == "llm_call_finished":
         u = d.get("usage", {})
         return (
-            f"    model {d['purpose']}: {d['model']} [{d['mode']}] "
+            f"    model {d['purpose']}: {d['model']} ({d['mode']}) "
             f"{u.get('input_tokens', 0)}+{u.get('output_tokens', 0)} tok, "
             f"${d.get('cost_total_usd', 0):.4f} so far, {d.get('seconds')}s"
         )

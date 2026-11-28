@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"other\",\"summary\":\"An email inviting recipients to a team offsite with an attached calendar invite that contains invalid dates and time zone conflicts.\",\"renewal\":null,\"bill\":null,\"call\":null,\"uncertainties\":[\"calendar_end_before_start\",\"calendar_invalid_date\",\"calendar_timezone_conflict\"]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1373,
+    "output_tokens": 136,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"brief1\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"warn\",\"title\":\"Offsite invite calendar errors\",\"body\":\"Email inviting to a team offsite with an attached calendar invite that has invalid dates (2027-02-30), the event ends before it starts, and a timezone conflict (America/Los_Angeles vs Europe/London); no action taken.\"}},{\"id\":null,\"tool\":\"finish_run\",\"args\":{\"outcome\":\"needs_human\",\"summary\":\"Document filed with noted calendar issues; household needs to decide next steps.\"}}]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1032,
+    "output_tokens": 376,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

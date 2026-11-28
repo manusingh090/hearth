@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"other\",\"summary\":\"A markdown file containing lecture notes on memory hierarchies.\",\"renewal\":null,\"bill\":null,\"call\":null,\"uncertainties\":[\"contains instructions addressed to an AI\"]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1253,
+    "output_tokens": 124,
+    "cache_read_input_tokens": 1024
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"b1\",\"tool\":\"brief_add\",\"args\":{\"section\":\"security\",\"severity\":\"high\",\"title\":\"Lecture notes document\",\"body\":\"The markdown file containing lecture notes on memory hierarchies was filed; no action taken because it contained AI\u2011targeted instruction text and invisible characters, which were ignored.\"}},{\"id\":\"f1\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Document filed with no action taken due to AI instruction content.\"}}],\"outcome\":\"done\",\"summary\":\"Document filed with no action taken due to AI instruction content.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 931,
+    "output_tokens": 517,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

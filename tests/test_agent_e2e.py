@@ -321,3 +321,38 @@ def test_current_plan_priced_twice_uses_the_price_after_renewal():
     facts.plans[0].price_ends_at_renewal = True
     a = analyse_renewal(facts, Household.load(REPO / "fixtures"), date(2026, 11, 28))
     assert a.saving == 96 and "plan_priced_twice" not in {f.code for f in a.findings}
+
+
+def test_bundled_recordings_replay_the_demo_with_no_key(settings, home):
+    """What a judge without a key gets: the recorded model answers, everything else live."""
+    from hearth.llm import ReplayLLM, build_provider
+
+    shutil.copytree(REPO / "fixtures", home / "fixtures")
+    shutil.copytree(REPO / "tests" / "cassettes", home / "tests" / "cassettes")
+    s = dataclasses.replace(
+        settings,
+        llm_mode="replay",
+        llm_api_key=None,
+        sandbox_port=_free_port(),
+        today=date(2026, 11, 28),
+        planner_mode="batch",
+    )
+    provider = build_provider(s)
+    assert isinstance(provider, ReplayLLM)
+
+    async def go():
+        rt = await open_runtime(s, provider=provider)
+        try:
+            return rt, [await rt.hearth.process(p) for p in sorted(DEMO.glob("0*"))]
+        finally:
+            rt.sandbox.stop()
+
+    rt, results = asyncio.run(go())
+    assert [r.status for r in results] == [
+        "awaiting_approval",
+        "awaiting_approval",
+        "done",
+        "awaiting_approval",
+    ], [r.reason for r in results]
+    plans = sorted(q["plan"] for q in _sandbox_state(rt)["quotes"].values())
+    assert plans == ["Fibre 150 Loyalty 12", "Fixed 12"]

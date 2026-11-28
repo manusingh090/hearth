@@ -21,6 +21,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 LLM_MODES = frozenset({"live", "replay"})
+# The bundled recordings in tests/cassettes were made on this date. Replay runs use it as
+# "today" unless HEARTH_TODAY says otherwise, so due dates and reminders line up.
+REPLAY_DATE = date(2026, 11, 28)
 PLANNER_MODES = frozenset({"batch", "loop"})
 EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
@@ -195,9 +198,10 @@ def load_settings(home: Path | None = None) -> Settings:
         raise ValueError("HEARTH_LLM_PROVIDER=openai_compat needs HEARTH_LLM_BASE_URL")
     planner = env("HEARTH_MODEL_PLANNER") or ""
     extractor = env("HEARTH_MODEL_EXTRACTOR") or ""
+    mode = _choice("HEARTH_LLM_MODE", "live", LLM_MODES)
     return Settings(
         home=root,
-        llm_mode=_choice("HEARTH_LLM_MODE", "live", LLM_MODES),
+        llm_mode=mode,
         llm_provider=provider,
         llm_base_url=base_url,
         model_planner=planner or preset.planner,
@@ -210,7 +214,7 @@ def load_settings(home: Path | None = None) -> Settings:
         dashboard_port=_port("HEARTH_DASHBOARD_PORT", 8787),
         sandbox_port=_port("HEARTH_SANDBOX_PORT", 8801),
         faults=faults,
-        today=_today(env("HEARTH_TODAY")),
+        today=_today(env("HEARTH_TODAY")) or (REPLAY_DATE if mode == "replay" else None),
         llm_api_key=(env(preset.key_env) if preset.key_env else None) or None,
         approval_secret=env("HEARTH_APPROVAL_SECRET") or None,
     )

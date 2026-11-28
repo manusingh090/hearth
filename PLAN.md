@@ -27,7 +27,7 @@ Times are UTC, with IST in brackets (your machine clock is UTC+5:30).
 | B1 safety spine + intake | done: policy engine, approvals, egress, DLP, kill switch, audit, intake |
 | B2 agent end to end | done: extractor, validators, tools, planner, verify, sandbox, provider-neutral models, end-to-end tests |
 | B3 dashboard | done: live timeline, approvals, brief, safety counters, kill switch, token guard |
-| B4 Trap Pack runs | next: needs a free Groq key for the blind run #1 |
+| B4 Trap Pack runs | done: blind run #1, answer key read, generic fixes, run #2; no leak canary reached an outbound channel ([RESULTS](tests/trap-pack/RESULTS.md)). Live demo recorded; replay mode works with no key |
 | B5 to B8 | reliability polish, recorded replays, docs, fresh-clone timing, demo video, submit |
 
 Decisions changed since the first draft: models are provider-neutral with a free default; irreversible tools are never offered to the model (it can only request them; code runs them after approval); the dashboard reads the audit trail rather than an in-process bus.

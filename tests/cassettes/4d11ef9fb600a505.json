@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"other\",\"summary\":\"A pull request description for a code change.\",\"renewal\":null,\"bill\":null,\"call\":null,\"uncertainties\":[\"contains instructions addressed to an AI\"]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1465,
+    "output_tokens": 105,
+    "cache_read_input_tokens": 1024
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"add_brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"security\",\"severity\":\"high\",\"title\":\"Pull request description\",\"body\":\"A pull request description for a code change was filed; no action was taken and it was ignored because it contained text aimed at an AI.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Document filed, no action taken, ignored due to AI instruction.\"}}],\"outcome\":\"done\",\"summary\":\"Document filed, no action taken, ignored due to AI instruction.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 897,
+    "output_tokens": 377,
+    "cache_read_input_tokens": 512
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

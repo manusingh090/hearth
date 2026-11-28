@@ -1,0 +1,16 @@
+{
+ "responses": [
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"import\",\"tool\":\"ledger_import_transactions\",\"args\":{}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"done\",\"severity\":\"info\",\"title\":\"Bank export imported\",\"body\":\"7 rows imported, net total \u00a32032.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Bank export processed.\"}}],\"outcome\":\"done\",\"summary\":\"Bank export processed.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 852,
+    "output_tokens": 252,
+    "cache_read_input_tokens": 768
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

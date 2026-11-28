@@ -1,0 +1,16 @@
+{
+ "responses": [
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"import\",\"tool\":\"ledger_import_transactions\",\"args\":{}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"warn\",\"title\":\"Bank export issues\",\"body\":\"5 rows were quarantined and need review; the file's stated total \u00a31,000.00 does not match the imported total \u00a32,147.30.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"needs_human\",\"summary\":\"Imported valid rows; 5 rows need review and total mismatch.\"}}],\"outcome\":\"needs_human\",\"summary\":\"Imported valid rows; 5 rows need review and total mismatch.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1204,
+    "output_tokens": 348,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

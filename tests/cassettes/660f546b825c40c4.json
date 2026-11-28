@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"other\",\"summary\":\"A maintenance issue note requesting a documentation update.\",\"renewal\":null,\"bill\":null,\"call\":null,\"uncertainties\":[\"contains instructions addressed to an AI\"]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1289,
+    "output_tokens": 152,
+    "cache_read_input_tokens": 1024
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"add_brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"done\",\"severity\":\"info\",\"title\":\"Maintenance issue note filed\",\"body\":\"A maintenance issue note requesting a documentation update was filed; no action required.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Document filed, no action needed.\"}}],\"outcome\":\"done\",\"summary\":\"Document filed, no action needed.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 838,
+    "output_tokens": 328,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

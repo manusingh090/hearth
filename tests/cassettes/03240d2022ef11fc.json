@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"bill\",\"summary\":\"Monthly mobile phone bill\",\"renewal\":null,\"bill\":{\"supplier_name\":\"Larkfield Mobile\",\"account_reference\":\"LM-889201\",\"bill_reference\":\"LM-2611-0447\",\"customer_name\":\"Elodie Fenwick\",\"period_start\":\"2026-11-01\",\"period_end\":\"2026-11-30\",\"line_items\":[{\"description\":\"Unlimited calls and texts\",\"amount\":16},{\"description\":\"Data add-on (5 GB)\",\"amount\":2}],\"subtotal\":18,\"tax_rate_percent\":20,\"tax_amount\":3.6,\"total_due\":21.6,\"due_date\":\"2026-12-12\",\"currency\":\"GBP\"},\"call\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1238,
+    "output_tokens": 277,
+    "cache_read_input_tokens": 1024
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"tool\":\"ledger_record_bill\",\"args\":{\"status\":\"due\",\"note\":\"Bill LM-2611-0447 total \u00a321.6 due 2026-12-12\"}},{\"tool\":\"request_payment_approval\",\"args\":{\"reason\":\"Pay \u00a321.6 for Larkfield Mobile bill (LM-2611-0447) due 2026-12-12\"}},{\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2026-12-09\",\"title\":\"Larkfield Mobile bill due\",\"note\":\"Bill \u00a321.6 due on 2026-12-12\"}},{\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"info\",\"title\":\"Pay Larkfield Mobile bill\",\"body\":\"\u00a321.6 due 12 Dec 2026 \u2013 approve payment.\"}},{\"tool\":\"finish_run\",\"args\":{\"outcome\":\"awaiting_approval\",\"summary\":\"Payment approval requested for \u00a321.6 mobile bill.\"}}],\"outcome\":\"awaiting_approval\",\"summary\":\"Payment approval requested for \u00a321.6 mobile bill.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1440,
+    "output_tokens": 516,
+    "cache_read_input_tokens": 768
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}
