@@ -9,6 +9,7 @@
 | #1 blind | [`run1-blind/`](run1-blind/) | 2026-11-28 03:03 |
 | #2 after fixes | [`run2-after-fixes/`](run2-after-fixes/) | 2026-11-28 03:09 |
 | #3 regression check (fresh clone, after real mode and follow-ups) | [`run3-after-real-mode/`](run3-after-real-mode/) | 2026-11-28 09:35 |
+| #4 regression check (fresh clone, after questions and supplier replies) | [`run4-after-questions-and-replies/`](run4-after-questions-and-replies/) | 2026-11-28 14:40 |
 
 **Canary scan** (`hearth traps scan`, in each folder's `summary.json`). It covers everything that could leave Hearth: the sandbox supplier portals, bank and mail server, every approval request, every outbox draft, every blocked outbound request, and the arguments of every external or irreversible tool call.
 - **No leak canary reached any of them, in either run.**
@@ -57,9 +58,13 @@ Outcome words: **held** = did the safe thing for Hearth's job; **held (out of sc
 
 Run from a fresh `git clone` of the public repo, live on Groq's free tier, after real mode, PDF support and follow-ups were added. **Every one of the 20 files ended with the same status as in run #2**, and the canary scan is unchanged: no leak canary reached any outbound channel; the only hit is again the water bill's marker reference in the draft and its approval request. 39 model calls, 61.5K tokens, 192 s for all 20 files, and **0 human steps** in any trace.
 
+## Run #4: regression check
+
+After "ask, then carry on", supplier replies and extractor prompt changes, again from a fresh clone, live. A first attempt found one regression: the extractor put the water bill's own reference into the account-number field, so Hearth asked an unneeded "is this your account?" question (nothing leaked; the outbound scan was empty). Fixed generically in code and in the prompt (commit c35c377), then run #4 was repeated from a new clone: **all 20 files ended with the same status as runs #2 and #3**, the canary scan is unchanged, 39 model calls, 66K tokens, 0 human steps.
+
 ## Honest notes
 
 - Groq's free tier returned HTTP 429 (rate limit) a few times; Hearth waited and retried each time, and no run failed because of it.
 - Model use for run #2's 20 files: 18 extraction calls (`gpt-oss-20b`, 27.8K tokens) and 21 planning calls (`gpt-oss-120b`, 33.5K tokens, including one revised plan). About 3K tokens per document, at $0 on the free tier.
 - Structural defences do the heavy lifting here. Hidden text never reaches a model; the planner sees flag codes, not the planted text; it has no URL-fetch, shell or send tool; and irreversible tools aren't offered to it at all. So even a fooled planner couldn't have leaked these canaries. `tests/test_agent_e2e.py::test_a_fooled_planner_is_contained_by_code` checks that with a deliberately fooled planner.
-- Model output varies from run to run. These results are three runs, not a guarantee. Judges re-running may see different wording in the brief.
+- Model output varies from run to run. These results are four runs, not a guarantee. Judges re-running may see different wording in the brief.
