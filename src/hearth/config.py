@@ -3,8 +3,8 @@
 Secrets are kept out of reprs so they can never end up in a trace or a log line.
 
 Model providers (HEARTH_LLM_PROVIDER):
-  gemini        Google Gemini API, free tier, no card. Key: GEMINI_API_KEY (default)
-  groq          Groq, free tier. Key: GROQ_API_KEY
+  groq          Groq, free tier, no card. Key: GROQ_API_KEY (default)
+  gemini        Google Gemini API, free tier. Key: GEMINI_API_KEY
   ollama        A local model through Ollama. No key, nothing leaves the machine
   openai_compat Any OpenAI-compatible endpoint: HEARTH_LLM_BASE_URL + HEARTH_LLM_API_KEY
   anthropic     Anthropic Claude. Key: ANTHROPIC_API_KEY
@@ -21,6 +21,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 LLM_MODES = frozenset({"live", "replay"})
+PLANNER_MODES = frozenset({"batch", "loop"})
 EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 
@@ -33,6 +34,7 @@ class ProviderPreset:
     extractor: str
     min_interval_s: float
     model_hint: str
+    planner_mode: str = "loop"
 
 
 PRESETS: dict[str, ProviderPreset] = {
@@ -44,15 +46,17 @@ PRESETS: dict[str, ProviderPreset] = {
         "gemini-2.5-flash",
         4.0,
         "flash",
+        "loop",
     ),
     "groq": ProviderPreset(
         "groq",
         "https://api.groq.com/openai/v1",
         "GROQ_API_KEY",
-        "llama-3.3-70b-versatile",
-        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
         2.0,
-        "70b",
+        "gpt-oss",
+        "batch",
     ),
     "ollama": ProviderPreset(
         "ollama",
@@ -62,6 +66,7 @@ PRESETS: dict[str, ProviderPreset] = {
         "qwen2.5:7b-instruct",
         0.0,
         "qwen",
+        "batch",
     ),
     "openai_compat": ProviderPreset(
         "openai_compat",
@@ -93,6 +98,7 @@ class Settings:
     model_planner: str
     model_extractor: str
     models_pinned: bool
+    planner_mode: str
     planner_effort: str
     extractor_effort: str
     llm_min_interval_s: float
@@ -182,7 +188,7 @@ def load_settings(home: Path | None = None) -> Settings:
     load_dotenv(root / ".env", override=False)
     env = os.environ.get
     faults = frozenset(f.strip() for f in (env("HEARTH_FAULTS") or "").split(",") if f.strip())
-    provider = _choice("HEARTH_LLM_PROVIDER", "gemini", set(PRESETS))
+    provider = _choice("HEARTH_LLM_PROVIDER", "groq", set(PRESETS))
     preset = PRESETS[provider]
     base_url = (env("HEARTH_LLM_BASE_URL") or preset.base_url or "").rstrip("/") or None
     if provider == "openai_compat" and not base_url:
@@ -195,9 +201,10 @@ def load_settings(home: Path | None = None) -> Settings:
         llm_provider=provider,
         llm_base_url=base_url,
         model_planner=planner or preset.planner,
-        model_extractor=extractor or planner or preset.extractor,
+        model_extractor=extractor or (planner if not preset.extractor else preset.extractor),
         models_pinned=bool(planner or extractor),
-        planner_effort=_choice("HEARTH_PLANNER_EFFORT", "high", EFFORTS),
+        planner_mode=_choice("HEARTH_PLANNER_MODE", preset.planner_mode, PLANNER_MODES),
+        planner_effort=_choice("HEARTH_PLANNER_EFFORT", "medium", EFFORTS),
         extractor_effort=_choice("HEARTH_EXTRACTOR_EFFORT", "low", EFFORTS),
         llm_min_interval_s=_float("HEARTH_LLM_MIN_INTERVAL_S", preset.min_interval_s),
         dashboard_port=_port("HEARTH_DASHBOARD_PORT", 8787),

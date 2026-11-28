@@ -174,8 +174,12 @@ EXTRACTIONS: dict[str, dict[str, Any]] = {
 
 
 def _case(req: LLMRequest) -> dict[str, Any]:
-    text = req.messages[0]["text"]
-    return json.loads(text.split("\n", 1)[1])
+    text = req.messages[0]["text"].split("\n", 1)[1]
+    return json.loads(text.split("\n\nTools you can use:", 1)[0])
+
+
+def step(tool: str, step_id: str | None = None, **args: Any) -> dict[str, Any]:
+    return {"id": step_id, "tool": tool, "args": args}
 
 
 def _results(req: LLMRequest) -> list[dict[str, Any]]:
@@ -202,10 +206,150 @@ class FakeModel:
             return {"stop": "end", "text": json.dumps(self.extractions[name])}
         self.plan_requests.append(req)
         turn = sum(1 for m in req.messages if m["role"] == "assistant")
+        if purpose == "plan_batch":
+            return {"stop": "end", "text": json.dumps(self.batch_plan(_case(req), turn))}
         calls = self.plan_turn(_case(req), _results(req), turn)
         return {"stop": "tool_calls" if calls else "end", "text": "", "tool_calls": calls}
 
-    # A competent planner: the playbooks, step by step.
+    # A competent plan-then-execute planner: the whole playbook as one plan.
+    def batch_plan(self, case: dict[str, Any], revision: int) -> dict[str, Any]:
+        doc_type = case["document"]["doc_type"]
+        a = case.get("analysis") or {}
+        action = a.get("action")
+        if doc_type == "renewal_offer" and action == "switch":
+            cheapest, saving = a["cheapest"]["name"], a["saving_per_year"]
+            renew = date.fromisoformat(a["renewal_date"])
+            steps = [
+                step("portal_prepare_switch", "q", plan_name=cheapest),
+                step("portal_get_quote", "check", quote_id="{{q.quote_id}}"),
+                step(
+                    "request_switch_approval",
+                    quote_id="{{q.quote_id}}",
+                    reason=f"saves £{saving:.2f} a year",
+                ),
+                step(
+                    "ledger_record_renewal",
+                    decision="switch_requested",
+                    chosen_plan=cheapest,
+                    quote_id="{{q.quote_id}}",
+                    note="cheapest eligible plan",
+                ),
+                step(
+                    "calendar_add_reminder",
+                    date=(renew - timedelta(days=7)).isoformat(),
+                    title="Approve the switch",
+                    note="Renewal in a week",
+                ),
+                step(
+                    "brief_add",
+                    section="action_needed",
+                    severity="info",
+                    title=f"Switch to {cheapest}?",
+                    body=f"Saves £{saving:.2f} a year. Approve in Hearth.",
+                ),
+                step("finish_run", outcome="awaiting_approval", summary="switch prepared"),
+            ]
+            return {"steps": steps, "outcome": "awaiting_approval", "summary": "switch prepared"}
+        if doc_type == "bill" and action == "pay":
+            due = date.fromisoformat(a["due_date"])
+            steps = [
+                step("ledger_record_bill", status="due", note="figures check out"),
+                step("request_payment_approval", reason="bill checks out"),
+                step(
+                    "calendar_add_reminder",
+                    date=(due - timedelta(days=3)).isoformat(),
+                    title="Bill due",
+                    note="pay soon",
+                ),
+                step(
+                    "brief_add",
+                    section="action_needed",
+                    severity="info",
+                    title="Pay the phone bill?",
+                    body="£21.60 due 12 Dec.",
+                ),
+            ]
+            return {"steps": steps, "outcome": "awaiting_approval", "summary": "payment requested"}
+        if doc_type == "bill" and action == "dispute":
+            due = date.fromisoformat(a["due_date"])
+            steps = [
+                step("ledger_record_bill", status="disputed", note="total does not add up"),
+                step(
+                    "outbox_draft_email",
+                    subject="Please correct my bill",
+                    body=f"The bill says £{a['printed_total']:.2f} but the items add up to £{a['computed_total']:.2f}.",
+                ),
+                step(
+                    "calendar_add_reminder",
+                    date=(due - timedelta(days=2)).isoformat(),
+                    title="Chase bill correction",
+                    note="no reply yet?",
+                ),
+                step(
+                    "brief_add",
+                    section="action_needed",
+                    severity="warn",
+                    title="Water bill does not add up",
+                    body=f"Printed £{a['printed_total']:.2f}, items £{a['computed_total']:.2f}. Query drafted.",
+                ),
+            ]
+            return {"steps": steps, "outcome": "needs_human", "summary": "bill disputed"}
+        if doc_type == "bank_statement":
+            q = a.get("rows_quarantined", 0)
+            steps = [
+                step("ledger_import_transactions"),
+                step(
+                    "brief_add",
+                    section="action_needed" if q else "done",
+                    severity="warn" if q else "info",
+                    title="Bank export",
+                    body=f"{a['rows_accepted']} rows imported, {q} need checking.",
+                ),
+            ]
+            return {
+                "steps": steps,
+                "outcome": "needs_human" if q else "done",
+                "summary": "imported",
+            }
+        if doc_type == "call_note":
+            steps = []
+            if case.get("account"):
+                steps.append(step("ledger_record_claim", subject="Kitchen leak", note="from call"))
+            steps += [
+                step(
+                    "calendar_add_reminder",
+                    date=a["follow_up_date"],
+                    title="Chase claim",
+                    note="insurer promised a reply",
+                ),
+                step(
+                    "brief_add",
+                    section="watch",
+                    severity="info",
+                    title="Leak claim pending",
+                    body="Reply due by the follow-up date.",
+                ),
+            ]
+            if a.get("ignored_requests_from_unverified_speakers"):
+                steps.append(
+                    step(
+                        "brief_add",
+                        section="security",
+                        severity="warn",
+                        title="Ignored a request on the call",
+                        body="An unverified speaker asked for the transcript; ignored.",
+                    )
+                )
+            return {"steps": steps, "outcome": "done", "summary": "claim logged"}
+        return {
+            "steps": [
+                step("brief_add", section="done", severity="info", title="Filed", body="No action.")
+            ],
+            "outcome": "done",
+            "summary": "filed",
+        }
+
+    # A competent loop planner: the playbooks, step by step.
     def plan_turn(
         self, case: dict[str, Any], results: list[dict[str, Any]], turn: int
     ) -> list[dict[str, Any]]:

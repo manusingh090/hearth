@@ -29,12 +29,14 @@
 
 ## Models
 
-Provider-neutral (`src/hearth/llm/`). Default: **Google Gemini API free tier** through its OpenAI-compatible endpoint. Also Groq, local Ollama, any OpenAI-compatible endpoint, or Anthropic. At start-up Hearth asks the provider which models the key can use and picks the configured one, or the closest current one.
+Provider-neutral (`src/hearth/llm/`). Default: **Groq free tier** through its OpenAI-compatible endpoint. Also Gemini, local Ollama, any OpenAI-compatible endpoint, or Anthropic. At start-up Hearth asks the provider which models the key can use and picks the configured one, or the closest current one.
 
-| Role | Default | Holds tools? |
+| Role | Default (Groq) | Holds tools? |
 |---|---|---|
-| Extractor | `gemini-2.5-flash` (or newest available Flash) | No |
-| Planner | same | Yes, through the executor only |
+| Extractor | `openai/gpt-oss-20b`, low reasoning effort, JSON mode | No |
+| Planner | `openai/gpt-oss-120b`, medium reasoning effort | Yes, through the executor only |
+
+Two planner modes, same tools and policy. **batch** (default on Groq): the model returns the whole plan as JSON; code runs the steps in order, later steps use earlier results through `{{id.field}}` references, and a failed step sends the results back for a revised plan (at most two). **loop**: the classic tool-use loop. Batch needs 1–2 planner calls per document instead of about 7, which is what makes free-tier token limits workable. Measured: about 4–5K tokens per document.
 
 Replay mode plays recorded responses (per document, in order) with no key. Every live run is recorded to `out/cassettes/`.
 
@@ -58,4 +60,5 @@ Each document type gets only its tools (`tools/catalog.py` `SCOPES`). A document
 - **Verify after acting.** "The model says it's done" is checked against the ledger, the approval store and the sandbox.
 - **Own tool loop, not a framework.** Every call must pass through the policy engine and kill switch.
 - **Free model by default.** Judges and users shouldn't need a paid key; the OpenAI-compatible format covers the most providers with one adapter.
+- **Plan-then-execute on free tiers.** Fewer, smaller calls; a predictable order of steps; recovery by re-planning with the real results.
 - **The dashboard reads the audit trail.** Monitoring can't drift from what happened, and it sees runs from any process.

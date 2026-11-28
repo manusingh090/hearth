@@ -98,6 +98,10 @@ def _live_line(event: Any) -> str | None:
         return f"    analysis: action={a.get('action')}" + (
             f"; findings: {', '.join(finds)}" if finds else ""
         )
+    if t == "planner_plan":
+        tools = " → ".join(s["tool"] for s in d.get("steps", []))
+        label = f"revised plan {d['revision']}" if d.get("revision") else "plan"
+        return f"    [magenta]{label}:[/magenta] {escape(tools)}"
     if t == "planner_decision":
         args = escape(json.dumps(d.get("arguments", {}))[:120])
         return f"    [magenta]planner →[/magenta] {d['tool']} {args}"
@@ -205,8 +209,8 @@ def init() -> None:
         env_file.write_text(text, encoding="utf-8")
         console.print("Generated HEARTH_APPROVAL_SECRET.")
     console.print(
-        "Next: put a free Gemini key in GEMINI_API_KEY in .env"
-        " (https://aistudio.google.com/apikey), or set HEARTH_LLM_MODE=replay."
+        "Next: put a free Groq key in GROQ_API_KEY in .env"
+        " (https://console.groq.com/keys), or set HEARTH_LLM_MODE=replay."
         " Then `hearth doctor`."
     )
 

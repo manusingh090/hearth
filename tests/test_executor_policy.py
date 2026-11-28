@@ -217,3 +217,19 @@ def test_kill_file_from_another_process_is_noticed(svc, settings):
     assert "tool_call_cancelled" in _types(ctx)
     assert svc.kill.clear()
     assert not svc.kill.engaged()
+
+
+def test_plan_references_are_filled_from_earlier_results():
+    from hearth.agent.planner import UnresolvedReference, substitute
+
+    outputs = {"q": {"quote_id": "q_1", "annual": 372.0, "nested": {"x": 1}}}
+    assert substitute({"quote_id": "{{q.quote_id}}"}, outputs) == {"quote_id": "q_1"}
+    assert substitute({"n": "{{ q.annual }}"}, outputs) == {"n": 372.0}
+    assert substitute({"note": "quote {{q.quote_id}} ready"}, outputs) == {
+        "note": "quote q_1 ready"
+    }
+    assert substitute(["{{q.nested.x}}"], outputs) == [1]
+    with pytest.raises(UnresolvedReference):
+        substitute({"a": "{{missing.id}}"}, outputs)
+    with pytest.raises(UnresolvedReference):
+        substitute({"a": "{{q.nope}}"}, outputs)

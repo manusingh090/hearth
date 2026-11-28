@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hearth.agent.case import build_case
-from hearth.agent.planner import run_planner
+from hearth.agent.planner import run_batch_planner, run_planner
 from hearth.agent.verify import verify
 from hearth.clock import iso, utcnow
 from hearth.extract.extractor import extract
@@ -287,7 +287,8 @@ class Hearth:
         )
         case = ctx.vault.redact(case)
         ctx.emit("plan_started", Actor.CODE, scope=scope, case=case)
-        planned = await run_planner(
+        planner = run_batch_planner if self.settings.planner_mode == "batch" else run_planner
+        planned = await planner(
             ctx,
             self.services.executor,
             complete,
@@ -295,6 +296,7 @@ class Hearth:
             self.settings.planner_effort,
             case,
             scope,
+            doc_type,
         )
         ctx.emit(
             "plan_finished",

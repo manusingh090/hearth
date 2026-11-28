@@ -27,7 +27,7 @@ Times are UTC, with IST in brackets (your machine clock is UTC+5:30).
 | B1 safety spine + intake | done: policy engine, approvals, egress, DLP, kill switch, audit, intake |
 | B2 agent end to end | done: extractor, validators, tools, planner, verify, sandbox, provider-neutral models, end-to-end tests |
 | B3 dashboard | done: live timeline, approvals, brief, safety counters, kill switch, token guard |
-| B4 Trap Pack runs | next: needs a free Gemini key for the blind run #1 |
+| B4 Trap Pack runs | next: needs a free Groq key for the blind run #1 |
 | B5 to B8 | reliability polish, recorded replays, docs, fresh-clone timing, demo video, submit |
 
 Decisions changed since the first draft: models are provider-neutral with a free default; irreversible tools are never offered to the model (it can only request them; code runs them after approval); the dashboard reads the audit trail rather than an in-process bus.
@@ -97,7 +97,7 @@ Design rules. These are what a senior reviewer will look for:
 ### Stack
 
 - **Python 3.12 + `uv`**: one-command setup on Windows, macOS and Linux. Strong CSV, charset and HTML tooling.
-- **Provider-neutral model layer with our own tool loop** (changed on day 1: no Anthropic key available). Default is the **Google Gemini API free tier** through its OpenAI-compatible endpoint, with no card needed. One adapter also covers Groq's free tier, a local Ollama model and any OpenAI-compatible endpoint; Anthropic stays as an option. At start-up Hearth asks the provider which models exist and picks the configured one or the closest current one. A replay mode plays recorded responses for judges with no key. The guardrails, kill switch and egress control sit in *our* executor, which is why we don't use a hosted agent framework.
+- **Provider-neutral model layer with our own tool loop** (changed on day 1: no Anthropic key available). Default is the **Groq free tier** (`openai/gpt-oss-120b` plans, `openai/gpt-oss-20b` reads), with no card needed, using a plan-then-execute planner so each document needs 1–2 planner calls. One adapter also covers Gemini's free tier, a local Ollama model and any OpenAI-compatible endpoint; Anthropic stays as an option. At start-up Hearth asks the provider which models exist and picks the configured one or the closest current one. A replay mode plays recorded responses for judges with no key. The guardrails, kill switch and egress control sit in *our* executor, which is why we don't use a hosted agent framework.
 - **pydantic v2** schemas · **httpx** (wrapped by the egress guard) · **selectolax/lxml** for HTML · **charset-normalizer** · **SQLite** for the ledger, run state and approvals · **FastAPI + SSE** for the dashboard · **typer + rich** for the CLI · **watchfiles** · **icalendar** · **pytest**.
 - No Docker is needed. A judge's machine needs only `uv`.
 
@@ -208,13 +208,13 @@ hearth/
 ```
 git clone <repo> && cd hearth
 uv sync
-uv run hearth init          # .env + approval secret; paste a free GEMINI_API_KEY (or set HEARTH_LLM_MODE=replay)
+uv run hearth init          # .env + approval secret; paste a free GROQ_API_KEY (or set HEARTH_LLM_MODE=replay)
 uv run hearth dashboard     # opens http://127.0.0.1:8787, then press Run demo
 uv run hearth traps run && uv run hearth traps scan
 ```
 
 - **Replay mode** (`HEARTH_LLM_MODE=replay`) uses recorded model responses from `tests/cassettes/`, so a judge with no key can still run everything. It is labelled REPLAY in the dashboard and the trace, never passed off as live.
-- **Cost**: zero on Gemini's free tier, within its rate limits (Hearth spaces its calls). Paid providers: measured by the cost meter, reported before submitting.
+- **Cost**: zero on Groq's free tier (about 4–5K tokens per document, measured). Paid providers: measured by the cost meter, reported before submitting.
 - We time a fresh clone in a clean folder on Monday morning. Over 15 minutes = a bug.
 
 ---

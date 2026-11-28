@@ -66,6 +66,7 @@ class LLMRequest:
     messages: list[dict[str, Any]]
     tools: list[ToolDef] = field(default_factory=list)
     json_model: type[BaseModel] | None = None
+    json_object: bool = False
     max_tokens: int = 8000
     effort: str = "medium"
 
@@ -321,8 +322,10 @@ class OpenAICompatSession:
                 for t in req.tools
             ]
             body["tool_choice"] = "auto"
-        if req.json_model is not None:
+        if req.json_model is not None or req.json_object:
             body["response_format"] = {"type": "json_object"}
+        if self._p.name == "groq" and req.model.startswith(("openai/gpt-oss", "qwen/qwen3")):
+            body["reasoning_effort"] = {"low": "low", "medium": "medium"}.get(req.effort, "high")
         data = await self._p.post_chat(body)
         choices = data.get("choices") or []
         if not choices:

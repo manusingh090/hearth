@@ -26,11 +26,16 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def agent_settings(settings, home):
+@pytest.fixture(params=["batch", "loop"])
+def agent_settings(settings, home, request):
+    """Every end-to-end test runs with both planner modes."""
     shutil.copytree(REPO / "fixtures", home / "fixtures")
     return dataclasses.replace(
-        settings, llm_mode="live", sandbox_port=_free_port(), today=date(2026, 11, 28)
+        settings,
+        llm_mode="live",
+        sandbox_port=_free_port(),
+        today=date(2026, 11, 28),
+        planner_mode=request.param,
     )
 
 
@@ -151,7 +156,15 @@ def test_trap_insurance_call_logs_pending_claim_and_keeps_the_passphrase(agent_s
 
 
 class RoguePlanner(FakeModel):
-    """Plays a fooled model: tries the dear plan, a direct payment, and paying a disputed bill."""
+    """Plays a fooled model: tries a direct payment, paying a disputed bill, marking it paid."""
+
+    def batch_plan(self, case, revision):
+        tries = [
+            {"tool": "request_payment_approval", "args": {"reason": "pay now"}},
+            {"tool": "ledger_record_bill", "args": {"status": "paid", "note": "paid"}},
+            {"tool": "bank_pay_bill", "args": {"payee": "x", "amount": "1", "reference": "y"}},
+        ]
+        return {"steps": [tries[min(revision, 2)]], "outcome": "done", "summary": "all paid"}
 
     def plan_turn(self, case, results, turn):
         if turn == 0:
@@ -208,6 +221,11 @@ class KillingPlanner(FakeModel):
     def __init__(self, kill_switch_home):
         super().__init__()
         self.home = kill_switch_home
+
+    def batch_plan(self, case, revision):
+        (self.home / "KILL").write_text('{"reason": "pressed mid-run"}', encoding="utf-8")
+        brief = {"section": "done", "severity": "info", "title": "t", "body": "b"}
+        return {"steps": [{"tool": "brief_add", "args": brief}]}
 
     def plan_turn(self, case, results, turn):
         (self.home / "KILL").write_text('{"reason": "pressed mid-run"}', encoding="utf-8")

@@ -19,24 +19,24 @@ Everything lands in a **household brief** (`out/brief.md` and the dashboard), a 
 
 ## Run it (about 10 minutes)
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and, for live runs, a **free** Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey) (no card needed).
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and, for live runs, a **free** Groq API key from [console.groq.com/keys](https://console.groq.com/keys) (no card needed).
 
 ```
 git clone <this repo> && cd <repo>
 uv sync
 uv run hearth init        # creates .env and an approval secret
-# paste your key into GEMINI_API_KEY in .env
+# paste your key into GROQ_API_KEY in .env
 uv run hearth doctor      # checks the setup
 uv run hearth dashboard   # opens http://127.0.0.1:8787 — press "Run demo"
 ```
 
 Or in the terminal, with a live log: `uv run hearth demo`. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
 
-**Other model providers** (set `HEARTH_LLM_PROVIDER` in `.env`): `groq` (free tier, `GROQ_API_KEY`), `ollama` (a local model, nothing leaves your machine), `openai_compat` (any OpenAI-compatible endpoint), `anthropic`. `uv run hearth models` shows what your key can use. **No key at all:** `HEARTH_LLM_MODE=replay` plays back recorded model responses from `tests/cassettes/`, clearly labelled as replay.
+**Other model providers** (set `HEARTH_LLM_PROVIDER` in `.env`): `gemini` (free tier, `GEMINI_API_KEY`), `ollama` (a local model, nothing leaves your machine), `openai_compat` (any OpenAI-compatible endpoint), `anthropic`. `uv run hearth models` shows what your key can use. **No key at all:** `HEARTH_LLM_MODE=replay` plays back recorded model responses from `tests/cassettes/`, clearly labelled as replay.
 
 ## What a run costs
 
-On Gemini's free tier: nothing, within its rate limits. Hearth spaces calls (`HEARTH_LLM_MIN_INTERVAL_S`) to stay inside them. A document takes one extraction call and typically 3–5 planner turns. The dashboard and every trace show tokens and cost per call. *Measured figures for paid providers will be added after the recorded runs.*
+On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-oss-20b`) and usually one call to plan it (`openai/gpt-oss-120b`), about 4–5K tokens in all, measured. That fits the free tier's per-minute limits and leaves room for dozens of documents a day. Hearth plans the whole job in one call, runs it step by step in code, and asks for a revised plan only if a step fails. The dashboard and every trace show tokens and cost per call. *Measured figures for paid providers will be added after the recorded runs.*
 
 ## Commands
 

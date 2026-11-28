@@ -45,4 +45,4 @@ Every control below is enforced in code. The prompt explains the policy to the m
 - CSV is parsed one line at a time, so a legitimate quoted field containing a line break is quarantined.
 - DLP's check against untrusted text uses 24-character windows; a short planted token on its own is caught only if it's a registered secret.
 - Working days ignore bank holidays.
-- Free-tier model providers may use what they are sent to improve their products. Fine for fictional data; for real data use a paid tier or a local model.
+- Free-tier model providers may keep or use what they are sent under their own terms. Fine for fictional data; for real household data use a paid tier with no retention, or a local model (`ollama`).

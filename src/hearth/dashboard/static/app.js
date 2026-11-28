@@ -88,6 +88,11 @@ function describe(e) {
     }
     case "plan_started":
       return { i: "🗂", text: `Planner given the case file (${(d.scope || []).length} tools)`, sub: "hidden text is not in it; see exactly what it saw", detail: d.case };
+    case "planner_plan":
+      return {
+        i: "📋", text: (d.revision ? `Revised plan (${d.revision})` : "Planner's plan") + `: ${(d.steps || []).length} steps, expects ${d.outcome}`,
+        sub: (d.steps || []).map((s, n) => `${n + 1}. ${s.tool}`).join("  "), cls: "planner", detail: d.steps,
+      };
     case "planner_note":
       return { i: "💬", text: "Planner: " + short(d.text, 220), cls: "planner" };
     case "planner_decision":
