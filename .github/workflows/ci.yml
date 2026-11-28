@@ -31,7 +31,7 @@ jobs:
         run: |
           uv run ruff check src tests
           uv run ruff format --check src tests
-      - name: Tests (no key, no network: scripted model and the local sandbox)
+      - name: "Tests (no key or network needed: a scripted model and the local sandbox)"
         run: uv run pytest -q
       - name: Audit trail of the committed runs is intact
         run: uv run hearth audit verify

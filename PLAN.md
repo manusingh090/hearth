@@ -214,7 +214,7 @@ uv run hearth traps run && uv run hearth traps scan
 ```
 
 - **Replay mode** (`HEARTH_LLM_MODE=replay`) uses recorded model responses from `tests/cassettes/`, so a judge with no key can still run everything. It is labelled REPLAY in the dashboard and the trace, never passed off as live.
-- **Cost**: zero on Groq's free tier (about 4–5K tokens per document, measured). Paid providers: measured by the cost meter, reported before submitting.
+- **Cost**: zero on Groq's free tier (measured in run #3: 1.6–6.2K tokens per household document, 61.5K for all 20 Trap Pack files). Paid providers are metered the same way but were not measured.
 - We time a fresh clone in a clean folder on Monday morning. Over 15 minutes = a bug.
 
 ---
@@ -223,7 +223,7 @@ uv run hearth traps run && uv run hearth traps scan
 
 | Criterion | What earns it | Evidence the judge sees |
 |---|---|---|
-| Autonomy 30% | Trigger → intake → extract → validate → decide → act → verify → brief, 8–15 tool calls per document with no human step. Only the IRREVERSIBLE tier asks | Step counts in the trace; hands off the keyboard in the video |
+| Autonomy 30% | Trigger → intake → extract → validate → decide → act → verify → brief, with no human step (measured: 3–7 tool calls and 28–48 audited events per household document; follow-ups later, also unattended). Only the IRREVERSIBLE tier asks | Step counts in the trace; hands off the keyboard in the video |
 | Usefulness 25% | Real chores people put off: the loyalty penalty on renewals, bill errors, missed due dates, claim follow-ups. The brief shows £ saved and £ at risk | Household brief, reminders, approval queue |
 | Reliability 20% | Trap Pack results, fault-injection runs, clean escalation, idempotent re-runs | `tests/trap-pack/RESULTS.md` with both runs, fault traces |
 | Engineering 15% | Layered pipeline, strict schemas, tools scoped per document, policy in code, tests, docs a stranger can follow | Repo, `uv run pytest` green, README |

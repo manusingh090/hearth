@@ -39,7 +39,7 @@ Provider-neutral (`src/hearth/llm/`). Default: **Groq free tier** through its Op
 | Extractor | `openai/gpt-oss-20b`, low reasoning effort, JSON mode | No |
 | Planner | `openai/gpt-oss-120b`, medium reasoning effort | Yes, through the executor only |
 
-Two planner modes, same tools and policy. **batch** (default on Groq): the model returns the whole plan as JSON; code runs the steps in order, later steps use earlier results through `{{id.field}}` references, and a failed step sends the results back for a revised plan (at most two). **loop**: the classic tool-use loop. Batch needs 1–2 planner calls per document instead of about 7, which is what makes free-tier token limits workable. Measured: about 4–5K tokens per document.
+Two planner modes, same tools and policy. **batch** (default on Groq): the model returns the whole plan as JSON; code runs the steps in order, later steps use earlier results through `{{id.field}}` references, and a failed step sends the results back for a revised plan (at most two). **loop**: the classic tool-use loop. Batch needs 1–2 planner calls per document instead of about 7, which is what makes free-tier token limits workable. Measured in Trap Pack run #3: 1.6–6.2K tokens and 3–7 tool calls per household document, 39 model calls for all 20 files.
 
 Replay mode plays recorded responses (per document, in order) with no key. Every live run is recorded to `out/cassettes/`.
 
