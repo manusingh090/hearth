@@ -60,6 +60,7 @@ Each document type gets only its tools (`tools/catalog.py` `SCOPES`). In real mo
 - **The model decides, code computes and enforces.** The planner chooses and sequences the actions. Money, dates, eligibility, permissions and limits are code.
 - **Dual-model split.** The model that reads untrusted text has no tools. The model with tools never sees untrusted text, only typed facts and flag codes.
 - **Irreversible tools are not in the model's toolbox at all.** The planner can only ask. This is stronger than "the model has the tool but policy blocks it".
+- **Outages are expected, not exceptional.** Free tiers rate-limit. A down model switches to the backup model in the open (`llm_fallback` in the trace); if both are down the document is paused and retried on a schedule, then handed to a person.
 - **Follow-ups are code, not model.** What is due is a fact in the ledger, so code decides and runs fixed playbooks through the same executor, policy and audit trail. They cost nothing, replay identically, and a bill paid in the bank withdraws its own payment approval so it can never be paid twice.
 - **Verify after acting.** "The model says it's done" is checked against the ledger, the approval store and the sandbox.
 - **Own tool loop, not a framework.** Every call must pass through the policy engine and kill switch.

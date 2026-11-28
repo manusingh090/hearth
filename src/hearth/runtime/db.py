@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS payments (
     currency      TEXT NOT NULL,
     created_at    TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS paused (
+    sha256        TEXT PRIMARY KEY,
+    path          TEXT NOT NULL,
+    run_id        TEXT NOT NULL,
+    attempts      INTEGER NOT NULL,
+    next_at       TEXT,
+    status        TEXT NOT NULL,
+    error         TEXT
+);
 CREATE TABLE IF NOT EXISTS documents (
     sha256        TEXT PRIMARY KEY,
     path          TEXT NOT NULL,

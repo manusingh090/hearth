@@ -58,6 +58,11 @@ class LLMError(RuntimeError):
     """The model could not be used for this step (API error, quota, missing recording)."""
 
 
+class LLMUnavailable(LLMError):
+    """The model is down for now: rate limit or daily quota, server errors, network,
+    or a retired model. Another model may work, and the same one may work later."""
+
+
 @dataclass(frozen=True)
 class ToolDef:
     name: str
@@ -247,7 +252,11 @@ class OpenAICompatLLM:
                     return resp.json()
                 detail = resp.text[:400]
                 if resp.status_code == 429 and re.search(r"per ?day|daily", detail, re.I):
-                    raise LLMError(f"{self.name}: daily free-tier quota used up ({detail[:160]})")
+                    raise LLMUnavailable(
+                        f"{self.name}: daily free-tier quota used up ({detail[:160]})"
+                    )
+                if resp.status_code == 404:
+                    raise LLMUnavailable(f"{self.name}: model not available ({detail[:160]})")
                 if resp.status_code not in RETRY_STATUS:
                     raise LLMError(f"{self.name} API error {resp.status_code}: {detail}")
                 last = f"HTTP {resp.status_code}"
@@ -260,7 +269,7 @@ class OpenAICompatLLM:
                 )
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
-        raise LLMError(f"{self.name}: gave up after {self.max_attempts} attempts ({last})")
+        raise LLMUnavailable(f"{self.name}: gave up after {self.max_attempts} attempts ({last})")
 
     async def list_models(self) -> list[str]:
         resp = await self._client.get(f"{self.base_url}/models", headers=self._headers())
@@ -500,9 +509,10 @@ class AnthropicSession:
             else:
                 resp = await client.messages.create(**params)
         except anthropic.APIStatusError as exc:
-            raise LLMError(f"Anthropic API error {exc.status_code}: {exc.message}") from exc
+            kind = LLMUnavailable if exc.status_code in (404, 429, 500, 502, 503, 529) else LLMError
+            raise kind(f"Anthropic API error {exc.status_code}: {exc.message}") from exc
         except anthropic.APIConnectionError as exc:
-            raise LLMError(f"cannot reach the Anthropic API: {exc}") from exc
+            raise LLMUnavailable(f"cannot reach the Anthropic API: {exc}") from exc
 
         text = "".join(getattr(b, "text", "") for b in resp.content if b.type == "text")
         calls = [

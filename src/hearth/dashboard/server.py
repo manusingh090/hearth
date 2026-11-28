@@ -19,6 +19,7 @@ import hashlib
 import json
 import secrets
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from pydantic import BaseModel
 from hearth.agent.actions import execute_approval
 from hearth.app import (
     FOLLOW_UP_EVERY_S,
+    RETRY_CHECK_EVERY_S,
     Runtime,
     check_mail,
     follow_up,
@@ -51,6 +53,23 @@ STATIC = Path(__file__).parent / "static"
 
 class KillIn(BaseModel):
     reason: str = "stopped from the dashboard"
+
+
+class FollowUpIn(BaseModel):
+    as_of: str | None = None
+
+
+# What counts as a step Hearth took: reading, extracting, checking the figures, each
+# model call, each tool call, the self-check, and starting a follow-up on its own.
+STEP_TYPES = {
+    "intake_finished",
+    "extraction_finished",
+    "validation_finished",
+    "llm_call_finished",
+    "tool_call_finished",
+    "verify_finished",
+    "follow_up_started",
+}
 
 
 class UploadIn(BaseModel):
@@ -114,18 +133,26 @@ def create_dashboard(
             busy["label"] = None
 
     async def follow_up_loop() -> None:
-        """Every hour: chase, reconcile and flag what is due, with nobody watching."""
+        """Every 5 minutes: retry documents the model could not handle earlier.
+        Every hour: chase, reconcile and flag what is due. Nobody needs to watch."""
         await asyncio.sleep(5)
+        last_follow_up = 0.0
+        loop = asyncio.get_running_loop()
         while True:
-            if not busy["label"]:
+            runtime = rt["runtime"]
+            if not busy["label"] and not runtime.services.kill.engaged():
                 busy["label"] = "follow-ups"
                 try:
-                    await follow_up(rt["runtime"])
+                    if loop.time() - last_follow_up >= FOLLOW_UP_EVERY_S:
+                        await follow_up(runtime)
+                        last_follow_up = loop.time()
+                    else:
+                        await runtime.hearth.retry_paused()
                 except Exception as exc:  # never let the loop die; the run trace has details
                     print(f"follow-ups failed: {exc}")
                 finally:
                     busy["label"] = None
-            await asyncio.sleep(FOLLOW_UP_EVERY_S)
+            await asyncio.sleep(RETRY_CHECK_EVERY_S)
 
     async def watch_inbox() -> None:
         claimed: set[str] = set()
@@ -215,6 +242,7 @@ def create_dashboard(
         blocked = egress = hidden = 0
         savings = 0.0
         chains_ok = 0
+        steps_total = human_total = 0
         today = utcnow().date().isoformat()
         for r in runs:
             path = settings.traces_dir / f"{r['id']}.jsonl"
@@ -222,8 +250,13 @@ def create_dashboard(
             if not path.exists():
                 continue
             chains_ok += 1 if verify_file(path).ok else 0
+            r["steps"] = r["human"] = 0
             for e in read_events(path):
                 t, d = e["type"], e.get("data", {})
+                if t in STEP_TYPES:
+                    r["steps"] += 1
+                if e.get("actor") == "human":
+                    r["human"] += 1
                 if t == "run_started":
                     r["doc_name"] = Path(d.get("doc_path") or "").name or None
                 if t == "validation_finished":
@@ -244,6 +277,8 @@ def create_dashboard(
                     egress += 1
                 elif t == "intake_finished":
                     hidden += len(d.get("hidden", []))
+            steps_total += r["steps"]
+            human_total += r["human"]
             if r["started_at"][:10] == today:
                 cost_today += r["cost_usd"]
         counts: dict[str, int] = {}
@@ -273,6 +308,8 @@ def create_dashboard(
                 "hidden_blocks": hidden,
                 "savings_per_year": round(savings, 2),
                 "chains_ok": chains_ok,
+                "steps": steps_total,
+                "human_steps": human_total,
                 "status_counts": counts,
             },
             "members": hearth.household.members,
@@ -377,6 +414,33 @@ def create_dashboard(
             n += 1
         dest.write_bytes(raw)
         return {"saved": dest.name, "model_ready": model_ready}
+
+    @app.post("/api/followups")
+    async def followups(body: FollowUpIn, request: Request) -> dict[str, Any]:
+        """Follow up now on what is due. as_of fast-forwards the date, sandbox only."""
+        guard(request)
+        if rt["runtime"].services.kill.engaged():
+            raise HTTPException(409, "kill switch is engaged")
+        if busy["label"]:
+            raise HTTPException(409, f"busy: {busy['label']}")
+        day = None
+        if body.as_of:
+            if settings.real:
+                raise HTTPException(409, "real mode always uses the real date")
+            try:
+                day = date.fromisoformat(body.as_of)
+            except ValueError as exc:
+                raise HTTPException(422, "as_of must be YYYY-MM-DD") from exc
+
+        async def go() -> None:
+            busy["label"] = "follow-ups"
+            try:
+                await follow_up(rt["runtime"], day)
+            finally:
+                busy["label"] = None
+
+        busy["task"] = asyncio.create_task(go())
+        return {"started": True, "as_of": day.isoformat() if day else None}
 
     @app.post("/api/mail/check")
     async def mail_check(request: Request) -> dict[str, Any]:

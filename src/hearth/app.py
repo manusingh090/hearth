@@ -154,13 +154,15 @@ def reset_state(settings: Settings) -> list[str]:
 
 
 FOLLOW_UP_EVERY_S = 3600
+RETRY_CHECK_EVERY_S = 300
 
 
 async def follow_up(runtime: Runtime, today: date | None = None) -> list[RunSummary]:
     """Act on whatever is due in the ledger: paid bills, chases, lapsed approvals."""
     if runtime.services.kill.engaged():
         return []
-    return await runtime.hearth.follow_up(today)
+    retried = await runtime.hearth.retry_paused()
+    return retried + await runtime.hearth.follow_up(today)
 
 
 async def process_all(runtime: Runtime, paths: list[Path]) -> list[RunSummary]:

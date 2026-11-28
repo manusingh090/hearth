@@ -130,6 +130,20 @@ class Ledger:
             },
         )
 
+    def resolve_brief(self, run_ids: list[str], note: str) -> None:
+        """A problem that sorted itself out (a paused run finished later): keep the record,
+        but move it out of "Needs you"."""
+        if not run_ids:
+            return
+        marks = ", ".join("?" for _ in run_ids)
+        with self._lock:
+            self.conn.execute(
+                f"UPDATE brief_items SET section = 'done', severity = 'info',"
+                f" title = 'Sorted: ' || title, body = body || ' ' || ?"
+                f" WHERE section = 'action_needed' AND run_id IN ({marks})",
+                (note, *run_ids),
+            )
+
     def follow_up_keys(self) -> set[str]:
         return {r[0] for r in self.conn.execute("SELECT key FROM follow_ups")}
 

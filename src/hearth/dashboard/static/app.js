@@ -192,6 +192,10 @@ function describe(e) {
       return { i: "done", text: `Finished: ${STATUS_LABEL[d.status] || d.status}`, sub: d.reason, cls: ["done", "awaiting_approval"].includes(d.status) ? "good" : "warn" };
     case "run_killed":
       return { i: "stop", text: "Stopped by the kill switch", sub: d.reason, cls: "bad" };
+    case "retrying_paused_document":
+      return { i: "refresh", text: `Trying again (attempt ${d.attempt}) — the model was down last time`, sub: d.previous_run };
+    case "llm_fallback":
+      return { i: "refresh", text: `Model down — switched to ${d.fallback}`, sub: d.error, cls: "warn" };
     case "llm_unavailable":
       return { i: "alert", text: "Model unavailable — stopped safely", sub: d.error, cls: "warn" };
     case "limit_exceeded":
@@ -260,6 +264,8 @@ function renderShell() {
   modeBadge.textContent = real ? "REAL" : "Sandbox";
   modeBadge.title = real ? "Real mode: your household, your mailbox, real emails after approval. Nothing is ever paid." : "Sandbox mode: a fictional household and fake suppliers";
   $("chip-demo").hidden = real;
+  $("as-of").hidden = real;
+  $("chip-follow").disabled = !!state.kill || !!state.busy;
   $("chip-mail").hidden = !(real && state.mail && state.mail.reading);
 
   const card = $("stop-card");
@@ -279,6 +285,8 @@ function renderShell() {
   else banner.className = "banner hidden";
 }
 
+const stepsText = (r) => r.steps ? ` · ${r.steps} steps, ${r.human ? r.human + " by you" : "0 by you"}` : "";
+
 function renderHome() {
   const first = (state.members && state.members[0] || "").split(" ")[0];
   $("hero-hi").textContent = first ? `Hi ${first}!` : "Hi there!";
@@ -291,6 +299,8 @@ function renderHome() {
   const c = state.totals.status_counts || {};
   $("c-needs").textContent = n;
   $("c-done").textContent = c.done || 0;
+  const t = state.totals;
+  $("c-steps").textContent = t.steps ? `${t.steps} steps taken · ${t.human_steps || 0} by a person` : "";
   $("c-human").textContent = (c.needs_human || 0) + (c.failed || 0);
   $("c-blocked").textContent = state.totals.hidden_blocks + state.totals.blocked_actions + state.totals.egress_blocked;
   $("savings").textContent = money(state.totals.savings_per_year || 0);
@@ -304,7 +314,7 @@ function renderHome() {
       const extra = r.saving ? ` · saves ${money(r.saving)}/yr` : "";
       return el("li", { class: "item", onclick: () => { go("runs"); select(r.id, true); } },
         el("span", { class: `r-ico stat-ico ${tone}` }, icon(kind === "approved" ? "hand" : DOC_ICON[kind] || "file")),
-        el("span", { class: "r-text" }, el("b", {}, runTitle(r)), el("small", {}, `${STATUS_LABEL[r.status] || r.status}${extra} · ${ago(r.started_at)}`)));
+        el("span", { class: "r-text" }, el("b", {}, runTitle(r)), el("small", {}, `${STATUS_LABEL[r.status] || r.status}${extra}${stepsText(r)} · ${ago(r.started_at)}`)));
     }));
   }
 }
@@ -319,7 +329,7 @@ function renderRunsList() {
     },
     el("span", { class: "name" }, runTitle(r)),
     el("span", { class: `tag t-${r.status}` }, STATUS_LABEL[r.status] || r.status),
-    el("span", { class: "meta" }, `${DOC_LABEL[r.doc_type] || r.kind || ""} · ${time(r.started_at)} · ${ago(r.started_at)}`))));
+    el("span", { class: "meta" }, `${DOC_LABEL[r.doc_type] || (r.kind === "follow_up" ? "Follow-up" : r.kind) || ""}${stepsText(r)} · ${time(r.started_at)} · ${ago(r.started_at)}`))));
 }
 
 function renderApprovals() {
@@ -379,6 +389,14 @@ function renderStages() {
 function renderFacts() {
   const box = $("facts");
   const v = events.find((e) => e.type === "validation_finished");
+  const f = events.find((e) => e.type === "follow_up_started");
+  if (!v && f) {
+    const d = f.data;
+    const cells = [["Follow-up", d.title], ["Started by", "Hearth, on its own"], ["As of", d.today], ["Steps planned", (d.planned_steps || []).length]];
+    box.replaceChildren(...cells.map(([k, val]) => el("div", { class: "fact" }, el("b", {}, String(val)), el("span", {}, k))));
+    box.hidden = false;
+    return;
+  }
   if (!v) { box.hidden = true; return; }
   const a = v.data.analysis || {};
   const cells = [["Document", DOC_LABEL[v.data.doc_type] || v.data.doc_type], ["Decision by code", a.action || "—"]];
@@ -475,6 +493,16 @@ $("chip-demo").addEventListener("click", async () => {
   refresh();
 });
 
+$("chip-follow").addEventListener("click", async () => {
+  const asOf = $("as-of").hidden ? "" : $("as-of").value;
+  try {
+    await api("/api/followups", "POST", asOf ? { as_of: asOf } : {});
+    follow = true;
+    toast(asOf ? `Following up as of ${asOf}: bills, claims, renewals and approvals.` : "Following up on bills, claims, renewals and approvals.");
+  } catch (err) { toast(err.message, true); }
+  refresh();
+});
+
 $("chip-mail").addEventListener("click", async () => {
   try {
     const m = await api("/api/mail/check", "POST");
@@ -530,7 +558,7 @@ function connect() {
       const node = eventNode(e, true);
       if (node) { $("timeline").append(node); node.scrollIntoView({ block: "nearest" }); }
       renderStages();
-      if (e.type === "validation_finished" || e.type === "llm_call_finished") renderFacts();
+      if (e.type === "validation_finished" || e.type === "llm_call_finished" || e.type === "follow_up_started") renderFacts();
       if (e.type === "run_finished") select(e.run_id, false);
     }
     if (["run_started", "run_finished", "approval_requested", "approved_action_started", "stage"].includes(e.type)) refresh();

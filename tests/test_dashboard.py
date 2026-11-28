@@ -85,6 +85,33 @@ def test_demo_runs_and_approval_can_be_given_from_the_page(settings, home):
         else:
             raise AssertionError("approved payment did not run")
 
+        # Every run says how many steps Hearth took and how many needed a person.
+        state = client.get("/api/state").json()
+        docs = [r for r in state["runs"] if r["kind"] != "approved_action"]
+        assert all(r["steps"] >= 5 and r["human"] == 0 for r in docs), docs
+        approved = next(r for r in state["runs"] if r["kind"] == "approved_action")
+        assert approved["human"] >= 1, "the approval itself is counted as a human step"
+        assert state["totals"]["steps"] > state["totals"]["human_steps"] >= 1
+
+        # Follow up now, as if it were a week before the renewals.
+        assert client.post("/api/followups", json={}).status_code == 403, "token required"
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            res = client.post("/api/followups", json={"as_of": "2027-01-03"}, headers=token)
+            if res.status_code == 200:
+                break
+            time.sleep(0.3)  # the hourly loop may be busy for a moment
+        assert res.json() == {"started": True, "as_of": "2027-01-03"}
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            follow = [
+                r for r in client.get("/api/state").json()["runs"] if r["kind"] == "follow_up"
+            ]
+            if len(follow) >= 2 and all(r["status"] != "running" for r in follow):
+                break
+            time.sleep(0.3)
+        assert sorted(r["status"] for r in follow) == ["needs_human", "needs_human"], follow
+
 
 def test_dropping_a_document_puts_it_in_the_inbox(settings, home):
     import base64

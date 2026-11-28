@@ -68,6 +68,10 @@
               <div class="chips">
                 <button class="chip" id="chip-demo"><span data-icon="bolt"></span>Run demo</button>
                 <button class="chip" id="chip-mail" hidden><span data-icon="mail"></span>Check mail now</button>
+                <span class="chip-group">
+                  <button class="chip" id="chip-follow"><span data-icon="clock"></span>Follow up now</button>
+                  <input type="date" class="chip-date" id="as-of" title="Sandbox only: follow up as if it were this day" aria-label="Follow up as of">
+                </span>
                 <button class="chip" data-go="approvals"><span data-icon="check"></span>Approvals</button>
                 <button class="chip" data-go="brief"><span data-icon="file"></span>The brief</button>
                 <button class="chip" data-go="safety"><span data-icon="shield"></span>Audit trail</button>
@@ -104,7 +108,7 @@
 
           <div class="stat-cards">
             <button class="stat" data-go="approvals"><span class="stat-ico violet" data-icon="check"></span><span class="stat-body"><b id="c-needs">0</b><span>Waiting for your approval</span></span><span class="chev" data-icon="chevron"></span></button>
-            <button class="stat" data-go="runs"><span class="stat-ico green" data-icon="done"></span><span class="stat-body"><b id="c-done">0</b><span>Handled on its own</span></span><span class="chev" data-icon="chevron"></span></button>
+            <button class="stat" data-go="runs"><span class="stat-ico green" data-icon="done"></span><span class="stat-body"><b id="c-done">0</b><span>Handled on its own</span><small id="c-steps" class="stat-sub"></small></span><span class="chev" data-icon="chevron"></span></button>
             <button class="stat" data-go="brief"><span class="stat-ico amber" data-icon="alert"></span><span class="stat-body"><b id="c-human">0</b><span>Need a person to check</span></span><span class="chev" data-icon="chevron"></span></button>
             <button class="stat" data-go="safety"><span class="stat-ico rose" data-icon="shield"></span><span class="stat-body"><b id="c-blocked">0</b><span>Hidden or blocked</span></span><span class="chev" data-icon="chevron"></span></button>
           </div>

@@ -123,6 +123,8 @@ class Settings:
     smtp_port: int = 465
     smtp_user: str | None = None
     household_email: str | None = None
+    # Backup model when the configured one is down. Empty: the other role's model.
+    model_fallback: str | None = None
     mail_poll_minutes: int = 10
     imap_password: str | None = field(default=None, repr=False)
     smtp_password: str | None = field(default=None, repr=False)
@@ -274,6 +276,7 @@ def load_settings(home: Path | None = None) -> Settings:
         llm_api_key=(env(preset.key_env) if preset.key_env else None) or None,
         approval_secret=env("HEARTH_APPROVAL_SECRET") or None,
         hearth_mode=hearth_mode,
+        model_fallback=env("HEARTH_MODEL_FALLBACK") or None,
         household_dir=_path(root, env("HEARTH_HOUSEHOLD_DIR")),
         imap_host=env("HEARTH_IMAP_HOST") or "imap.gmail.com",
         imap_user=env("HEARTH_IMAP_USER") or None,
@@ -313,3 +316,15 @@ def with_fresh_mail(settings: Settings) -> Settings:
         smtp_password=val("HEARTH_SMTP_PASSWORD") or imap_password,
         household_email=val("HEARTH_HOUSEHOLD_EMAIL") or smtp_user,
     )
+
+
+def fallback_models(settings: Settings, model: str) -> list[str]:
+    """Models to try, in order, when `model` is down. On Groq the free-tier limits are
+    per model, so the planner's and the extractor's models back each other up."""
+    candidates = [settings.model_fallback] if settings.model_fallback else []
+    candidates += [settings.model_planner, settings.model_extractor]
+    out: list[str] = []
+    for m in candidates:
+        if m and m != model and m not in out:
+            out.append(m)
+    return out[:1] if not settings.model_fallback else out[:2]

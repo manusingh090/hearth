@@ -12,8 +12,8 @@ from __future__ import annotations
 import asyncio
 import time
 import traceback
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ from hearth.agent.case import build_case
 from hearth.agent.planner import run_batch_planner, run_planner
 from hearth.agent.verify import verify
 from hearth.clock import iso, utcnow
+from hearth.config import fallback_models
 from hearth.connectors.mail import Mailer
 from hearth.extract.extractor import extract
 from hearth.household import Household
@@ -28,7 +29,7 @@ from hearth.intake import IntakeError, IntakeResult, Kind, ingest
 from hearth.intake.csvparse import CsvDoc
 from hearth.intake.transcript import Transcript
 from hearth.ledger import Ledger
-from hearth.llm import LLMError, LLMRequest, LLMResult, Provider, Session
+from hearth.llm import LLMError, LLMRequest, LLMResult, LLMUnavailable, Provider, Session
 from hearth.policy.limits import LimitExceeded
 from hearth.runtime.cost import PriceTable
 from hearth.runtime.events import Actor
@@ -43,6 +44,10 @@ from hearth.validate.call import analyse_call
 from hearth.validate.common import Finding, set_currency
 from hearth.validate.filed import analyse_filed
 from hearth.validate.renewal import analyse_renewal
+
+# When the model is down, a document is tried again after these many minutes, then left
+# for a person (`hearth run <file>`, or a dashboard restart, tries again).
+RETRY_AFTER_MIN = (5, 15, 60, 240)
 
 
 @dataclass
@@ -139,7 +144,26 @@ class Hearth:
                 messages=len(req.messages),
                 tools=len(req.tools),
             )
-            result = await ctx.kill.run_guarded(session.complete(purpose, req))
+            try:
+                result = await ctx.kill.run_guarded(session.complete(purpose, req))
+            except LLMUnavailable as exc:
+                # The model is down (rate limit, quota, outage): try the backup model once,
+                # and say so in the trace. Replays have no backup recordings.
+                backups = (
+                    [] if session.mode == "replay" else fallback_models(self.settings, req.model)
+                )
+                if not backups:
+                    raise
+                ctx.emit(
+                    "llm_fallback",
+                    Actor.CODE,
+                    purpose=purpose,
+                    model=req.model,
+                    fallback=backups[0],
+                    error=str(exc)[:300],
+                )
+                req = replace(req, model=backups[0])
+                result = await ctx.kill.run_guarded(session.complete(purpose, req))
             tokens = result.usage.get("input_tokens", 0) + result.usage.get("output_tokens", 0)
             cost = self.prices.cost_usd(result.model or req.model, result.usage)
             ctx.artifacts["cost_usd"] = ctx.artifacts.get("cost_usd", 0.0) + cost
@@ -183,9 +207,15 @@ class Hearth:
             ctx.emit("duplicate_document", first_run_id=seen[0])
             ctx.finish(RunStatus.DONE, f"already handled in {seen[0]}; skipped")
             return self._summary(ctx, path, "duplicate", started)
+        earlier = self.services.conn.execute(
+            "SELECT run_id, attempts FROM paused WHERE sha256 = ?", (intake.sha256,)
+        ).fetchone()
+        if earlier:
+            ctx.emit("retrying_paused_document", previous_run=earlier[0], attempt=earlier[1] + 1)
 
         watcher = asyncio.create_task(self.services.kill.watch())
         doc_type = "unknown"
+        paused = False
         try:
             doc_type = await self._run(ctx, intake)
         except Killed as exc:
@@ -193,12 +223,28 @@ class Hearth:
             ctx.finish(RunStatus.KILLED, f"stopped by the kill switch: {exc}")
         except LLMError as exc:
             ctx.emit("llm_unavailable", error=str(exc))
+            when = (
+                self._pause(intake.sha256, path, ctx.run_id, exc)
+                if isinstance(exc, LLMUnavailable)
+                else None
+            )
+            paused = isinstance(exc, LLMUnavailable)
+            later = (
+                f" It will try again by itself at {when:%H:%M} UTC."
+                if when
+                else (
+                    " It tried several times; run it again with `hearth run` when the model"
+                    " is back."
+                    if paused
+                    else ""
+                )
+            )
             self.ledger.add_brief_item(
                 ctx.run_id,
                 "action_needed",
                 "warn",
                 f"Could not finish {path.name}",
-                f"Hearth stopped safely: {exc}",
+                f"Hearth stopped safely: {exc}.{later}",
             )
             ctx.finish(RunStatus.NEEDS_HUMAN, f"model unavailable: {exc}")
         except LimitExceeded as exc:
@@ -213,7 +259,9 @@ class Hearth:
             ctx.finish(RunStatus.FAILED, f"internal error: {type(exc).__name__}: {exc}")
         finally:
             watcher.cancel()
-            if ctx.status is not RunStatus.KILLED:
+            if earlier and not paused and ctx.status is not RunStatus.KILLED:
+                self._unpause(intake.sha256, ctx.run_id)
+            if ctx.status is not RunStatus.KILLED and not paused:
                 self.services.conn.execute(
                     "INSERT OR IGNORE INTO documents (sha256, path, first_run_id, seen_at)"
                     " VALUES (?, ?, ?, ?)",
@@ -231,6 +279,70 @@ class Hearth:
         result = await self.services.executor.call(ctx, "notify_household", {})
         if not result.ok:
             ctx.emit("household_notify_failed", Actor.CODE, error=result.error)
+
+    # --- documents waiting for the model -------------------------------------------------
+
+    def _pause(self, sha: str, path: Path, run_id: str, error: Exception) -> datetime | None:
+        """Remember a document the model could not handle now. Returns when it will be
+        tried again, or None after the last attempt."""
+        conn = self.services.conn
+        row = conn.execute("SELECT attempts FROM paused WHERE sha256 = ?", (sha,)).fetchone()
+        attempts = (row[0] if row else 0) + 1
+        when = (
+            utcnow() + timedelta(minutes=RETRY_AFTER_MIN[attempts - 1])
+            if attempts <= len(RETRY_AFTER_MIN)
+            else None
+        )
+        conn.execute(
+            "INSERT INTO paused (sha256, path, run_id, attempts, next_at, status, error)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sha256) DO UPDATE SET path = excluded.path,"
+            " run_id = excluded.run_id, attempts = excluded.attempts, next_at = excluded.next_at,"
+            " status = excluded.status, error = excluded.error",
+            (
+                sha,
+                Path(path).resolve().as_posix(),
+                run_id,
+                attempts,
+                iso(when) if when else None,
+                "waiting" if when else "gave_up",
+                str(error)[:300],
+            ),
+        )
+        return when
+
+    def _unpause(self, sha: str, run_id: str) -> None:
+        conn = self.services.conn
+        stale = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM runs WHERE doc_sha256 = ? AND id != ? AND reason LIKE"
+                " 'model unavailable%'",
+                (sha, run_id),
+            )
+        ]
+        self.ledger.resolve_brief(stale, f"Finished later, by itself, in {run_id}.")
+        conn.execute("UPDATE paused SET status = 'done', next_at = NULL WHERE sha256 = ?", (sha,))
+
+    async def retry_paused(self, now: datetime | None = None) -> list[RunSummary]:
+        """Try again the documents the model could not handle earlier, once it is their turn."""
+        now = now or utcnow()
+        rows = self.services.conn.execute(
+            "SELECT sha256, path FROM paused WHERE status = 'waiting' AND next_at <= ?"
+            " ORDER BY next_at",
+            (iso(now),),
+        ).fetchall()
+        out = []
+        for sha, raw in rows:
+            if self.services.kill.engaged():
+                break
+            path = Path(raw)
+            if not path.exists():
+                self.services.conn.execute(
+                    "UPDATE paused SET status = 'gone', next_at = NULL WHERE sha256 = ?", (sha,)
+                )
+                continue
+            out.append(await self.process(path))
+        return out
 
     async def follow_up(self, today: date | None = None) -> list[RunSummary]:
         """Act on what is due in the ledger (see agent/followup.py)."""

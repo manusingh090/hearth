@@ -298,3 +298,10 @@ button:focus-visible, .composer:focus-within { outline: 3px solid rgba(109, 74, 
   .hero-art { display: none; }
   .runs-grid, .stat-cards, .safeguards.wide { grid-template-columns: 1fr; }
 }
+
+/* steps taken with no human, follow-ups */
+.stat-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.chip-group { display: inline-flex; align-items: center; gap: 6px; }
+.chip-date { border: 0; border-radius: 999px; padding: 8px 10px; font: inherit; font-size: 13px; background: rgba(255,255,255,.16); color: inherit; color-scheme: dark; }
+.chip-date[hidden] { display: none; }
+[hidden] { display: none !important; }
