@@ -139,6 +139,33 @@ def _rule_ready(hearth: Hearth, bill: dict[str, Any], pending: list[Any], today:
     return None
 
 
+def _rule_pay_item(approval: Any, bill: dict[str, Any], name: str, account: Any) -> FollowUp:
+    return FollowUp(
+        f"rule_pay:{approval.id}",
+        "rule_pay",
+        f"Pay {name} under your standing rule",
+        account,
+        [_finish("done", f"{name} bill paid under a standing rule")],
+        "done",
+        {"approval_id": approval.id, "bill_id": bill["id"]},
+    )
+
+
+async def pay_now_under_rule(hearth: Hearth, approval_id: str) -> list[RunSummary]:
+    """Right after a person makes a rule from a waiting bill: check it now, not at the next
+    hourly follow-up. The same checks and the same run as the follow-up."""
+    approval = hearth.services.approvals.get(approval_id)
+    if approval.status != "pending" or approval.tool != "bank_pay_bill":
+        return []
+    for bill in hearth.ledger.rows("bills", "run_id = ? AND status = 'due'", (approval.run_id,)):
+        if _rule_ready(hearth, bill, [approval], hearth.today()) is None:
+            continue
+        account = hearth.household.get(bill.get("account_key") or "")
+        name = account.display if account else (bill.get("supplier") or "a supplier")
+        return await run_follow_ups(hearth, items=[_rule_pay_item(approval, bill, name, account)])
+    return []
+
+
 def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
     ledger, approvals = hearth.ledger, hearth.services.approvals
     done = ledger.follow_up_keys()
@@ -181,17 +208,7 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
             continue
         ready = _rule_ready(hearth, bill, pending, today)
         if ready is not None:
-            add(
-                FollowUp(
-                    f"rule_pay:{ready.id}",
-                    "rule_pay",
-                    f"Pay {name} under your standing rule",
-                    account,
-                    [_finish("done", f"{name} bill paid under a standing rule")],
-                    "done",
-                    {"approval_id": ready.id, "bill_id": bill["id"]},
-                )
-            )
+            add(_rule_pay_item(ready, bill, name, account))
             continue
         due = _date(bill.get("due_date"))
         if due is None:
@@ -544,12 +561,14 @@ def _verify(hearth: Hearth, item: FollowUp, ctx: RunContext, results: list[Any])
     return problems
 
 
-async def run_follow_ups(hearth: Hearth, today: date | None = None) -> list[RunSummary]:
+async def run_follow_ups(
+    hearth: Hearth, today: date | None = None, items: list[FollowUp] | None = None
+) -> list[RunSummary]:
     from hearth.agent.runner import RunSummary
 
     today = today or hearth.today()
     summaries: list[RunSummary] = []
-    for item in find_follow_ups(hearth, today):
+    for item in items if items is not None else find_follow_ups(hearth, today):
         if hearth.services.kill.engaged():
             break
         started = utcnow()

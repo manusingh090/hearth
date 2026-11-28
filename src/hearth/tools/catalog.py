@@ -485,7 +485,14 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
             display=display,
         )
         out = {"approval_id": approval.id, "status": approval.status, "what": display}
+        undo, why = False, ""
         if svc.autonomy is not None and svc.autonomy.undo_window("outbox_send"):
+            from hearth.agent.undo import undo_gate
+
+            undo, why = undo_gate(env.hearth, ctx)
+            if not undo:
+                ctx.emit("undo_window_skipped", Actor.POLICY, approval_id=approval.id, reason=why)
+        if undo:
             from hearth.agent.undo import schedule
 
             when = schedule(svc.conn, approval.id, ctx.run_id)

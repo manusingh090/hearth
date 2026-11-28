@@ -23,5 +23,6 @@ def test_levels_floors_and_defaults(tmp_path):
 def test_the_shipped_config(settings):
     a = Autonomy.load(settings.config_dir / "autonomy.toml")
     assert a.problems == []
-    assert a.level("bank_pay_bill") == "L2" and a.level("outbox_send") == "L3"
+    assert a.level("bank_pay_bill") == "L2" and a.level("outbox_send") == "L1"
+    assert a.level("portal_confirm_switch") == "L3"
     assert {r["tool"] for r in a.describe()} >= {"bank_pay_bill", "outbox_send"}

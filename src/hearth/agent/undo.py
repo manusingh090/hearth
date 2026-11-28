@@ -79,3 +79,32 @@ async def send_due(hearth: Hearth, now: datetime | None = None) -> list[dict[str
         )
         out.append(result)
     return out
+
+
+def undo_gate(hearth: Hearth, ctx: Any) -> tuple[bool, str]:
+    """May this email wait out the undo window, or must a person approve it?
+
+    Yes when the text was written by code (a follow-up's chase), or when the document it
+    answers passed the provenance gate and Hearth's checks found nothing wrong. Anything
+    else is asked for, every time, as at L3."""
+    from hearth.agent.autopilot import SCHEMA as PROVENANCE
+    from hearth.agent.followup import FollowUp
+
+    analysis = ctx.artifacts.get("analysis")
+    if isinstance(analysis, FollowUp):
+        return True, "written by Hearth's code (a follow-up)"
+    conn = hearth.services.conn
+    conn.executescript(PROVENANCE)
+    row = conn.execute("SELECT ok, reasons FROM provenance WHERE run_id = ?", (ctx.run_id,))
+    found = row.fetchone()
+    if found is None or not found[0]:
+        why = (found[1] if found else "") or "not checked"
+        return False, f"where the document came from is not certain ({why})"
+    problems = [
+        f.message
+        for f in getattr(analysis, "findings", [])
+        if getattr(f, "severity", "info") in ("warn", "error", "high")
+    ]
+    if problems:
+        return False, "Hearth's checks found: " + "; ".join(problems[:3])
+    return True, "the document's origin and figures checked out"

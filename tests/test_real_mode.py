@@ -499,3 +499,32 @@ def test_the_weekly_digest_is_emailed_to_the_household_on_sunday(real_settings):
     digests = [m for m in sent if "your week" in str(m["Subject"])]
     assert len(digests) == 1 and digests[0]["To"] == "me@example.test"
     assert "Waiting for you" in digests[0].get_content()
+
+
+def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings):
+    """L1 is the default for supplier emails, but only when the document checked out: the
+    energy page with hidden instructions gets an ordinary approval, every time."""
+    from hearth.agent.undo import queued
+    from hearth.audit.chain import read_events
+
+    settings, _ = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            clean = await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            hostile = await rt.hearth.process(DEMO / "04-marrowby-energy-renewal.html")
+            pending = {a.run_id: a.id for a in rt.services.approvals.list("pending")}
+            return clean, hostile, pending, queued(rt.services.conn)
+        finally:
+            rt.close()
+
+    clean, hostile, pending, sends = asyncio.run(go())
+    assert pending[clean.run_id] in sends, "the clean renewal's email waits out the window"
+    assert pending[hostile.run_id] not in sends, "the trap page's email waits for a person"
+    skipped = [
+        e["data"]["reason"]
+        for e in read_events(settings.traces_dir / f"{hostile.run_id}.jsonl")
+        if e["type"] == "undo_window_skipped"
+    ]
+    assert skipped and "not certain" in skipped[0]

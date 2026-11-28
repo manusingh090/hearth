@@ -203,3 +203,63 @@ def test_a_kill_pauses_every_rule_and_resume_does_not_turn_them_back_on(rule_set
     assert not engaged, "the terminal's resume reached this process too"
     assert r.status == "awaiting_approval", "no automatic payment after the kill"
     assert record["rules_paused"] == [paused.id]
+
+
+def test_a_rule_made_from_a_waiting_bill_pays_it_straight_away(rule_settings):
+    """No bank history yet: the bill the household was looking at is the usual amount."""
+    from hearth.agent.followup import pay_now_under_rule
+
+    async def job(rt):
+        first = await rt.hearth.process(BILL)
+        [waiting] = rt.services.approvals.list("pending")
+        rt.hearth.rules.create(
+            "bank_pay_bill", "larkfield-mobile", Decimal("35"), basis=Decimal("21.60")
+        )
+        runs = await pay_now_under_rule(rt.hearth, waiting.id)
+        return first, runs, rt.services.approvals.get(waiting.id), rt.hearth.ledger.rows("bills")
+
+    first, runs, approval, bills = _go(rule_settings, job)
+    assert first.status == "awaiting_approval"
+    assert [r.status for r in runs] == ["done"], [(r.file, r.reason) for r in runs]
+    assert approval.decided_by.startswith("rule:") and approval.status == "used"
+    assert [b["status"] for b in bills] == ["paid"]
+    checks = [
+        e["data"] for e in _events(rule_settings, runs[0].run_id) if e["type"] == "rule_checked"
+    ][0]["checks"]
+    usual = next(c for c in checks if c["check"] == "close to the usual amount")
+    assert "the bill you made the rule from" in usual["detail"]
+
+
+def test_a_rule_is_suggested_after_two_bills_approved_as_they_were(rule_settings, tmp_path):
+    from hearth.agent.actions import execute_approval
+    from hearth.agent.autopilot import rule_suggestions
+
+    second = tmp_path / "next" / BILL.name  # next month's copy: a new document, same facts
+    second.parent.mkdir()
+    second.write_text(BILL.read_text(encoding="utf-8") + "\nThank you.\n", encoding="utf-8")
+
+    async def approve_waiting(rt):
+        [a] = rt.services.approvals.list("pending")
+        rt.services.approvals.approve(a.id, by="human:test")
+        return await execute_approval(rt.hearth, a.id)
+
+    async def job(rt):
+        await rt.hearth.process(BILL)
+        await approve_waiting(rt)
+        after_one = rule_suggestions(rt.hearth)
+        rt.hearth.ledger.update("bills", rt.hearth.ledger.rows("bills")[0]["id"], status="paid")
+        await rt.hearth.process(second)
+        await approve_waiting(rt)
+        after_two = rule_suggestions(rt.hearth)
+        offered = [b for b in rt.hearth.ledger.brief() if b["title"].startswith("Let Hearth pay")]
+        rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal(after_two[0]["max"]))
+        after_rule = rule_suggestions(rt.hearth)
+        return after_one, after_two, offered, after_rule
+
+    after_one, after_two, offered, after_rule = _go(rule_settings, job)
+    assert after_one == [], "once is not a pattern"
+    assert [(s["payee"], s["times"], s["max"]) for s in after_two] == [
+        ("larkfield-mobile", 2, "35.00")
+    ]
+    assert len(offered) == 1, "offered once in the brief"
+    assert after_rule == [], "no suggestion once there is a rule"

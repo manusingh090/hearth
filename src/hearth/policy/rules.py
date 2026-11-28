@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS rules (
     id TEXT PRIMARY KEY, action TEXT NOT NULL, payee TEXT NOT NULL, max_pence INTEGER NOT NULL,
     within_pct INTEGER NOT NULL, once_per_cycle INTEGER NOT NULL, created_at TEXT NOT NULL,
     created_by TEXT NOT NULL, expires_at TEXT NOT NULL, sig TEXT NOT NULL,
-    status TEXT NOT NULL, status_at TEXT, status_by TEXT
+    status TEXT NOT NULL, status_at TEXT, status_by TEXT, basis_pence INTEGER
 );
 CREATE TABLE IF NOT EXISTS rule_uses (
     id TEXT PRIMARY KEY, rule_id TEXT NOT NULL, approval_id TEXT, run_id TEXT,
@@ -87,11 +87,16 @@ class Rule:
     status: str
     status_at: str | None = None
     status_by: str | None = None
+    # The bill the household was looking at when it made the rule: the first "usual
+    # amount" for a payee with no payment history yet.
+    basis_pence: int | None = None
 
     def signed_fields(self) -> dict[str, Any]:
         d = asdict(self)
         for k in ("sig", "status", "status_at", "status_by"):
             d.pop(k)
+        if d["basis_pence"] is None:  # rules made before there was a basis
+            d.pop("basis_pence")
         return d
 
     def describe(self, display: str | None = None) -> str:
@@ -127,6 +132,8 @@ class RuleStore:
         self._now = now
         self._lock = threading.Lock()
         conn.executescript(SCHEMA)
+        if "basis_pence" not in {r[1] for r in conn.execute("PRAGMA table_info(rules)")}:
+            conn.execute("ALTER TABLE rules ADD COLUMN basis_pence INTEGER")
 
     # --- signing ----------------------------------------------------------------------
 
@@ -151,6 +158,7 @@ class RuleStore:
         once_per_cycle: bool = True,
         days: int = 365,
         by: str = "human",
+        basis: Decimal | None = None,
     ) -> Rule:
         if action not in RULE_ACTIONS:
             raise RuleError(f"standing rules cover {', '.join(RULE_ACTIONS)} only")
@@ -177,12 +185,14 @@ class RuleStore:
             "created_by": by,
             "expires_at": iso(now + timedelta(days=int(days))),
         }
+        if basis is not None:
+            fields["basis_pence"] = int((Decimal(str(basis)) * 100).to_integral_value())
         sig = self._sign(fields)
         with self._lock:
             self._conn.execute(
                 "INSERT INTO rules (id, action, payee, max_pence, within_pct, once_per_cycle,"
-                " created_at, created_by, expires_at, sig, status) VALUES"
-                " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
+                " created_at, created_by, expires_at, sig, status, basis_pence) VALUES"
+                " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)",
                 (
                     fields["id"],
                     action,
@@ -194,6 +204,7 @@ class RuleStore:
                     by,
                     fields["expires_at"],
                     sig,
+                    fields.get("basis_pence"),
                 ),
             )
         return self.get(fields["id"])

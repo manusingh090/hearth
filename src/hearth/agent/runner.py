@@ -34,7 +34,7 @@ from hearth.extract.schemas import (
     ReplyFacts,
     TravelFacts,
 )
-from hearth.household import Household
+from hearth.household import Account, Household
 from hearth.intake import IntakeError, IntakeResult, Kind, ingest
 from hearth.intake.csvparse import CsvDoc
 from hearth.intake.eml import EmailDoc
@@ -577,7 +577,7 @@ class Hearth:
         else:
             analysis = analyse_filed(intake, withheld)
         ctx.artifacts["analysis"] = analysis
-        if doc_type == "bill" and getattr(analysis, "account", None) is not None:
+        if isinstance(getattr(analysis, "account", None), Account):
             from hearth.agent.autopilot import save_provenance
 
             origin = check_provenance(intake, analysis.account)

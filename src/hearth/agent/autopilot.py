@@ -96,6 +96,61 @@ def past_payments(hearth: Hearth, payee: str, before: date) -> list[Decimal]:
     return [Decimal(-r["amount_pence"]) / 100 for r in rows[-3:]]
 
 
+def paid_bills(hearth: Hearth, payee: str, not_run: str) -> list[Decimal]:
+    """The last three bills to this payee that were paid (with your approval or a rule's)."""
+    rows = hearth.ledger.rows(
+        "bills",
+        "status = 'paid' AND account_key = ? AND run_id != ? AND printed_total_pence > 0",
+        (payee, not_run),
+    )
+    rows.sort(key=lambda r: r["due_date"] or "")
+    return [Decimal(r["printed_total_pence"]) / 100 for r in rows[-3:]]
+
+
+SUGGEST_AFTER = 2  # bills from one payee approved by a person, as they were
+
+
+def suggested_max(amounts: list[Decimal], cap: Decimal) -> Decimal:
+    """Room for normal ups and downs: half as much again as the largest, rounded up to 5."""
+    from decimal import ROUND_CEILING
+
+    most = (max(amounts) * Decimal("1.5") / 5).to_integral_value(ROUND_CEILING) * 5
+    return min(most, cap)
+
+
+def rule_suggestions(hearth: Hearth) -> list[dict[str, Any]]:
+    """Payees whose bills a person approved, unchanged, at least twice, and that have no
+    rule yet: Hearth offers a standing rule. It only offers; a person makes it."""
+    paid: dict[str, list[Decimal]] = {}
+    for a in hearth.services.approvals.list("used"):
+        if a.tool == "bank_pay_bill" and (a.decided_by or "").startswith("human"):
+            paid.setdefault(str(a.args.get("payee")), []).append(Decimal(str(a.args["amount"])))
+    ruled = {r.payee for r in hearth.rules.list() if r.status in ("active", "suspended")}
+    dismissed = hearth.ledger.follow_up_keys()
+    out = []
+    for payee, amounts in paid.items():
+        account = hearth.household.get(payee)
+        if (
+            len(amounts) < SUGGEST_AFTER
+            or payee in ruled
+            or f"rule_suggestion_dismissed:{payee}" in dismissed
+            or account is None
+        ):
+            continue
+        most = suggested_max(amounts, hearth.services.limits.max_single_payment)
+        out.append(
+            {
+                "payee": payee,
+                "display": account.display,
+                "times": len(amounts),
+                "amounts": [f"{x:.2f}" for x in amounts],
+                "max": f"{most:.2f}",
+                "basis": f"{amounts[-1]:.2f}",
+            }
+        )
+    return out
+
+
 def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
     from hearth.agent.followup import bank_payment
 
@@ -135,14 +190,19 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
         pence <= rule.max_pence,
         f"{amount} is over the rule's {rule.max_pence / 100:.2f}",
     )
-    history = past_payments(hearth, payee, today)
+    history, source = past_payments(hearth, payee, today), "bank payments"
+    if not history:
+        history, source = paid_bills(hearth, payee, approval.run_id), "bills you paid"
+    if not history and rule.basis_pence:
+        history, source = [Decimal(rule.basis_pence) / 100], "the bill you made the rule from"
     if history:
         usual = sum(history, Decimal("0")) / len(history)
         off = abs(amount - usual) / usual * 100 if usual else Decimal("100")
         result.add(
             "close to the usual amount",
             off <= rule.within_pct,
-            f"{amount} is {off:.0f}% from the usual {usual:.2f} (rule allows {rule.within_pct}%)",
+            f"{amount} is {off:.0f}% from the usual {usual:.2f}, from {source}"
+            f" (rule allows {rule.within_pct}%)",
         )
     else:
         result.add("close to the usual amount", False, "no past payments to compare with")

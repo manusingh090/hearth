@@ -221,6 +221,10 @@ function describe(e) {
       return { i: "check", text: `Approved by standing rule ${d.rule_id}`, sub: d.rule, cls: "approval" };
     case "rule_action_finished":
       return { i: d.ok ? "done" : "alert", text: d.ok ? "Paid under the standing rule" : "Could not finish under the rule", sub: d.error || d.action_run, cls: d.ok ? "good" : "warn" };
+    case "undo_window":
+      return { i: "clock", text: `Sends by itself at ${time(d.sends_at)} unless you cancel it`, sub: "Undo window (L1): the email's origin and figures checked out", cls: "approval" };
+    case "undo_window_skipped":
+      return { i: "hand", text: "No undo window: this email waits for you", sub: d.reason };
     case "tripwire":
       return { i: "stop", text: `Automatic stop: ${d.kind.replace("_", " ")}`, sub: d.detail, cls: "bad" };
     default:
@@ -332,6 +336,8 @@ function renderNeeds() {
   const rest = todo.length - overdue;
   if (rest) add("alert", `${rest} thing${rest > 1 ? "s" : ""} to check`, "brief", "warn");
   if ((state.rules || []).some((r) => r.status === "suspended")) add("shield", "Standing rules paused", "safety", "warn");
+  const offers = (state.rule_suggestions || []).length;
+  if (offers) add("sparkle", `${offers} rule suggestion${offers > 1 ? "s" : ""}`, "approvals");
   const strip = $("needs-strip");
   strip.replaceChildren(el("span", { class: "needs-label" }, chips.length ? "Needs you" : "Nothing needs you"),
     ...(chips.length ? chips : [el("span", { class: "need calm" }, icon("done"), "Hearth is watching; it tells you when something does")]));
@@ -415,15 +421,22 @@ async function answerQuestion(id, choice) {
 function renderApprovals() {
   const items = state.approvals;
   const asks = (state.questions || []).map(renderQuestion);
-  if (!items.length && !asks.length) {
+  if (!items.length && !asks.length && !(state.rule_suggestions || []).length) {
     $("approvals").replaceChildren(el("section", { class: "panel" }, el("p", { class: "empty" }, "Nothing is waiting. When Hearth wants to pay, confirm a switch or send a message, it stops here first.")));
     return;
   }
   const label = { portal_confirm_switch: ["refresh", "Confirm a switch"], bank_pay_bill: ["card", "Pay a bill"], outbox_send: ["arrow", "Send an email"] };
+  const offers = (state.rule_suggestions || []).map((s) => el("section", { class: "panel approval offer" },
+    el("span", { class: "a-tool" }, icon("sparkle"), "A suggestion"),
+    el("p", { class: "a-what" }, `Let Hearth pay ${s.display} by itself?`),
+    el("p", { class: "a-why" }, `You approved ${s.display}'s bill ${s.times} times as it was (${s.amounts.join(", ")}). A standing rule lets Hearth pay it when it is within 25% of that, up to ${s.max}, once a billing cycle, for a year. Every check still runs; you can revoke it any time.`),
+    el("div", { class: "a-row" },
+      el("button", { class: "btn primary", onclick: () => ruleFromSuggestion(s) }, "Make the rule"),
+      el("button", { class: "btn", onclick: () => dismissSuggestion(s) }, "No thanks"))));
   const batch = items.length > 1 ? [el("section", { class: "panel approval-batch" },
     el("p", {}, `${items.length} actions are waiting. Approving them all still approves each one on its own, for exactly what is shown.`),
     el("button", { class: "btn primary", onclick: () => approveAll(items) }, `Approve all ${items.length}`))] : [];
-  $("approvals").replaceChildren(...asks, ...batch, ...items.map((a) => {
+  $("approvals").replaceChildren(...asks, ...offers, ...batch, ...items.map((a) => {
     const [ic, what] = label[a.tool] || ["hand", a.tool];
     return el("section", { class: "panel approval" },
       el("span", { class: "a-tool" }, icon(ic), what),
@@ -448,11 +461,26 @@ async function approveAll(items) {
   refresh();
 }
 
+async function ruleFromSuggestion(s) {
+  try {
+    const r = await api("/api/rules", "POST", { payee: s.payee, max: s.max, basis: s.basis });
+    toast("Rule made: " + r.rule.text + ".");
+  } catch (err) { toast(err.message, true); }
+  refresh();
+}
+
+async function dismissSuggestion(s) {
+  try { await api(`/api/rule-suggestions/${s.payee}/dismiss`, "POST"); toast("Fine. Hearth won't suggest it again."); }
+  catch (err) { toast(err.message, true); }
+  refresh();
+}
+
 async function ruleFrom(a) {
   if (!window.confirm(`Make a standing rule for ${a.args.payee}?\n\nHearth will pay this payee's bills by itself when every check passes: amount close to what you usually pay, at most half as much again as this one, once a billing cycle, for a year. You can revoke it on the Safety page at any time.`)) return;
   try {
     const r = await api("/api/rules", "POST", { approval_id: a.id });
-    toast("Rule made: " + r.rule.text + ". Hearth checks the waiting bill at the next follow-up.");
+    toast("Rule made: " + r.rule.text + ". Hearth is checking the waiting bill against it now.");
+    follow = true;
   } catch (err) { toast(err.message, true); }
   refresh();
 }

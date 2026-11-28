@@ -42,9 +42,9 @@ None of the 20 Trap Pack files trips one (no policy denial occurs in those runs)
 | Level | Meaning | Shipped setting |
 |---|---|---|
 | L0 | Hearth does it | email the household itself; get a switch quote ready |
-| L1 | Hearth does it after a 30-minute undo window you can cancel | (opt-in: `outbox_send = "L1"`) |
+| L1 | Hearth does it after a 30-minute undo window you can cancel | email a supplier, when gated (below) |
 | L2 | Hearth does it only under a standing rule you made; otherwise asks | pay a bill |
-| L3 | Hearth asks you every time | email a supplier; confirm a switch; anything not listed |
+| L3 | Hearth asks you every time | confirm a switch; anything not listed |
 
 Code sets floors the file cannot go below: a payment or a switch is never below L2, a supplier email never below L1. The hard caps (£250 a payment, £500 a day) apply at every level.
 
@@ -55,14 +55,18 @@ Code sets floors the file cannot go below: a payment or a switch is never below 
 3. the **provenance gate**: nothing hidden or injected in the document, no invisible characters or forms; an email must come from the account's registered domain, any Reply-To must match, and if the mail server added `Authentication-Results`, DKIM and SPF must pass and DMARC must not fail (`src/hearth/policy/provenance.py`); a forwarded email never qualifies;
 4. an open bill in the ledger with the same payee, amount and reference;
 5. at most the rule's maximum;
-6. within the rule's percentage of the last three bank payments to this payee (no history: a person decides);
+6. within the rule's percentage of the usual amount: the last three bank payments to this payee, else the last bills you paid, else the bill you made the rule from (none of these: a person decides);
 7. due between today and 45 days from now, and not already paid in the bank;
 8. no other automatic payment to this payee in the last 25 days;
 9. the **spending limits for automatic payments** (`[auto]` in `config/limits.toml`: per payee and per day, week and month). Hitting one pauses every rule and tells the household.
 
 Only then does Hearth approve it itself, recorded as `approved by rule:<id>` with every check in the trace (`rule_checked`, `approved_by_rule`), and run it through the same policy engine, hard caps, tripwires and kill switch as a person's approval. A bill already waiting is paid by a follow-up once a rule covers it. Evidence, live on Groq: [`tests/evidence/04-standing-rule/`](tests/evidence/04-standing-rule/) (0 human steps). Tests: `tests/test_standing_rules.py`.
 
-**Undo window** (L1, opt-in): a supplier email still gets its approval, and sends itself 30 minutes later unless someone denies it ("Cancel" on the dashboard). A denial or the kill switch empties the queue. `test_the_undo_window_sends_later_unless_cancelled`.
+**Undo window** (L1, the default for supplier emails, gated): a supplier email still gets its approval, and sends itself 30 minutes later unless someone denies it ("Cancel" on the dashboard). Only when the text was written by code (a claim chase), or the document it answers passed the provenance gate and Hearth's checks found nothing wrong; otherwise it waits for a person, as at L3, and the trace says why (`undo_window_skipped`). The recipient is always the account's registered address, and the leak check and tripwires still apply. A denial or the kill switch empties the queue. `test_the_undo_window_sends_later_unless_cancelled`, `test_no_undo_window_for_an_email_about_a_doubtful_document`.
+
+**Rules from what you already do.** After you approve the same payee's bill twice, unchanged, Hearth offers a standing rule (a brief item and a card on the Approvals page, "Make the rule" or "No thanks"). It only offers: a person makes every rule. A rule made from a waiting bill checks that bill straight away, and for a payee with no payment history yet, the bill you made the rule from (then bills you paid) is the usual amount. `test_a_rule_is_suggested_after_two_bills_approved_as_they_were`, `test_a_rule_made_from_a_waiting_bill_pays_it_straight_away`.
+
+**Deliberately not covered by rules: switching a plan.** Confirming a switch changes a contract (a fixed term, perhaps exit fees), so a person always confirms it (L3). Hearth does the rest of a renewal on its own.
 
 **Approve all**: several waiting actions approved at once; each is still its own single-use approval for exactly what is shown.
 

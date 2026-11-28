@@ -65,6 +65,8 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
             for row in ledger.rows("bills", "run_id = ? AND status = 'due'", (approval.run_id,)):
                 ledger.update("bills", row["id"], status="paid")
         ledger.add_brief_item(ctx.run_id, "done", "info", "Approved action done", approval.display)
+        if approval.tool == "bank_pay_bill" and not by_rule:
+            _offer_rule(hearth, ctx.run_id, str(approval.args.get("payee")))
         ctx.finish(
             RunStatus.DONE,
             f"ran {approval.tool} under {approval.decided_by}"
@@ -109,3 +111,26 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
         ctx.finish(RunStatus.FAILED, f"{approval.tool} failed: {result.error}")
     ledger.write_brief_markdown(hearth.household.name)
     return {"ok": result.ok, "run_id": ctx.run_id, "result": result.data, "error": result.error}
+
+
+def _offer_rule(hearth: Hearth, run_id: str, payee: str) -> None:
+    """After a person approves the same payee's bill, unchanged, a second time: offer a
+    standing rule once in the brief (the dashboard shows it with a button)."""
+    from hearth.agent.autopilot import rule_suggestions
+
+    key = f"rule_suggested:{payee}"
+    if key in hearth.ledger.follow_up_keys():
+        return
+    for s in rule_suggestions(hearth):
+        if s["payee"] == payee:
+            hearth.ledger.add_brief_item(
+                run_id,
+                "watch",
+                "info",
+                f"Let Hearth pay {s['display']} by itself?",
+                f"You approved {s['display']}'s bill {s['times']} times as it was"
+                f" ({', '.join(s['amounts'])}). A standing rule would let Hearth pay it when"
+                f" it is close to that, up to {s['max']}. Make one on the Approvals page, or"
+                " ignore this.",
+            )
+            hearth.ledger.record_follow_up(key, "rule_suggested", run_id)
