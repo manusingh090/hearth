@@ -314,7 +314,29 @@ function renderShell() {
 
 const stepsText = (r) => r.steps ? ` · ${r.steps} steps, ${r.human ? r.human + " by you" : "0 by you"}` : "";
 
+function renderNeeds() {
+  const chips = [];
+  const add = (ic, text, view, cls = "") => chips.push(el("button", { class: "need " + cls, onclick: () => go(view) }, icon(ic), text));
+  if (state.kill) add("stop", "Everything is stopped: resume when ready", "safety", "bad");
+  const sending = state.approvals.filter((a) => a.sends_at);
+  const asks = state.approvals.length - sending.length;
+  if (asks) add("check", `${asks} approval${asks > 1 ? "s" : ""}`, "approvals");
+  if (sending.length) add("clock", `${sending.length} email${sending.length > 1 ? "s" : ""} sending by ${time(sending[0].sends_at)}`, "approvals");
+  const qs = (state.questions || []).length;
+  if (qs) add("hand", `${qs} question${qs > 1 ? "s" : ""}`, "approvals");
+  const todo = state.brief.filter((b) => b.section === "action_needed" && !/^(Question|Sending at)/.test(b.title));
+  const overdue = todo.filter((b) => /overdue/i.test(b.title)).length;
+  if (overdue) add("alert", `${overdue} overdue bill${overdue > 1 ? "s" : ""}`, "brief", "bad");
+  const rest = todo.length - overdue;
+  if (rest) add("alert", `${rest} thing${rest > 1 ? "s" : ""} to check`, "brief", "warn");
+  if ((state.rules || []).some((r) => r.status === "suspended")) add("shield", "Standing rules paused", "safety", "warn");
+  const strip = $("needs-strip");
+  strip.replaceChildren(el("span", { class: "needs-label" }, chips.length ? "Needs you" : "Nothing needs you"),
+    ...(chips.length ? chips : [el("span", { class: "need calm" }, icon("done"), "Hearth is watching; it tells you when something does")]));
+}
+
 function renderHome() {
+  renderNeeds();
   const first = (state.members && state.members[0] || "").split(" ")[0];
   $("hero-hi").textContent = first ? `Hi ${first}!` : "Hi there!";
   const running = state.runs.find((r) => r.status === "running");
@@ -346,10 +368,21 @@ function renderHome() {
   }
 }
 
+const FILTERS = {
+  waiting: ["awaiting_approval", "awaiting_answer"], done: ["done"],
+  needs: ["needs_human"], stopped: ["killed", "failed"],
+};
+
 function renderRunsList() {
-  const runs = state.runs;
-  $("runs-count").textContent = runs.length ? `${runs.length} recent` : "";
-  if (!runs.length) return;
+  const q = ($("run-search").value || "").trim().toLowerCase();
+  const only = FILTERS[$("run-filter").value];
+  const runs = state.runs.filter((r) => (!only || only.includes(r.status)) &&
+    (!q || [runTitle(r), r.doc_type, r.kind, r.reason, r.status].join(" ").toLowerCase().includes(q)));
+  $("runs-count").textContent = state.runs.length ? `${runs.length} of ${state.runs.length}` : "";
+  if (!runs.length) {
+    $("run-list").replaceChildren(el("li", { class: "empty" }, state.runs.length ? "No runs match." : "No runs yet."));
+    return;
+  }
   $("run-list").replaceChildren(...runs.map((r) => el("li", {
       class: "run" + (r.id === selected ? " sel" : ""), tabindex: "0",
       onclick: () => select(r.id, true), onkeydown: (ev) => ev.key === "Enter" && select(r.id, true),
@@ -404,11 +437,8 @@ function renderApprovals() {
 }
 
 async function approveAll(items) {
-  const list = items.map((a) => "• " + a.display).join("
-");
-  if (!window.confirm(`Approve all ${items.length}?
-
-${list}`)) return;
+  const list = items.map((a) => "• " + a.display).join("\n");
+  if (!window.confirm(`Approve all ${items.length}?\n\n${list}`)) return;
   try {
     const r = await api("/api/approvals/batch", "POST", { ids: items.map((a) => a.id) });
     toast(`Approved ${r.approved.length}. Hearth runs each one now.` + (Object.keys(r.failed).length ? ` ${Object.keys(r.failed).length} could not be approved.` : ""));
@@ -417,9 +447,7 @@ ${list}`)) return;
 }
 
 async function ruleFrom(a) {
-  if (!window.confirm(`Make a standing rule for ${a.args.payee}?
-
-Hearth will pay this payee's bills by itself when every check passes: amount close to what you usually pay, at most half as much again as this one, once a billing cycle, for a year. You can revoke it on the Safety page at any time.`)) return;
+  if (!window.confirm(`Make a standing rule for ${a.args.payee}?\n\nHearth will pay this payee's bills by itself when every check passes: amount close to what you usually pay, at most half as much again as this one, once a billing cycle, for a year. You can revoke it on the Safety page at any time.`)) return;
   try {
     const r = await api("/api/rules", "POST", { approval_id: a.id });
     toast("Rule made: " + r.rule.text + ". Hearth checks the waiting bill at the next follow-up.");
@@ -525,8 +553,49 @@ async function select(id, byUser) {
   badge.hidden = false;
   badge.className = "badge " + (data.chain.ok ? "ok" : "bad");
   badge.textContent = data.chain.ok ? `Audit chain intact · ${data.chain.events} events` : `Audit chain BROKEN: ${data.chain.error}`;
-  renderStages(); renderFacts(); renderTimeline();
+  renderStages(); renderFacts(); renderStory(run); renderTimeline();
   if (state) renderRunsList();
+}
+
+// One card, in plain words: what Hearth did and why. The events stay below for detail.
+function renderStory(run) {
+  const box = $("story");
+  const find = (t) => events.find((e) => e.type === t);
+  const all = (t) => events.filter((e) => e.type === t);
+  const lines = [];
+  const intake = find("intake_finished");
+  const ext = find("extraction_finished");
+  const v = find("validation_finished");
+  const fu = find("follow_up_started");
+  if (fu) lines.push(["Started", `Hearth followed up on its own: ${fu.data.title}.`]);
+  if (intake) {
+    const hidden = (intake.data.hidden || []).length;
+    lines.push(["Read", `${ext ? (DOC_LABEL[ext.data.doc_type] || ext.data.doc_type) : "A document"}: ${ext && ext.data.summary ? ext.data.summary : base(intake.data.path)}` +
+      (hidden ? ` ${hidden} hidden block${hidden > 1 ? "s" : ""} of text were set aside before any model saw it.` : "")]);
+  }
+  if (v) {
+    const finds = (v.data.findings || []).filter((f) => f.severity !== "info").map((f) => f.message);
+    const a = v.data.analysis || {};
+    lines.push(["Checked", finds.length ? `In code, Hearth found: ${finds.slice(0, 3).join("; ")}.` : "In code, the figures and the account checked out."]);
+    if (a.saving_per_year) lines.push(["Why", `${a.cheapest ? a.cheapest.name : "The chosen plan"} saves ${money(a.saving_per_year)} a year and meets what the household needs.`]);
+  }
+  const blocked = all("policy_decision").filter((e) => !e.data.allowed);
+  if (blocked.length) lines.push(["Blocked", blocked.map((e) => `${e.data.tool}: ${e.data.reason}`).join("; ")]);
+  const ruled = find("approved_by_rule");
+  if (ruled) lines.push(["Approved", `By your standing rule ${ruled.data.rule_id}: ${ruled.data.rule}.`]);
+  const ruleNo = all("rule_checked").find((e) => !e.data.ok && e.data.rule_id);
+  if (ruleNo) lines.push(["Asked you", "Your standing rule did not cover it: " + ruleNo.data.checks.filter((c) => !c.ok).map((c) => c.detail).join("; ") + "."]);
+  const asks = all("approval_requested");
+  if (asks.length && !ruled) lines.push(["Waiting", asks.map((e) => e.data.display).join(" · ")]);
+  const q = find("question_asked");
+  if (q) lines.push(["Asked you", q.data.question]);
+  const trip = find("tripwire");
+  if (trip) lines.push(["Stopped", `Automatically: ${trip.data.detail}.`]);
+  const human = (run && run.id && state) ? (state.runs.find((r) => r.id === run.id) || {}).human : null;
+  if (run && run.status && run.status !== "running") lines.push(["Result", `${STATUS_LABEL[run.status] || run.status}${run.reason ? ": " + run.reason : ""}` + (human === 0 ? " · no one had to step in." : "")]);
+  if (!lines.length) { box.hidden = true; return; }
+  box.replaceChildren(el("h4", {}, "In plain words"), el("dl", {}, ...lines.flatMap(([k, t]) => [el("dt", {}, k), el("dd", {}, t)])));
+  box.hidden = false;
 }
 
 let failures = 0;
@@ -655,7 +724,7 @@ function connect() {
       selected = e.run_id; events = [];
       $("detail-h").textContent = base(e.data.doc_path) || e.data.kind || e.run_id;
       $("detail-sub").textContent = `Running · ${e.run_id}`;
-      $("chain-badge").hidden = true; $("timeline").replaceChildren(); $("facts").hidden = true;
+      $("chain-badge").hidden = true; $("timeline").replaceChildren(); $("facts").hidden = true; $("story").hidden = true;
     }
     if (e.run_id === selected) {
       events.push(e);
@@ -684,3 +753,6 @@ refresh();
 setInterval(refresh, 4000);
 setInterval(() => { if (streamDown) refresh(); }, 2000);
 connect();
+
+$("run-search").addEventListener("input", () => state && renderRunsList());
+$("run-filter").addEventListener("change", () => state && renderRunsList());

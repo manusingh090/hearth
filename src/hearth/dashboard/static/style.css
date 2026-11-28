@@ -316,3 +316,19 @@ button:focus-visible, .composer:focus-within { outline: 3px solid rgba(109, 74, 
 .approval-batch p { margin: 0; }
 .btn.ghost { background: transparent; border-style: dashed; }
 .approval .a-undo { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; color: var(--wait); }
+
+/* what needs you, plain-words run card, run filters */
+.needs-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
+.needs-label { font-weight: 750; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 4px; }
+.need { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px; border: 0; background: var(--wait-soft); color: var(--wait); font-weight: 650; font-size: 13.5px; cursor: pointer; font-family: inherit; }
+.need.warn { background: var(--warn-soft); color: var(--warn); }
+.need.bad { background: var(--bad-soft); color: var(--bad); }
+.need.calm { background: var(--ok-soft); color: var(--ok); cursor: default; }
+.story { margin: 0 0 14px; padding: 14px 16px; border-radius: 14px; background: var(--wait-soft); }
+.story h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--wait); }
+.story dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.story dt { font-weight: 700; font-size: 13.5px; }
+.story dd { margin: 0; font-size: 14px; }
+.run-filters { display: flex; gap: 8px; margin: -4px 0 12px; }
+.run-filters input { flex: 1; min-width: 0; }
+.run-filters input, .run-filters select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 14px; }

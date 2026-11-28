@@ -162,3 +162,18 @@ def test_rules_and_batch_approval_from_the_page(settings, home):
         others = [a["id"] for a in state["approvals"] if a["tool"] != "bank_pay_bill"]
         batch = client.post("/api/approvals/batch", json={"ids": others}, headers=token).json()
         assert batch["approved"] == others and batch["failed"] == {}
+
+
+def test_the_page_script_parses():
+    """The dashboard's JavaScript is checked for syntax errors (needs Node; CI has it)."""
+    import shutil as _sh
+    import subprocess
+
+    import pytest
+
+    node = _sh.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = REPO / "src" / "hearth" / "dashboard" / "static" / "app.js"
+    done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
