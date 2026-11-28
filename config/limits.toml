@@ -14,6 +14,8 @@ max_seconds = 600
 [approvals]
 token_ttl_minutes = 60
 single_use = true
+# A payment of this much or more is approved by retyping its amount, not one click.
+retype_amount_from = 100.00
 
 [mail]
 # Real mode: at most this many emails a day, to the household or its registered contacts.

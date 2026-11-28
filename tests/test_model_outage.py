@@ -167,3 +167,20 @@ def test_backup_model_choice(settings):
     assert fallback_models(s, "big") == ["other", "small"]
     same = dataclasses.replace(settings, model_planner="one", model_extractor="one")
     assert fallback_models(same, "one") == []
+
+
+def test_an_outage_raises_one_alert(out_settings):
+    from hearth.agent.alerts import recent
+
+    model = FlakyModel(down={"*"})
+
+    async def job(rt):
+        await rt.hearth.process(BILL)
+        await rt.hearth.process(
+            REPO / "fixtures" / "demo-inbox" / "01-kestrel-broadband-renewal.eml"
+        )
+        return recent(rt.hearth)
+
+    alerts = _go(out_settings, model, job)
+    assert [a["subject"] for a in alerts] == ["Hearth could not reach its model"]
+    assert alerts[0]["status"] == "on dashboard", "the sandbox has no mailbox: it stays here"

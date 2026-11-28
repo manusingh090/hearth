@@ -195,6 +195,25 @@
         <div class="big-stat"><span class="stat-ico green" data-icon="link"></span><b id="st-chain">0/0</b><span>Audit chains intact (hash-verified)</span></div>
       </div>
       <section class="panel">
+        <div class="panel-head"><div><h3><span data-icon="activity"></span>Last 14 days</h3><p class="muted">From the run traces. Hover a day for its value.</p></div></div>
+        <div class="trends" id="trends"><p class="empty">Loading…</p></div>
+        <details class="trend-table"><summary>As a table</summary><table id="trends-table"></table></details>
+      </section>
+      <div class="safety-pair">
+        <section class="panel">
+          <div class="panel-head"><div><h3><span data-icon="pulse"></span>Background loops</h3><p class="muted">Each one checks in; a late or stopped loop shows here and on <code>/healthz</code>.</p></div></div>
+          <ul class="safeguards" id="health"></ul>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h3><span data-icon="bolt"></span>Kills and resumes</h3><p class="muted">From the hash-chained control log: who, when and why.</p></div><span class="badge" id="control-badge" hidden></span></div>
+          <ol class="control-list" id="control"></ol>
+        </section>
+      </div>
+      <section class="panel">
+        <div class="panel-head"><div><h3><span data-icon="mail"></span>Alerts</h3><p class="muted">When Hearth stops itself, can't reach its model or pauses your rules. In real and trial mode they are emailed to you.</p></div></div>
+        <ul class="safeguards" id="alerts"></ul>
+      </section>
+      <section class="panel">
         <div class="panel-head"><h3><span data-icon="sparkle"></span>How Hearth stays safe</h3></div>
         <ul class="safeguards wide" id="safeguards-wide"></ul>
       </section>

@@ -184,7 +184,9 @@ def test_the_dashboard_lists_questions_and_needs_the_token_to_answer(q_settings,
     q_settings.inbox_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(doc, q_settings.inbox_dir / doc.name)
     model = FakeModel({**EXTRACTIONS, doc.name: UNCLEAR})
-    client = TestClient(create_dashboard(q_settings, ScriptedLLM(model), True, ""))
+    client = TestClient(
+        create_dashboard(q_settings, ScriptedLLM(model), True, "", allowed_hosts=["testserver"])
+    )
     with client:
         token = {
             "X-Hearth-Token": re.search(

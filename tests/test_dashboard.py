@@ -21,7 +21,9 @@ def _client(settings, home):
     s = dataclasses.replace(
         settings, llm_mode="live", sandbox_port=_free_port(), today=date(2026, 11, 28)
     )
-    return TestClient(create_dashboard(s, ScriptedLLM(FakeModel()), True, "")), s
+    return TestClient(
+        create_dashboard(s, ScriptedLLM(FakeModel()), True, "", allowed_hosts=["testserver"])
+    ), s
 
 
 def _token(client):
@@ -177,3 +179,47 @@ def test_the_page_script_parses():
     script = REPO / "src" / "hearth" / "dashboard" / "static" / "app.js"
     done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_live_monitoring_and_the_guards_around_it(settings, home):
+    """DNS rebinding, big approvals, loop heartbeats, the control log and trends."""
+    from hearth.runtime.services import Services
+
+    client, s = _client(settings, home)
+    with client:
+        token = {"X-Hearth-Token": _token(client)}
+        rebound = client.get("/", headers={"host": "attacker.example"})
+        assert rebound.status_code == 400, "a page on another name never gets the token"
+
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            health = client.get("/healthz").json()
+            if health["ok"]:
+                break
+            time.sleep(0.3)
+        loops = {r["loop"]: r["state"] for r in health["loops"]}
+        assert health["ok"] and health["kill_switch"] == "armed", health
+        assert {"inbox watcher", "kill switch watcher", "follow-ups", "alerts"} <= set(loops)
+
+        svc = Services.build(s)
+        big = svc.approvals.request(
+            "run_x", "test_pay", {"payee": "larkfield-mobile", "amount": "150.00"}, "t", "t"
+        )
+        url = f"/api/approvals/{big.id}/approve"
+        assert client.post(url, headers=token).status_code == 428, "one click is not enough"
+        assert client.post(url, json={"amount": "15.00"}, headers=token).status_code == 428
+        assert client.post(url, json={"amount": "£150"}, headers=token).status_code == 200
+        batch = client.post("/api/approvals/batch", json={"ids": [big.id]}, headers=token)
+        assert batch.json()["approved"] == []
+
+        client.post("/api/kill", json={"reason": "looking"}, headers=token)
+        client.post("/api/resume", json={"reason": "all fine"}, headers=token)
+        control = client.get("/api/state").json()["control"]
+        assert control["ok"] and [e["type"] for e in control["events"]] == [
+            "kill_cleared",
+            "kill_engaged",
+        ]
+        assert control["events"][0]["reason"] == "all fine"
+
+        days = client.get("/api/trends?days=14").json()["days"]
+        assert len(days) == 14 and set(days[0]) >= {"runs", "human", "failed", "tokens"}

@@ -336,6 +336,8 @@ function renderNeeds() {
   const rest = todo.length - overdue;
   if (rest) add("alert", `${rest} thing${rest > 1 ? "s" : ""} to check`, "brief", "warn");
   if ((state.rules || []).some((r) => r.status === "suspended")) add("shield", "Standing rules paused", "safety", "warn");
+  const sick = (state.health || []).filter((h) => h.state !== "ok" && h.state !== "starting");
+  if (sick.length) add("alert", `${sick[0].loop}: ${sick[0].state}`, "safety", "bad");
   const offers = (state.rule_suggestions || []).length;
   if (offers) add("sparkle", `${offers} rule suggestion${offers > 1 ? "s" : ""}`, "approvals");
   const strip = $("needs-strip");
@@ -443,6 +445,7 @@ function renderApprovals() {
       el("p", { class: "a-what" }, a.display),
       a.why ? el("p", { class: "a-why" }, "Why: " + a.why) : null,
       a.sends_at ? el("p", { class: "a-undo" }, icon("clock"), `Sends by itself at ${time(a.sends_at)} unless you cancel it.`) : null,
+      a.args && a.args.amount != null && Number(a.args.amount) >= Number(state.confirm_above) ? el("p", { class: "a-undo" }, icon("shield"), "A big payment: you'll retype the amount to approve it.") : null,
       el("div", { class: "a-row" },
         el("button", { class: "btn primary", onclick: () => decide(a.id, "approve") }, a.sends_at ? "Send now" : "Approve"),
         el("button", { class: "btn", onclick: () => decide(a.id, "deny") }, a.sends_at ? "Cancel" : "Deny"),
@@ -518,7 +521,91 @@ function renderBrief() {
   $("brief").replaceChildren(...(cols.length ? cols : [el("section", { class: "panel" }, el("p", { class: "empty" }, "The brief fills in as Hearth works."))]));
 }
 
+function renderHealth() {
+  const rows = state.health || [];
+  $("health").replaceChildren(...(rows.length ? rows.map((h) => el("li", {},
+    icon(h.state === "ok" ? "check" : "alert"),
+    el("span", { class: "sg-text" }, el("b", {}, h.loop),
+      el("small", {}, h.state === "ok" ? `checked in ${h.last_beat_s_ago}s ago · every ${h.every_s >= 60 ? Math.round(h.every_s / 60) + " min" : h.every_s + " s"}` : h.state)),
+    el("span", { class: "dot" + (h.state === "ok" ? "" : " paused") }))) : [el("li", { class: "empty" }, "Starting…")]));
+  const c = state.control || { events: [] };
+  const badge = $("control-badge");
+  badge.hidden = !c.events.length;
+  badge.className = "badge " + (c.ok ? "ok" : "bad");
+  badge.textContent = c.ok ? `Chain intact · ${c.count} records` : `Chain BROKEN: ${c.error}`;
+  $("control").replaceChildren(...(c.events.length ? c.events.map((e) => el("li", { class: e.type === "kill_engaged" ? "kill" : "resume" },
+    el("b", {}, e.type === "kill_engaged" ? "Stopped" : "Resumed"),
+    el("span", {}, ` by ${e.by} · ${time(e.ts)} ${(e.ts || "").slice(0, 10)}`),
+    el("small", {}, (e.reason || "") + (e.type === "kill_engaged" ? ` · ${e.runs} run(s) in progress, ${e.approvals} approval(s) voided, ${e.rules} rule(s) paused` : (e.stopped_in_ms != null ? ` · work stopped ${Math.round(e.stopped_in_ms)} ms after the kill` : ""))))) :
+    [el("li", { class: "empty" }, "Never stopped yet.")]));
+  const al = state.alerts || [];
+  $("alerts").replaceChildren(...(al.length ? al.map((x) => el("li", {}, icon("alert"),
+    el("span", { class: "sg-text" }, el("b", {}, x.subject), el("small", {}, `${time(x.at)} ${(x.at || "").slice(0, 10)} · ${x.status}` + (x.error ? ` (${x.error})` : "")))))
+    : [el("li", { class: "empty" }, "No alerts.")]));
+}
+
+let trendsAt = 0;
+const TREND_SERIES = [
+  ["runs", "Runs", (v) => v],
+  ["human", "Steps by a person", (v) => v],
+  ["failed", "Needed a person or failed", (v) => v],
+  ["tokens", "Model tokens", (v) => v >= 1000 ? (v / 1000).toFixed(1) + "K" : v],
+];
+
+async function loadTrends(force) {
+  if (!force && Date.now() - trendsAt < 30000) return;
+  trendsAt = Date.now();
+  try { renderTrends((await api("/api/trends?days=14")).days); } catch (err) { /* next time */ }
+}
+
+function sparkline(days, key, fmt) {
+  const NS = "http://www.w3.org/2000/svg";
+  const W = 240, H = 64, P = 6;
+  const vals = days.map((d) => d[key]);
+  const max = Math.max(1, ...vals);
+  const x = (i) => P + (i * (W - 2 * P)) / Math.max(1, days.length - 1);
+  const y = (v) => H - P - (v / max) * (H - 2 * P);
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "spark");
+  const base = document.createElementNS(NS, "line");
+  Object.entries({ x1: P, x2: W - P, y1: H - P, y2: H - P, class: "spark-base" }).forEach(([k, v]) => base.setAttribute(k, v));
+  const line = document.createElementNS(NS, "polyline");
+  line.setAttribute("points", vals.map((v, i) => `${x(i)},${y(v)}`).join(" "));
+  line.setAttribute("class", "spark-line");
+  svg.append(base, line);
+  const last = document.createElementNS(NS, "circle");
+  Object.entries({ cx: x(vals.length - 1), cy: y(vals[vals.length - 1]), r: 4, class: "spark-dot" }).forEach(([k, v]) => last.setAttribute(k, v));
+  svg.append(last);
+  days.forEach((d, i) => {
+    const hit = document.createElementNS(NS, "rect");
+    const w = (W - 2 * P) / Math.max(1, days.length - 1);
+    Object.entries({ x: x(i) - w / 2, y: 0, width: w, height: H, class: "spark-hit" }).forEach(([k, v]) => hit.setAttribute(k, v));
+    const t = document.createElementNS(NS, "title");
+    t.textContent = `${d.day}: ${fmt(d[key])}`;
+    hit.append(t);
+    svg.append(hit);
+  });
+  return svg;
+}
+
+function renderTrends(days) {
+  if (!days || !days.length) return;
+  $("trends").replaceChildren(...TREND_SERIES.map(([key, label, fmt]) => {
+    const total = days.reduce((n, d) => n + d[key], 0);
+    return el("div", { class: "trend" },
+      el("div", { class: "trend-head" }, el("span", {}, label), el("b", {}, fmt(days[days.length - 1][key]) + " today")),
+      sparkline(days, key, fmt),
+      el("small", { class: "muted" }, `${fmt(total)} in ${days.length} days`));
+  }));
+  const head = el("tr", {}, el("th", {}, "Day"), ...TREND_SERIES.map(([, label]) => el("th", {}, label)));
+  $("trends-table").replaceChildren(head, ...days.slice().reverse().map((d) =>
+    el("tr", {}, el("td", {}, d.day), ...TREND_SERIES.map(([key, , fmt]) => el("td", {}, String(fmt(d[key])))))));
+}
+
 function renderSafety() {
+  renderHealth();
+  loadTrends(false);
   $("st-hidden").textContent = state.totals.hidden_blocks;
   $("st-blocked").textContent = state.totals.blocked_actions;
   $("st-egress").textContent = state.totals.egress_blocked;
@@ -676,7 +763,15 @@ $("btn-bell").addEventListener("click", () => go("approvals"));
 // --- actions -------------------------------------------------------------------------
 async function decide(id, verb) {
   try {
-    await api(`/api/approvals/${id}/${verb}`, "POST");
+    const a = state.approvals.find((x) => x.id === id) || {};
+    const amount = a.args && a.args.amount != null ? Number(a.args.amount) : null;
+    let body;
+    if (verb === "approve" && amount != null && amount >= Number(state.confirm_above)) {
+      const typed = window.prompt(`This pays ${money(amount)}. To approve it, type the amount:`);
+      if (typed == null) return;
+      body = { amount: typed.trim() };
+    }
+    await api(`/api/approvals/${id}/${verb}`, "POST", body);
     toast(verb === "approve" ? "Approved. Hearth is running exactly that action now." : "Denied. Nothing will happen.");
   } catch (err) { toast(err.message, true); }
   refresh();
@@ -791,3 +886,6 @@ connect();
 
 $("run-search").addEventListener("input", () => state && renderRunsList());
 $("run-filter").addEventListener("change", () => state && renderRunsList());
+
+// The Safety page keeps its heartbeats and trends current while it is open.
+setInterval(() => { if (view === "safety" && state) refresh(); }, 10000);

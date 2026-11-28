@@ -30,6 +30,8 @@ class Limits:
     max_seconds: float = 300.0
     approval_ttl_minutes: int = 60
     max_emails_per_day: int = 10
+    # Approving a payment of at least this much means retyping the amount (dashboard, CLI).
+    confirm_above: Decimal = Decimal("100.00")
 
     @classmethod
     def from_toml(cls, path: Path) -> Limits:
@@ -46,6 +48,7 @@ class Limits:
             max_seconds=float(run.get("max_seconds", d.max_seconds)),
             approval_ttl_minutes=int(apr.get("token_ttl_minutes", d.approval_ttl_minutes)),
             max_emails_per_day=int(data.get("mail", {}).get("max_per_day", d.max_emails_per_day)),
+            confirm_above=Decimal(str(apr.get("retype_amount_from", d.confirm_above))),
         )
 
 
@@ -118,3 +121,24 @@ class PaymentGuard:
             " VALUES (?, ?, ?, ?, ?, ?)",
             (new_id("pay", now), run_id, tool, to_pence(amount), self.limits.currency, iso(now)),
         )
+
+
+def retype_needed(approval_args: dict, limits: Limits) -> Decimal | None:
+    """A big payment is not one click: the amount to retype, or None for a small one."""
+    raw = approval_args.get("amount")
+    if raw is None:
+        return None
+    try:
+        amount = Decimal(str(raw))
+    except ArithmeticError:
+        return None
+    return amount if amount >= limits.confirm_above else None
+
+
+def retyped_ok(expected: Decimal, typed: str | None) -> bool:
+    if not typed:
+        return False
+    try:
+        return Decimal(typed.replace(",", "").replace("\u00a3", "").strip()) == expected
+    except ArithmeticError:
+        return False

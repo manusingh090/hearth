@@ -528,3 +528,44 @@ def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings):
         if e["type"] == "undo_window_skipped"
     ]
     assert skipped and "not certain" in skipped[0]
+
+
+def test_hearth_stopping_itself_is_emailed_to_the_household_even_while_stopped(real_settings):
+    from hearth.agent.alerts import recent, send_alerts
+
+    settings, sent = real_settings
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            rt.services.stop("tried to send out a passphrase", by="auto:dlp")
+            sent.clear()
+            emailed = await send_alerts(rt.hearth)
+            again = await send_alerts(rt.hearth)
+            return emailed, again, recent(rt.hearth), rt.services.kill.engaged()
+        finally:
+            rt.close()
+
+    emailed, again, alerts, still_stopped = asyncio.run(go())
+    assert still_stopped and emailed == 1 and again == 0
+    assert [m["To"] for m in sent] == ["me@example.test"]
+    assert "Hearth stopped itself" in str(sent[0]["Subject"])
+    assert alerts[0]["status"] == "emailed"
+
+
+def test_a_big_payment_is_approved_from_the_cli_only_by_retyping_the_amount(home, monkeypatch):
+    from hearth.runtime.services import Services
+
+    from .conftest import TEST_SECRET
+
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    monkeypatch.setenv("HEARTH_APPROVAL_SECRET", TEST_SECRET)
+    monkeypatch.setenv("HEARTH_LLM_MODE", "replay")
+    svc = Services.build(load_settings())
+    big = svc.approvals.request("run_1", "pay", {"payee": "x", "amount": "180.00"}, "w", "pay x")
+    run = CliRunner().invoke
+    refused = run(cli_app, ["approve", big.id, "--no-run"])
+    assert refused.exit_code == 1 and "--amount 180.00" in refused.output
+    assert run(cli_app, ["approve", big.id, "--no-run", "--amount", "18"]).exit_code == 1
+    assert run(cli_app, ["approve", big.id, "--no-run", "--amount", "180"]).exit_code == 0
+    assert svc.approvals.get(big.id).status == "approved"

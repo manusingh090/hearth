@@ -456,6 +456,16 @@ def watch() -> None:
             if done:
                 _summary_table(done)
 
+    async def alerts(rt: Any) -> None:
+        from hearth.agent.alerts import send_alerts
+
+        while True:  # alerts go out even while stopped (agent/alerts.py)
+            try:
+                await send_alerts(rt.hearth)
+            except Exception as exc:
+                console.print(f"[yellow]could not send alerts[/yellow]: {escape(str(exc))}")
+            await asyncio.sleep(10)
+
     async def job(rt: Any) -> None:
         from hearth.app import follow_up
 
@@ -472,9 +482,11 @@ def watch() -> None:
                 " (read-only)[/dim]"
             )
         console.print(f"[dim]watching {inbox} ...[/dim]")
+        alert_task = asyncio.create_task(alerts(rt))
         try:
             await _follow_inbox(rt, inbox)
         finally:
+            alert_task.cancel()
             follow_task.cancel()
             if mail_task:
                 mail_task.cancel()
@@ -916,11 +928,24 @@ def approvals(
 def approve(
     approval_id: str,
     run_it: bool = typer.Option(True, "--run/--no-run", help="Run the approved action now."),
+    amount: str = typer.Option(None, "--amount", help="Retype the amount (big payments)."),
 ) -> None:
     """Approve a pending irreversible action, then run exactly that action."""
+    from hearth.policy.limits import retype_needed, retyped_ok
+
     svc = _services()
     if svc.kill.engaged():
         _fail("Kill switch is engaged. Run `hearth resume --reason '...'` first.")
+    try:
+        pending = svc.approvals.get(approval_id)
+    except ApprovalError as exc:
+        _fail(str(exc))
+    expected = retype_needed(pending.args, svc.limits)
+    if expected is not None and not retyped_ok(expected, amount):
+        _fail(
+            f"This pays {expected}. To approve it, retype the amount:"
+            f" hearth approve {approval_id} --amount {expected}"
+        )
     try:
         a = svc.approvals.approve(approval_id, by="human:cli")
     except ApprovalError as exc:

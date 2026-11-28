@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import time
 import traceback
 from dataclasses import dataclass, replace
@@ -18,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from hearth.agent.alerts import on_kill, raise_alert, send_alerts
 from hearth.agent.case import build_case
 from hearth.agent.planner import run_batch_planner, run_planner
 from hearth.agent.questions import QuestionStore, apply_answers, question_for
@@ -60,6 +62,8 @@ from hearth.validate.receipt import analyse_receipt
 from hearth.validate.renewal import analyse_renewal
 from hearth.validate.reply import analyse_reply
 from hearth.validate.travel import analyse_travel
+
+log = logging.getLogger(__name__)
 
 
 def not_really_a(doc_type: str, facts: Any) -> str | None:
@@ -127,6 +131,8 @@ class Hearth:
             if self.real and self.settings.smtp_ready
             else None
         )
+        self.alert_mailer = self._alert_mailer()
+        services.kill.on_trip(lambda info: on_kill(self, info))
         self.prices = PriceTable.load(self.settings.config_dir / "prices.toml")
         self.tool_env = env = ToolEnv(
             services,
@@ -139,6 +145,19 @@ class Hearth:
         )
         env.hearth = self
         services.register_tools(build_tools(env))
+
+    def _alert_mailer(self) -> Mailer | None:
+        """Alerts (agent/alerts.py) go to the household even while the kill switch is
+        engaged, so this mailer has no last-moment kill check. It only ever writes to the
+        household's own address."""
+        if not (self.real and self.settings.smtp_ready):
+            return None
+        return Mailer(
+            self.settings,
+            self.household,
+            self.services.conn,
+            max_per_day=self.services.limits.max_emails_per_day,
+        )
 
     def enable_mail(self, settings: Any) -> None:
         """Use mail settings that arrived after start-up (an app password added to .env)."""
@@ -155,6 +174,7 @@ class Hearth:
                 last_check=self.services.kill.check,
             )
             self.tool_env.mailer = self.mailer
+            self.alert_mailer = self._alert_mailer()
 
     def shown(self, path: Path) -> str:
         """The path as recorded in traces: relative to the Hearth home, so traces never
@@ -291,6 +311,16 @@ class Hearth:
                 f"Could not finish {path.name}",
                 f"Hearth stopped safely: {exc}.{later}",
             )
+            if paused:
+                raise_alert(
+                    self,
+                    f"outage:{utcnow():%Y-%m-%dT%H}",
+                    "Hearth could not reach its model",
+                    f"{exc}. Hearth paused {path.name} safely and will try again by itself"
+                    + (f" at {when:%H:%M} UTC." if when else "; it has stopped retrying.")
+                    + " Nothing was paid or sent for it. If this keeps happening, check the"
+                    " model provider's status or your key, or set HEARTH_MODEL_FALLBACK.",
+                )
             ctx.finish(RunStatus.NEEDS_HUMAN, f"model unavailable: {exc}")
         except LimitExceeded as exc:
             ctx.emit("limit_exceeded", kind=exc.kind, error=str(exc))
@@ -314,6 +344,10 @@ class Hearth:
                     (intake.sha256, path.as_posix(), ctx.run_id, iso(utcnow())),
                 )
             self.ledger.write_brief_markdown(self.household.name)
+            try:
+                await send_alerts(self)
+            except Exception as exc:  # an alert that can't go out stays on the dashboard
+                log.warning("could not send alerts: %s", exc)
         return self._summary(ctx, path, doc_type, started)
 
     async def notify(self, ctx: RunContext) -> None:

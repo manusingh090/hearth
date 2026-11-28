@@ -18,8 +18,9 @@ import binascii
 import hashlib
 import json
 import secrets
+import time
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 from typing import Any
@@ -28,8 +29,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from hearth.agent.actions import execute_approval
+from hearth.agent.alerts import recent as recent_alerts
+from hearth.agent.alerts import send_alerts
 from hearth.agent.autopilot import rule_suggestions
 from hearth.agent.followup import pay_now_under_rule
 from hearth.agent.questions import QuestionError
@@ -52,7 +56,9 @@ from hearth.config import Settings
 from hearth.connectors.mail import MailError
 from hearth.llm import Provider
 from hearth.policy.approvals import ApprovalError
+from hearth.policy.limits import retype_needed, retyped_ok
 from hearth.policy.rules import RuleError
+from hearth.runtime.control import control_path
 from hearth.runtime.killswitch import Killed
 
 STATIC = Path(__file__).parent / "static"
@@ -140,10 +146,75 @@ class Tail:
         return out
 
 
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+
+
+class ApproveIn(BaseModel):
+    amount: str | None = None  # big payments: the amount, retyped
+
+
+def trace_stats(path: Path, cache: dict[str, Any]) -> dict[str, Any]:
+    """Steps, human steps, tokens and cost of one run, cached until its trace grows."""
+    size = path.stat().st_size
+    hit = cache.get(path.name)
+    if hit and hit[0] == size:
+        return hit[1]
+    out = {"steps": 0, "human": 0, "tokens": 0, "cost": 0.0, "day": None, "status": None}
+    for e in read_events(path):
+        t, d = e["type"], e.get("data", {})
+        if t == "run_started":
+            out["day"] = (e.get("ts") or "")[:10]
+        elif t == "run_finished":
+            out["status"] = d.get("status")
+        if t in STEP_TYPES:
+            out["steps"] += 1
+        if e.get("actor") == "human":
+            out["human"] += 1
+        if t == "llm_call_finished":
+            u = d.get("usage") or {}
+            out["tokens"] += int(u.get("input_tokens", 0)) + int(u.get("output_tokens", 0))
+            out["cost"] = d.get("cost_total_usd", out["cost"])
+    cache[path.name] = (size, out)
+    return out
+
+
 def create_dashboard(
-    settings: Settings, provider: Provider, model_ready: bool, model_note: str
+    settings: Settings,
+    provider: Provider,
+    model_ready: bool,
+    model_note: str,
+    allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     token = secrets.token_urlsafe(24)
+    # Heartbeats of the background loops: name -> (last beat, expected every n seconds).
+    beats: dict[str, tuple[float, float]] = {}
+    loops: dict[str, asyncio.Task[Any]] = {}
+    stats_cache: dict[str, Any] = {}
+
+    def beat(name: str, every: float) -> None:
+        beats[name] = (time.monotonic(), every)
+
+    def health() -> list[dict[str, Any]]:
+        now = time.monotonic()
+        out = []
+        for name, task in loops.items():
+            at, every = beats.get(name, (None, 0.0))
+            age = None if at is None else round(now - at, 1)
+            if task.done():
+                state = "stopped: " + (
+                    repr(task.exception())[:120]
+                    if not task.cancelled() and task.exception()
+                    else "cancelled"
+                )
+            elif age is None:
+                state = "starting"
+            elif age > every * 3 + 10:
+                state = "late"
+            else:
+                state = "ok"
+            out.append({"loop": name, "last_beat_s_ago": age, "every_s": every, "state": state})
+        return out
+
     busy: dict[str, Any] = {"task": None, "label": None}
     rt: dict[str, Runtime] = {}
     mail: dict[str, Any] = {
@@ -170,10 +241,12 @@ def create_dashboard(
     async def follow_up_loop() -> None:
         """Every 5 minutes: retry documents the model could not handle earlier.
         Every hour: chase, reconcile and flag what is due. Nobody needs to watch."""
+        beat("follow-ups", RETRY_CHECK_EVERY_S)
         await asyncio.sleep(5)
         last_follow_up = 0.0
         loop = asyncio.get_running_loop()
         while True:
+            beat("follow-ups", RETRY_CHECK_EVERY_S)
             runtime = rt["runtime"]
             if not busy["label"] and not runtime.services.kill.engaged():
                 busy["label"] = "follow-ups"
@@ -195,6 +268,7 @@ def create_dashboard(
     async def watch_inbox() -> None:
         claimed: set[str] = set()
         while True:
+            beat("inbox watcher", 1.0)
             await asyncio.sleep(1.0)
             svc = rt["runtime"].services
             if not model_ready or svc.kill.engaged() or busy["label"]:
@@ -233,32 +307,59 @@ def create_dashboard(
         30 s, so pasting an app password there is enough: no restart needed."""
         while True:
             runtime = rt["runtime"]
+            every = runtime.settings.mail_poll_minutes * 60
+            beat("mail check", every)
             if not refresh_mail(runtime):
+                beat("mail check", 30)
                 await asyncio.sleep(30)
                 continue
             if not runtime.services.kill.engaged():
                 await read_mail()
-            await asyncio.sleep(runtime.settings.mail_poll_minutes * 60)
+            await asyncio.sleep(every)
+
+    async def kill_watch() -> None:
+        """Keep the kill switch in step with the KILL file, from any process."""
+        kill = rt["runtime"].services.kill
+        while True:
+            beat("kill switch watcher", kill.poll_interval)
+            kill.engaged()
+            await asyncio.sleep(kill.poll_interval)
+
+    async def alert_loop() -> None:
+        """Alerts go out even while stopped (agent/alerts.py)."""
+        while True:
+            beat("alerts", 10)
+            try:
+                await send_alerts(rt["runtime"].hearth)
+            except Exception as exc:  # stays on the dashboard
+                print(f"alerts failed: {exc}")
+            await asyncio.sleep(10)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         runtime = await open_runtime(settings, provider)
         rt["runtime"] = runtime
-        tasks = [
-            asyncio.create_task(watch_inbox()),
-            asyncio.create_task(runtime.services.kill.watch_forever()),
-            asyncio.create_task(follow_up_loop()),
-        ]
+        loops.update(
+            {
+                "inbox watcher": asyncio.create_task(watch_inbox()),
+                "kill switch watcher": asyncio.create_task(kill_watch()),
+                "follow-ups": asyncio.create_task(follow_up_loop()),
+                "alerts": asyncio.create_task(alert_loop()),
+            }
+        )
         if settings.real:
-            tasks.append(asyncio.create_task(poll_mail()))
+            loops["mail check"] = asyncio.create_task(poll_mail())
         try:
             yield
         finally:
-            for task in tasks:
+            for task in loops.values():
                 task.cancel()
             runtime.close()
 
     app = FastAPI(title="Hearth dashboard", lifespan=lifespan, docs_url=None, redoc_url=None)
+    # DNS rebinding: a web page that points its own domain at 127.0.0.1 could read the
+    # token from the page. Only requests addressed to this machine by name are answered.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOCAL_HOSTS)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     def guard(request: Request) -> None:
@@ -274,6 +375,50 @@ def create_dashboard(
         for asset in ("/static/style.css", "/static/app.js"):
             html = html.replace(f'"{asset}"', f'"{asset}?v={version}"')
         return html.replace("{{TOKEN}}", token)
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, Any]:
+        """Is the agent alive? No token needed: it says nothing private."""
+        rows = health()
+        svc = rt["runtime"].services
+        return {
+            "ok": all(r["state"] == "ok" for r in rows),
+            "kill_switch": "engaged" if svc.kill.engaged() else "armed",
+            "loops": rows,
+        }
+
+    @app.get("/api/trends")
+    def trends(days: int = 14) -> dict[str, Any]:
+        """Per day: runs, failures, human steps, model tokens and cost (from the traces)."""
+        days = max(3, min(days, 60))
+        today = utcnow().date()
+        first = today - timedelta(days=days - 1)
+        series = {
+            (first + timedelta(days=i)).isoformat(): {
+                "runs": 0,
+                "failed": 0,
+                "human": 0,
+                "tokens": 0,
+                "cost": 0.0,
+                "steps": 0,
+            }
+            for i in range(days)
+        }
+        # From the trace files, not the database: they are the record, and they outlive
+        # `hearth reset`.
+        for path in settings.traces_dir.glob("run_*.jsonl"):
+            st = trace_stats(path, stats_cache)
+            day = series.get(st["day"] or "")
+            if day is None:
+                continue
+            day["runs"] += 1
+            if st["status"] in ("failed", "killed", "needs_human"):
+                day["failed"] += 1
+            day["human"] += st["human"]
+            day["tokens"] += st["tokens"]
+            day["cost"] += st["cost"]
+            day["steps"] += st["steps"]
+        return {"days": [{"day": k} | v for k, v in series.items()]}
 
     @app.get("/api/state")
     def state() -> dict[str, Any]:
@@ -341,6 +486,10 @@ def create_dashboard(
             "model_note": model_note,
             "kill": svc.kill.info(),
             "kill_last": svc.kill.last,
+            "health": health(),
+            "control": control_view(),
+            "alerts": recent_alerts(hearth),
+            "confirm_above": str(svc.limits.confirm_above),
             "autonomy": svc.autonomy.describe() if svc.autonomy else [],
             "rule_suggestions": rule_suggestions(hearth),
             "rules": [
@@ -446,12 +595,44 @@ def create_dashboard(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    def control_view() -> dict[str, Any]:
+        """Every kill and resume, newest first, with the chain check."""
+        path = control_path(settings)
+        if not path.exists():
+            return {"ok": True, "events": []}
+        check = verify_file(path)
+        events = []
+        for e in reversed(read_events(path)[-30:]):
+            d = e.get("data", {})
+            events.append(
+                {
+                    "type": e["type"],
+                    "ts": e["ts"],
+                    "by": d.get("by"),
+                    "reason": d.get("reason"),
+                    "runs": len(d.get("runs_in_progress") or []),
+                    "approvals": len(d.get("approvals_voided") or []),
+                    "rules": len(d.get("rules_paused") or []),
+                    "stopped_in_ms": d.get("stopped_in_ms"),
+                }
+            )
+        return {"ok": check.ok, "count": check.events, "error": check.error, "events": events}
+
     @app.post("/api/approvals/{approval_id}/approve")
-    async def approve(approval_id: str, request: Request) -> dict[str, Any]:
+    async def approve(
+        approval_id: str, request: Request, body: ApproveIn | None = None
+    ) -> dict[str, Any]:
         guard(request)
         svc = rt["runtime"].services
         if svc.kill.engaged():
             raise HTTPException(409, "kill switch is engaged")
+        try:
+            pending = svc.approvals.get(approval_id)
+        except ApprovalError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        expected = retype_needed(pending.args, svc.limits)
+        if expected is not None and not retyped_ok(expected, body.amount if body else None):
+            raise HTTPException(428, f"this pays {expected}: retype the amount to approve it")
         try:
             svc.approvals.approve(approval_id, by="human:dashboard")
         except ApprovalError as exc:
@@ -469,6 +650,9 @@ def create_dashboard(
         done, failed = [], {}
         for aid in body.ids[:20]:
             try:
+                if retype_needed(svc.approvals.get(aid).args, svc.limits) is not None:
+                    failed[aid] = "a big payment: approve it on its own, retyping the amount"
+                    continue
                 svc.approvals.approve(aid, by="human:dashboard")
                 done.append(aid)
             except ApprovalError as exc:

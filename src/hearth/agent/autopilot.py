@@ -268,6 +268,16 @@ async def apply_rules(hearth: Hearth, ctx: RunContext, approvals: list[Approval]
                 c["check"] == "spending limits" and not c["ok"] for c in check.checks
             ):
                 suspended = hearth.rules.suspend_all("auto:spending_limit")
+                from hearth.agent.alerts import raise_alert
+
+                raise_alert(
+                    hearth,
+                    f"rules_paused:{ctx.run_id}",
+                    "Hearth paused your standing rules",
+                    "; ".join(check.failed)
+                    + f". {len(suspended)} rule(s) are paused until you turn them back on"
+                    " (dashboard, Safety & audit). The payment waits for your approval.",
+                )
                 hearth.ledger.add_brief_item(
                     ctx.run_id,
                     "action_needed",
