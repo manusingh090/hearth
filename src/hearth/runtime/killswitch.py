@@ -28,8 +28,14 @@ T = TypeVar("T")
 FLAG_NAME = "KILL"
 
 
-class Killed(Exception):
-    """Raised when the kill switch is engaged. Never caught to carry on."""
+class Killed(BaseException):
+    """Raised when the kill switch is engaged. Never caught to carry on.
+
+    It derives from BaseException, like KeyboardInterrupt, so an ordinary
+    `except Exception` (a retry loop, a model fallback, a "log it and carry on"
+    handler) cannot swallow it. Only code that names Killed can stop it, and that
+    code ends the run.
+    """
 
 
 class KillSwitch:
@@ -84,7 +90,11 @@ class KillSwitch:
 
     async def run_guarded(self, awaitable: Awaitable[T]) -> T:
         """Run awaitable as a task the kill switch can cancel. Raises Killed if it does."""
-        self.check()
+        if self.engaged():
+            close = getattr(awaitable, "close", None)
+            if close is not None:
+                close()  # never started: do not leave it pending
+            self.check()
         task = asyncio.ensure_future(awaitable)
         with self._lock:
             self._tasks.add(task)

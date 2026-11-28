@@ -176,7 +176,9 @@ class Hearth:
                 result = await ctx.kill.run_guarded(session.complete(purpose, req))
             except LLMUnavailable as exc:
                 # The model is down (rate limit, quota, outage): try the backup model once,
-                # and say so in the trace. Replays have no backup recordings.
+                # and say so in the trace. Replays have no backup recordings. A kill
+                # pulled meanwhile wins: no backup model, no retry.
+                ctx.kill.check()
                 backups = (
                     [] if session.mode == "replay" else fallback_models(self.settings, req.model)
                 )

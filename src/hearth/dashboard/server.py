@@ -48,6 +48,7 @@ from hearth.config import Settings
 from hearth.connectors.mail import MailError
 from hearth.llm import Provider
 from hearth.policy.approvals import ApprovalError
+from hearth.runtime.killswitch import Killed
 
 STATIC = Path(__file__).parent / "static"
 
@@ -160,6 +161,8 @@ def create_dashboard(
                         last_follow_up = loop.time()
                     else:
                         await runtime.hearth.retry_paused()
+                except Killed:
+                    pass  # the kill switch stopped them; nothing runs until resume
                 except Exception as exc:  # never let the loop die; the run trace has details
                     print(f"follow-ups failed: {exc}")
                 finally:
@@ -196,6 +199,8 @@ def create_dashboard(
                     skipped_total=mail["skipped_total"] + report.skipped,
                     error=None,
                 )
+            except Killed:
+                mail.update(checked_at=iso(utcnow()), error="kill switch engaged")
             except (MailError, OSError, Exception) as exc:  # network, login, server
                 mail.update(checked_at=iso(utcnow()), error=f"{type(exc).__name__}: {exc}"[:200])
             return dict(mail)

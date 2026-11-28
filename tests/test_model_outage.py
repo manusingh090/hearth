@@ -133,6 +133,32 @@ def test_other_model_errors_are_not_retried(out_settings):
     assert r.status == "needs_human" and paused == 0 and known == 1
 
 
+class KilledDuringOutage(FlakyModel):
+    """The model fails, and the household pulls the kill switch at that moment."""
+
+    kill = None
+
+    def __call__(self, purpose, req, index):
+        if self.kill is not None and req.model in self.down:
+            self.kill.engage("pulled while the model was down")
+        return super().__call__(purpose, req, index)
+
+
+def test_a_kill_during_an_outage_stops_the_switch_to_the_backup_model(out_settings):
+    model = KilledDuringOutage(down={out_settings.model_extractor})
+
+    async def job(rt):
+        model.kill = rt.services.kill
+        return await rt.hearth.process(BILL)
+
+    r = _go(out_settings, model, job)
+    assert r.status == "killed", r.reason
+    types = [e["type"] for e in _types(out_settings, r.run_id)]
+    assert "llm_fallback" not in types, "no backup model after a kill"
+    assert model.models_used == [], "no model call at all after the kill"
+    assert "run_killed" in types
+
+
 def test_backup_model_choice(settings):
     s = dataclasses.replace(settings, model_planner="big", model_extractor="small")
     assert fallback_models(s, "big") == ["small"]

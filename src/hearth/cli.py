@@ -25,6 +25,7 @@ from hearth import __version__
 from hearth.audit.chain import read_events, verify_file
 from hearth.config import load_settings, resolve_home
 from hearth.policy.approvals import ApprovalError
+from hearth.runtime.killswitch import Killed
 
 app = typer.Typer(
     help="Hearth: an unattended bills-and-renewals agent for a household.",
@@ -195,6 +196,8 @@ def _with_runtime(job: Any, start_sandbox: bool = True) -> Any:
         return asyncio.run(main())
     except (LLMError, ValueError, SetupNeeded, MailError) as exc:
         _fail(str(exc))
+    except Killed as exc:
+        _fail(f"stopped by the kill switch: {exc}")
 
 
 # --- setup ------------------------------------------------------------------------
@@ -426,6 +429,8 @@ def watch() -> None:
                 report = await check_mail(rt)
                 if report.saved:
                     console.print(f"[cyan]mail[/cyan] {len(report.saved)} new bill(s) saved")
+            except Killed:
+                pass  # stopped by the kill switch; nothing is read until resume
             except Exception as exc:  # keep watching; say what went wrong
                 console.print(f"[yellow]mail check failed[/yellow]: {escape(str(exc))}")
             await asyncio.sleep(rt.settings.mail_poll_minutes * 60)

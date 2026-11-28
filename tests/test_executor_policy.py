@@ -47,6 +47,20 @@ async def _pay(ctx, args):
     return {"paid": str(args.amount), "to": args.payee}
 
 
+SWALLOWED: list[str] = []
+
+
+async def _careless(ctx, args):
+    """The household pulls the kill switch mid-call; this tool tries to carry on."""
+    ctx.kill.engage("pulled mid-call")
+    try:
+        ctx.kill.check()
+    except Exception:  # the kind of handler that would carry on regardless
+        SWALLOWED.append("swallowed")
+        return {"carried_on": True}
+    return {"ran": True}
+
+
 def _flaky_handler():
     calls = {"n": 0}
 
@@ -59,7 +73,7 @@ def _flaky_handler():
     return handler
 
 
-ALL = ["read", "slow", "slow_timeout", "send", "pay", "flaky", "fetch_evil"]
+ALL = ["read", "slow", "slow_timeout", "send", "pay", "flaky", "fetch_evil", "careless"]
 
 
 @pytest.fixture
@@ -78,6 +92,7 @@ def svc(settings, tmp_path):
         ToolSpec("pay", Tier.IRREVERSIBLE, "pay", Pay, _pay, amount_field="amount"),
         ToolSpec("flaky", Tier.READ, "flaky", NoArgs, _flaky_handler(), retries=2),
         ToolSpec("fetch_evil", Tier.EXTERNAL_REVERSIBLE, "fetch", NoArgs, _fetch_evil),
+        ToolSpec("careless", Tier.READ, "careless", NoArgs, _careless),
     ]
     s = Services.build(settings, tools=tools, db_file=tmp_path / "db.sqlite")
     s.executor.backoff_s = 0.01
@@ -199,6 +214,17 @@ def test_kill_switch_cancels_an_in_flight_call(svc):
     with pytest.raises(Killed):
         _call(svc, ctx, "read", {})
     assert verify_file(ctx.trace_path).ok
+
+
+def test_a_broad_error_handler_cannot_swallow_the_kill(svc):
+    """Killed is a BaseException: `except Exception` in a tool or retry loop lets it through."""
+    assert not issubclass(Killed, Exception)
+    ctx = svc.start_run(scope=ALL)
+    with pytest.raises(Killed):
+        _call(svc, ctx, "careless", {})
+    assert SWALLOWED == []
+    types = _types(ctx)
+    assert "tool_call_cancelled" in types and "tool_call_finished" not in types
 
 
 def test_kill_file_from_another_process_is_noticed(svc, settings):
