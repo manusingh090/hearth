@@ -18,7 +18,7 @@ uv run hearth reset --yes
 uv run hearth doctor
 ```
 
-- `doctor` should show every row green, mode **sandbox**, and your Groq key set. Use the live key, not replay: the question segment needs a live model.
+- `doctor` should show every row green, mode **sandbox**, and your Groq key set. Record with the live key so the take is genuinely live (replay mode can also play the whole script, including the question, but say so if you use it).
 - Start the dashboard and leave this terminal visible in a corner of the screen (it shows the live log):
 
 ```powershell

@@ -1,0 +1,16 @@
+{
+ "responses": [
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"draft\",\"tool\":\"outbox_draft_email\",\"args\":{\"subject\":\"Request to switch mobile plan to Unlimited 12\",\"body\":\"Dear Larkfield Mobile Billing Team,\\n\\nPlease switch our account LM-889201 from the current Unlimited Flex plan to the Unlimited 12 plan, effective from the renewal date of 15 January 2027.\\n\\nKindly confirm this change by replying to this email.\\n\\nThank you.\\n\\nBest regards,\\nFenwick household\"}},{\"id\":\"approval\",\"tool\":\"request_send_approval\",\"args\":{\"draft_id\":\"{{draft.draft_id}}\",\"reason\":\"Saving \u00a372.0 per year by switching to Unlimited 12\"}},{\"tool\":\"ledger_record_renewal\",\"args\":{\"decision\":\"switch_requested\",\"chosen_plan\":\"Unlimited 12\",\"quote_id\":\"\",\"note\":\"Switch request drafted, pending approval\"}},{\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2027-01-08\",\"title\":\"Check Larkfield Mobile switch reply\",\"note\":\"Confirm supplier responded to switch request.\"}},{\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"info\",\"title\":\"Approve email to switch mobile plan\",\"body\":\"Approve sending email to Larkfield Mobile to switch to Unlimited 12, saving \u00a372 per year.\"}},{\"tool\":\"finish_run\",\"args\":{\"outcome\":\"awaiting_approval\",\"summary\":\"Draft email ready, awaiting approval to send.\"}}]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1861,
+    "output_tokens": 926,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

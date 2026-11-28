@@ -1,0 +1,16 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"renewal_offer\",\"summary\":\"Email from Larkfield Mobile offering two mobile plans for renewal on 15 January 2027.\",\"renewal\":{\"supplier_name\":\"Larkfield Mobile\",\"account_reference\":\"LM-889201\",\"service_kind\":\"other\",\"renewal_date\":\"2027-01-15\",\"current_plan_name\":null,\"currency\":\"GBP\",\"plans\":[{\"name\":\"Unlimited Flex\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":24.0,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":0,\"exit_fee\":null,\"speed_mbps\":null,\"price_ends_at_renewal\":null},{\"name\":\"Unlimited 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":18.0,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":null,\"price_ends_at_renewal\":null}]},\"bill\":null,\"call\":null,\"reply\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1533,
+    "output_tokens": 367,
+    "cache_read_input_tokens": 256
+   },
+   "model": "openai/gpt-oss-20b"
+  }
+ ]
+}

@@ -64,12 +64,39 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
         ledger.add_brief_item(ctx.run_id, "done", "info", "Approved action done", approval.display)
         ctx.finish(RunStatus.DONE, f"ran {approval.tool} after human approval")
     else:
+        # The approval stays used: if the action half-happened (a payment that went through
+        # before a timeout), retrying it automatically could do it twice. Instead the
+        # household gets a fresh request for the identical action and decides.
+        retry = None
+        if not svc.kill.engaged():
+            caution = (
+                " Check your bank first: the first attempt may have gone through."
+                if approval.tool == "bank_pay_bill"
+                else ""
+            )
+            retry = svc.approvals.request(
+                ctx.run_id,
+                approval.tool,
+                approval.args,
+                f"the approved attempt failed ({str(result.error)[:120]}); approve again to"
+                f" retry.{caution}",
+                approval.display,
+            )
+            ctx.emit(
+                "approval_requested",
+                Actor.POLICY,
+                approval_id=retry.id,
+                tool=approval.tool,
+                display=approval.display,
+                replaces=approval.id,
+            )
         ledger.add_brief_item(
             ctx.run_id,
             "action_needed",
             "warn",
             "Approved action failed",
-            f"{approval.display} Error: {result.error}",
+            f"{approval.display} Error: {result.error}."
+            + (" Approve it again to retry." if retry else ""),
         )
         ctx.finish(RunStatus.FAILED, f"{approval.tool} failed: {result.error}")
     ledger.write_brief_markdown(hearth.household.name)

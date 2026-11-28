@@ -334,3 +334,33 @@ def test_an_app_password_added_later_is_picked_up_without_a_restart(real_setting
     assert before == (False, None)
     assert after is True and mailer is not None and tool_mailer is mailer
     assert "abcd efgh" not in str(redacted), "the new password is a registered secret"
+
+
+def test_a_failed_approved_send_is_offered_again_not_retried_silently(real_settings):
+    settings, sent = real_settings
+
+    def down(msg):
+        raise MailError("SMTP server unreachable")
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            first = rt.services.approvals.list("pending")[0]
+            rt.hearth.mailer._send = down
+            rt.services.approvals.approve(first.id, by="test")
+            result = await execute_approval(rt.hearth, first.id)
+            return (
+                first,
+                result,
+                rt.services.approvals.list("pending"),
+                rt.services.approvals.get(first.id),
+            )
+        finally:
+            rt.close()
+
+    first, result, pending, used = asyncio.run(go())
+    assert not result["ok"]
+    assert used.status != "pending", "the used approval can never run twice"
+    assert len(pending) == 1 and pending[0].id != first.id
+    assert pending[0].args == first.args and "approve again" in pending[0].why

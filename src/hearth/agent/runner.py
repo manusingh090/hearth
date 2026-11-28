@@ -10,6 +10,7 @@ a model failure or a crash ends the run with a clear status, never half-silently
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 import traceback
 from dataclasses import dataclass, replace
@@ -364,7 +365,7 @@ class Hearth:
         return RunSummary(
             ctx.run_id,
             path.name,
-            doc_type,
+            ctx.artifacts.get("doc_type") or doc_type,
             row.get("status", ctx.status),
             row.get("reason") or "",
             round(ctx.artifacts.get("cost_usd", 0.0), 6),
@@ -404,7 +405,16 @@ class Hearth:
 
         # 2. extract -----------------------------------------------------------------------
         ctx.set_stage(Stage.EXTRACT)
-        session = self.provider.session(intake.sha256)
+        # A resumed run records and replays its own model calls, keyed by the answer, so
+        # the first run's recording is kept and both can be replayed without a key.
+        key = (
+            intake.sha256
+            if resume is None
+            else hashlib.sha256(
+                f"{intake.sha256}:{resume['kind']}:{resume['answer']}".encode()
+            ).hexdigest()
+        )
+        session = self.provider.session(key)
         complete = self._completer(ctx, session)
         facts_obj: Any = None
         summary, uncertainties, withheld = "", [], 0

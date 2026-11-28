@@ -27,7 +27,8 @@ class VerifyReport:
     checks: list[dict[str, Any]] = field(default_factory=list)
 
     def check(self, name: str, ok: bool, detail: str = "") -> None:
-        self.checks.append({"check": name, "ok": bool(ok), "detail": detail})
+        """`detail` says what is wrong, so it is recorded only when the check fails."""
+        self.checks.append({"check": name, "ok": bool(ok), "detail": "" if ok else detail})
 
     @property
     def ok(self) -> bool:

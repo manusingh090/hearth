@@ -152,6 +152,15 @@ def _attach_printer(runtime: Any) -> None:
 
 
 def _summary_table(results: list[Any]) -> None:
+    if not results:
+        if (resolve_home() / "KILL").exists():
+            console.print(
+                "[bold red]Nothing ran: the kill switch is engaged.[/bold red]"
+                " `hearth resume` clears it."
+            )
+        else:
+            console.print("Nothing to do.")
+        return
     table = Table(title="Runs")
     for col in ("File", "Type", "Status", "Cost", "Time", "Run"):
         table.add_column(col)
@@ -971,13 +980,27 @@ def resume(
 
 
 def _trace_files(run_id: str | None) -> list[Path]:
-    traces = load_settings().traces_dir
-    if run_id:
-        path = traces / f"{run_id}.jsonl"
-        if not path.exists():
-            _fail(f"No trace for {run_id} in {traces}")
-        return [path]
-    return sorted(traces.glob("*.jsonl"))
+    """A run id (looked up in traces/, then in the committed results under tests/), a
+    trace file, or a folder of traces. Nothing: every trace in traces/."""
+    settings = load_settings()
+    traces = settings.traces_dir
+    if not run_id:
+        return sorted(traces.glob("*.jsonl"))
+    given = Path(run_id)
+    if given.is_dir():
+        found = sorted(given.rglob("*.jsonl"))
+        if not found:
+            _fail(f"No traces in {given}")
+        return found
+    if given.suffix == ".jsonl" and given.exists():
+        return [given]
+    name = f"{given.stem if given.suffix == '.jsonl' else run_id}.jsonl"
+    if (traces / name).exists():
+        return [traces / name]
+    found = sorted((settings.home / "tests").rglob(name))
+    if not found:
+        _fail(f"No trace for {run_id} in {traces} or under tests/")
+    return found[:1]
 
 
 def _summarise(data: dict[str, Any]) -> str:
@@ -1004,11 +1027,11 @@ def _summarise(data: dict[str, Any]) -> str:
 
 
 @app.command()
-def replay(run_id: str) -> None:
+def replay(run_id: str = typer.Argument(..., help="Run id, or a path to a trace file.")) -> None:
     """Rebuild a run's timeline from its audit trail."""
     path = _trace_files(run_id)[0]
     report = verify_file(path)
-    table = Table(title=f"Run {run_id}")
+    table = Table(title=f"Run {path.stem}")
     for col in ("#", "Time (UTC)", "Actor", "Event", "Detail"):
         table.add_column(col)
     for e in read_events(path):
@@ -1029,7 +1052,9 @@ def replay(run_id: str) -> None:
 
 @audit_app.command("verify")
 def audit_verify(
-    run_id: str = typer.Argument(None, help="One run; omit to check every trace."),
+    run_id: str = typer.Argument(
+        None, help="A run id, a trace file or a folder of traces; omit for every trace in traces/."
+    ),
 ) -> None:
     """Check the hash chain of every trace."""
     files = _trace_files(run_id)
