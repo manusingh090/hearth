@@ -7,6 +7,7 @@ requirements (for example a minimum broadband speed) are never chosen.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -98,6 +99,66 @@ def _requirements(plan: Plan, account: Account | None) -> list[str]:
     return unmet
 
 
+_DECORATION = re.compile(
+    r"\s*[\(\[]\s*(?:your\s+)?current(?:\s+plan)?\s*[\)\]]\s*$|\s*-\s*current(?:\s+plan)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_name(name: str) -> tuple[str, bool]:
+    """'Standard Variable (current)' -> ('Standard Variable', True)."""
+    cleaned = _DECORATION.sub("", name).strip()
+    return cleaned or name, cleaned != name.strip()
+
+
+def _one_price_per_plan(
+    plans: list[Plan], usage: float | None, findings: list[Finding]
+) -> list[Plan]:
+    """A renewal letter often prices the current plan twice: now, and after renewal.
+    Only the price from the renewal date counts. Prices marked as ending at renewal are
+    dropped; if a plan is still listed twice, the higher price is assumed to apply,
+    because the cost of doing nothing must not be understated."""
+    groups: dict[str, list[Plan]] = {}
+    order: list[str] = []
+    for p in plans:
+        name, was_current = clean_name(p.name)
+        p = p.model_copy(update={"name": name, "is_current": p.is_current or was_current or None})
+        key = " ".join(name.casefold().split())
+        if key not in groups:
+            order.append(key)
+        groups.setdefault(key, []).append(p)
+    out = []
+    for key in order:
+        group = groups[key]
+        later = [p for p in group if not p.price_ends_at_renewal] or group
+        for p in group:
+            if p.price_ends_at_renewal and p.monthly_price is not None:
+                findings.append(
+                    Finding(
+                        "price_rises_at_renewal",
+                        "info",
+                        f"{p.name} is {gbp(money(p.monthly_price))} a month until the renewal date",
+                    )
+                )
+        if len(later) > 1:
+            costed = [(_cost(p, usage)[0], p) for p in later]
+            known = [c for c in costed if c[0] is not None]
+            chosen = max(known, key=lambda c: c[0])[1] if known else later[0]
+            findings.append(
+                Finding(
+                    "plan_priced_twice",
+                    "warn",
+                    f"{chosen.name} is listed at {len(later)} prices;"
+                    " assuming the higher one applies after renewal",
+                )
+            )
+            later = [
+                chosen.model_copy(update={"is_current": any(p.is_current for p in later) or None})
+            ]
+        out.extend(later)
+    return out
+
+
 def _same(a: str | None, b: str | None) -> bool:
     return bool(a and b) and " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
@@ -133,7 +194,7 @@ def analyse_renewal(facts: RenewalFacts, household: Household, today: date) -> R
         )
 
     plans: list[PlanCost] = []
-    for p in facts.plans:
+    for p in _one_price_per_plan(facts.plans, usage, findings):
         annual, method = _cost(p, usage)
         estimate = money(p.supplier_estimated_annual_cost)
         unmet = _requirements(p, account)

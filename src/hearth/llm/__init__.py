@@ -37,6 +37,23 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
 
 
+def tls_verify() -> Any:
+    """Verify TLS against the operating system's trust store, not just Python's bundle.
+
+    Antivirus HTTPS scanning (for example Kaspersky) and corporate proxies re-sign
+    traffic with a root certificate that the OS trusts but certifi does not. Using
+    the OS store keeps verification on and still works there.
+    """
+    try:
+        import ssl
+
+        import truststore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:
+        return True
+
+
 class LLMError(RuntimeError):
     """The model could not be used for this step (API error, quota, missing recording)."""
 
@@ -194,7 +211,7 @@ class OpenAICompatLLM:
         self.record_dir = record_dir
         self.min_interval_s = min_interval_s
         self.max_attempts = max_attempts
-        self._client = httpx.AsyncClient(timeout=timeout)
+        self._client = httpx.AsyncClient(timeout=timeout, verify=tls_verify())
         self._pace_lock = asyncio.Lock()
         self._last_call = 0.0
 

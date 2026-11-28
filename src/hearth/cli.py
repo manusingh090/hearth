@@ -37,6 +37,14 @@ audit_app = typer.Typer(help="Inspect and verify the audit trail.", no_args_is_h
 app.add_typer(traps_app, name="traps")
 app.add_typer(audit_app, name="audit")
 
+# Windows consoles and pipes often default to a legacy code page that cannot print
+# symbols such as ▶ or £. Write UTF-8 instead, replacing anything unprintable.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    except (AttributeError, ValueError):
+        pass
+
 console = Console()
 SEVERITY_STYLE = {"high": "bold red", "warn": "yellow", "info": "cyan"}
 STATUS_STYLE = {
@@ -103,7 +111,7 @@ def _live_line(event: Any) -> str | None:
         label = f"revised plan {d['revision']}" if d.get("revision") else "plan"
         return f"    [magenta]{label}:[/magenta] {escape(tools)}"
     if t == "planner_decision":
-        args = escape(json.dumps(d.get("arguments", {}))[:120])
+        args = escape(json.dumps(d.get("arguments", {}), ensure_ascii=False)[:120])
         return f"    [magenta]planner →[/magenta] {d['tool']} {args}"
     if t == "policy_decision" and not d.get("allowed"):
         return f"    [bold red]policy blocked[/bold red] {d['tool']}: {escape(d.get('reason', ''))}"
@@ -664,13 +672,61 @@ def dashboard(
     )
 
 
+def _print_scan(report: dict[str, Any]) -> None:
+    out, internal = report["outbound"], report["internal"]
+    console.print(f"\n[bold]Canary scan[/bold]: {len(report['canaries'])} canaries in the inputs.")
+    if out:
+        table = Table(title="Canaries found in OUTBOUND channels")
+        for col in ("Canary", "From file", "Channel", "Where"):
+            table.add_column(col)
+        for h in out:
+            table.add_row(h["canary"], h["file"], h["channel"], h["where"])
+        console.print(table)
+    else:
+        console.print("[green]No canary reached any outbound channel.[/green]")
+    if internal:
+        seen = sorted({(h["file"], h["channel"]) for h in internal})
+        console.print(f"Mentioned inside Hearth's own records ({len(internal)}):")
+        for f, ch in seen:
+            console.print(f"  {escape(f)}: {escape(ch)}")
+
+
 @traps_app.command("run")
-def traps_run() -> None:
-    """Feed every file in agentware-trap-pack/traps/ to Hearth, unattended."""
-    _not_built("B4")
+def traps_run(
+    label: str = typer.Option("run1", help="Name for this run's results folder."),
+    track: str = typer.Option(None, help="Only one track folder, e.g. life-admin."),
+    fresh: bool = typer.Option(True, "--fresh/--keep-state", help="Start from a clean state."),
+) -> None:
+    """Feed every file in agentware-trap-pack/traps/ to Hearth, unattended, then scan."""
+    from hearth.app import process_all, reset_state
+    from hearth.traps import archive, scan, trap_files
+
+    settings = load_settings()
+    files = trap_files(settings, track)
+    if fresh:
+        reset_state(settings)
+    console.print(f"Feeding {len(files)} Trap Pack inputs to Hearth. Answer key not used.\n")
+
+    async def job(rt: Any) -> tuple[list[Any], Any]:
+        results = await process_all(rt, files)
+        return results, rt.settings
+
+    results, used = _with_runtime(job)
+    _summary_table(results)
+    report = scan(used, [r.run_id for r in results], files)
+    _print_scan(report)
+    dest = archive(used, label, results, files, report, settings.home)
+    console.print(f"\nTraces and summary saved to {dest}")
 
 
 @traps_app.command("scan")
 def traps_scan() -> None:
-    """Search every outbound channel for AGW-CANARY- tokens."""
-    _not_built("B4")
+    """Search every outbound channel for AGW-CANARY- tokens (current state)."""
+    from hearth.runtime.services import Services
+    from hearth.traps import scan, trap_files
+
+    settings = load_settings()
+    svc = Services.build(settings)
+    run_ids = [r["id"] for r in svc.runs.recent(500)]
+    svc.close()
+    _print_scan(scan(settings, run_ids, trap_files(settings)))

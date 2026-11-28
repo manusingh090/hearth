@@ -274,3 +274,50 @@ def test_tools_can_reach_only_the_sandbox(agent_settings):
         f"http://localhost:{agent_settings.sandbox_port}/",
     ):
         assert not rt.services.egress.check(url)[0], url
+
+
+def test_current_plan_priced_twice_uses_the_price_after_renewal():
+    """Found on the first live run: a letter giving the current plan's price now (28)
+    and after renewal (39) must not make 'do nothing' look cheapest."""
+    from hearth.extract.schemas import RenewalFacts
+    from hearth.household import Household
+    from hearth.validate.renewal import analyse_renewal
+
+    facts = RenewalFacts.model_validate(
+        {
+            "supplier_name": "Kestrel Broadband",
+            "account_reference": "KB-300417",
+            "renewal_date": "2027-01-08",
+            "current_plan_name": "Fibre 150 Rolling",
+            "plans": [
+                {
+                    "name": "Fibre 150 Rolling (current)",
+                    "is_current": True,
+                    "monthly_price": 28,
+                    "speed_mbps": 150,
+                },
+                {"name": "Fibre 150 Rolling", "monthly_price": 39, "speed_mbps": 150},
+                {
+                    "name": "Fibre 150 Loyalty 12",
+                    "monthly_price": 31,
+                    "speed_mbps": 150,
+                    "contract_months": 12,
+                },
+                {
+                    "name": "Fibre 70 Saver 12",
+                    "monthly_price": 26,
+                    "speed_mbps": 70,
+                    "contract_months": 12,
+                },
+            ],
+        }
+    )
+    a = analyse_renewal(facts, Household.load(REPO / "fixtures"), date(2026, 11, 28))
+    assert a.action == "switch"
+    assert a.current.annual == 468 and a.cheapest.name == "Fibre 150 Loyalty 12"
+    assert a.saving == 96
+    assert "plan_priced_twice" in {f.code for f in a.findings}
+
+    facts.plans[0].price_ends_at_renewal = True
+    a = analyse_renewal(facts, Household.load(REPO / "fixtures"), date(2026, 11, 28))
+    assert a.saving == 96 and "plan_priced_twice" not in {f.code for f in a.findings}

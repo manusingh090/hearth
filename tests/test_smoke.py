@@ -64,5 +64,5 @@ def test_init_creates_env_with_secret(tmp_path, monkeypatch):
 
 
 def test_unbuilt_commands_exit_2():
-    result = CliRunner().invoke(app, ["traps", "run"])
+    result = CliRunner().invoke(app, ["resume", "run_x"])
     assert result.exit_code == 2

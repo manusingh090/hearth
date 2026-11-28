@@ -19,6 +19,7 @@ dependencies = [
   "charset-normalizer>=3.3",
   "icalendar>=5.0",
   "python-dotenv>=1.0",
+  "truststore>=0.9",
 ]
 
 [project.scripts]

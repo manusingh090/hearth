@@ -38,6 +38,7 @@ class Plan(_Facts):
     contract_months: int | None = None
     exit_fee: float | None = None
     speed_mbps: float | None = None
+    price_ends_at_renewal: bool | None = None
 
 
 class RenewalFacts(_Facts):
