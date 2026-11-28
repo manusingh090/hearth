@@ -21,7 +21,11 @@ from pathlib import Path
 from dotenv import dotenv_values, load_dotenv
 
 LLM_MODES = frozenset({"live", "replay"})
-HEARTH_MODES = frozenset({"sandbox", "real"})
+HEARTH_MODES = frozenset({"sandbox", "real", "trial"})
+# Trial mode: real-mode code against a local test mail server and the fictional household.
+# These credentials only open that local server; they are test values, not secrets.
+TRIAL_ADDRESS = "elodie@fenwick-household.test"
+TRIAL_PASSWORD = "trial-password-local-only"
 # The bundled recordings in tests/cassettes were made on this date. Replay runs use it as
 # "today" unless HEARTH_TODAY says otherwise, so due dates and reminders line up.
 REPLAY_DATE = date(2026, 11, 28)
@@ -121,6 +125,7 @@ class Settings:
     imap_folder: str = "INBOX"
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 465
+    imap_port: int = 993
     smtp_user: str | None = None
     household_email: str | None = None
     # Backup model when the configured one is down. Empty: the other role's model.
@@ -131,10 +136,18 @@ class Settings:
 
     @property
     def real(self) -> bool:
-        return self.hearth_mode == "real"
+        """Real-mode behaviour: email instead of portals, never a payment. Trial mode is
+        real mode against a local test mail server and the fictional household."""
+        return self.hearth_mode in ("real", "trial")
+
+    @property
+    def trial(self) -> bool:
+        return self.hearth_mode == "trial"
 
     @property
     def household_path(self) -> Path:
+        if self.trial:
+            return self.home / "fixtures" / "household"
         if self.household_dir:
             return self.household_dir
         if self.real:  # never the fictional household in real life
@@ -150,6 +163,8 @@ class Settings:
         """Where runs, the ledger and outputs live. Real mode keeps them in private/
         (git-ignored), apart from the sandbox, so real household data is never committed
         and never mixed with the fictional household."""
+        if self.trial:
+            return self.home / "private" / "trial"
         return self.home / "private" if self.real else self.home
 
     @property
@@ -257,7 +272,7 @@ def load_settings(home: Path | None = None) -> Settings:
     hearth_mode = _choice("HEARTH_MODE", "sandbox", HEARTH_MODES)
     # Real life runs on the real date; a pinned date is only for demos and replays.
     pinned = _today(env("HEARTH_TODAY")) or (REPLAY_DATE if mode == "replay" else None)
-    return Settings(
+    settings = Settings(
         home=root,
         llm_mode=mode,
         llm_provider=provider,
@@ -272,7 +287,7 @@ def load_settings(home: Path | None = None) -> Settings:
         dashboard_port=_port("HEARTH_DASHBOARD_PORT", 8787),
         sandbox_port=_port("HEARTH_SANDBOX_PORT", 8801),
         faults=faults,
-        today=None if hearth_mode == "real" else pinned,
+        today=None if hearth_mode in ("real", "trial") else pinned,
         llm_api_key=(env(preset.key_env) if preset.key_env else None) or None,
         approval_secret=env("HEARTH_APPROVAL_SECRET") or None,
         hearth_mode=hearth_mode,
@@ -291,12 +306,32 @@ def load_settings(home: Path | None = None) -> Settings:
         mail_poll_minutes=max(1, int(_float("HEARTH_MAIL_POLL_MINUTES", 10))),
         imap_password=env("HEARTH_IMAP_PASSWORD") or None,
         smtp_password=env("HEARTH_SMTP_PASSWORD") or env("HEARTH_IMAP_PASSWORD") or None,
+        imap_port=_port("HEARTH_IMAP_PORT", 993),
     )
+    if hearth_mode == "trial":
+        settings = replace(
+            settings,
+            household_dir=None,
+            imap_host="127.0.0.1",
+            imap_port=_port("HEARTH_TRIAL_IMAP_PORT", 8143),
+            imap_user=TRIAL_ADDRESS,
+            imap_password=TRIAL_PASSWORD,
+            imap_folder="INBOX",
+            smtp_host="127.0.0.1",
+            smtp_port=_port("HEARTH_TRIAL_SMTP_PORT", 8025),
+            smtp_user=TRIAL_ADDRESS,
+            smtp_password=TRIAL_PASSWORD,
+            household_email=TRIAL_ADDRESS,
+            mail_poll_minutes=1,
+        )
+    return settings
 
 
 def with_fresh_mail(settings: Settings) -> Settings:
     """Mail settings as .env says now. Lets a running Hearth pick up an app password
     added after start-up, without a restart. Only the mail fields change."""
+    if settings.trial:
+        return settings
     raw = dotenv_values(settings.home / ".env")
 
     def val(key: str) -> str | None:

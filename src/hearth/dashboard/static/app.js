@@ -242,11 +242,12 @@ function renderSafeguards(target, wide) {
 
 function mailLine() {
   const m = state.mail || {};
+  if (state.hearth_mode === "trial") return m.error ? "Test mailbox: " + m.error : `Trial: local test mailbox on 127.0.0.1 (no account) · ${m.saved_total || 0} saved, ${m.skipped_total || 0} private skipped`;
   if (state.hearth_mode !== "real") return "Sandbox mode: no real mailbox is read";
   if (!m.reading) return "Waiting for your app password in .env; connects by itself (REAL_LIFE.md)";
   if (m.error) return "Last check failed: " + m.error;
   const when = m.checked_at ? "checked " + time(m.checked_at) : "first check pending";
-  return `Read-only, ${when} · ${m.saved || 0} saved, ${m.skipped || 0} private skipped` + (m.sending ? " · emails you" : "");
+  return `Read-only, ${when} · ${m.saved_total || 0} saved, ${m.skipped_total || 0} private skipped` + (m.sending ? " · emails you" : "");
 }
 
 function renderShell() {
@@ -262,11 +263,12 @@ function renderShell() {
   $("household").textContent = name;
   $("avatar").textContent = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   $("model-line").textContent = `${state.provider} · ${state.model_planner}`;
-  const real = state.hearth_mode === "real";
+  const real = state.hearth_mode === "real" || state.hearth_mode === "trial";
+  const trial = state.hearth_mode === "trial";
   const modeBadge = $("mode-badge");
-  modeBadge.className = "mode-badge " + (real ? "real" : "sandbox");
-  modeBadge.textContent = real ? "REAL" : "Sandbox";
-  modeBadge.title = real ? "Real mode: your household, your mailbox, real emails after approval. Nothing is ever paid." : "Sandbox mode: a fictional household and fake suppliers";
+  modeBadge.className = "mode-badge " + (trial ? "trial" : real ? "real" : "sandbox");
+  modeBadge.textContent = trial ? "TRIAL" : real ? "REAL" : "Sandbox";
+  modeBadge.title = trial ? "Trial mode: real-mode code with the fictional household and a local test mailbox. No account needed; nothing leaves this machine." : real ? "Real mode: your household, your mailbox, real emails after approval. Nothing is ever paid." : "Sandbox mode: a fictional household and fake suppliers";
   $("chip-demo").hidden = real;
   $("as-of").hidden = real;
   $("chip-follow").disabled = !!state.kill || !!state.busy;

@@ -6,7 +6,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 161 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run four times (blind, after fixes, and two regression checks from fresh clones), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 164 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run four times (blind, after fixes, and two regression checks from fresh clones), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) and [PLAN.md](PLAN.md).
 
 ## What it does
 
@@ -46,6 +46,8 @@ If `uv sync` fails on Windows with "os error 396" (common in OneDrive folders), 
 Or in the terminal, with a live log: `uv run hearth demo`. Recording a demo? [DEMO.md](DEMO.md) is a tested 3-minute script. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
 
 **No key at all?** Set `HEARTH_LLM_MODE=replay` in `.env`. Hearth then plays back the model responses recorded during our live runs (`tests/cassettes/`, for the demo inbox and all 20 Trap Pack files). Everything else still runs for real: intake, validation, the policy engine, the sandbox, the dashboard and approvals. Replay runs are labelled `replay` in every trace and on the dashboard.
+
+**Real mode, with no account at all (trial):** `uv run hearth mode trial`, then `uv run hearth dashboard`. Hearth runs its real-mode code (read-only mailbox, privacy filter, email to you, supplier emails after approval, never a payment) against a local test mail server on 127.0.0.1 that it starts itself, loaded with sample emails for the fictional household: a renewal, a bill, an unclear letter, and a private email it must skip. `uv run hearth testmail sent` shows every email Hearth sent; nothing leaves your machine. `uv run hearth mode sandbox` switches back.
 
 **Your own household:** `uv run hearth setup`, then `uv run hearth dashboard`. Hearth checks your mailbox read-only, opens only bills and renewals from your suppliers, emails you reminders with calendar invites, and drafts emails to suppliers that go out only after you approve them. Step by step, including the Gmail app password: [REAL_LIFE.md](REAL_LIFE.md).
 
@@ -88,7 +90,8 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 | `hearth approvals` · `hearth approve <id>` · `hearth deny <id>` | Review and decide irreversible actions; approving runs exactly that action |
 | `hearth kill` · `hearth resume` | Stop everything now (also from another terminal) · clear the stop |
 | `hearth replay <run>` · `hearth audit verify` | Rebuild a run's timeline · check every trace's hash chain |
-| `hearth setup` · `hearth mail` · `hearth mode real\|sandbox` | Set up your own household · check your mailbox now (read-only) · switch modes ([REAL_LIFE.md](REAL_LIFE.md)) |
+| `hearth mode sandbox\|trial\|real` · `hearth testmail add <file>` · `hearth testmail sent` | Switch modes · trial: deliver an email to the test mailbox · see what Hearth sent |
+| `hearth setup` · `hearth mail` | Set up your own household · check your mailbox now, read-only ([REAL_LIFE.md](REAL_LIFE.md)) |
 | `hearth inspect <file>` | Intake only, no model: what is visible, hidden, instruction-like or secret |
 | `hearth brief` · `hearth models` · `hearth doctor` · `hearth reset --yes` | Read the brief · list models · check setup · clear local state (traces are kept) |
 
@@ -97,7 +100,7 @@ Tests: `uv run pytest` (no key or network needed: a scripted model and the local
 ## Honest limits
 
 - In **sandbox mode** (the default) Hearth acts only on a local sandbox that plays the suppliers' portals, a bank and a mail server, for a fictional household.
-- In **real mode** it never pays anything and cannot log in to supplier websites: it switches plans by emailing the supplier, after you approve the email. The mail connector is tested against fake IMAP and SMTP servers; your first real check is its first live run.
+- In **real mode** it never pays anything and cannot log in to supplier websites: it switches plans by emailing the supplier, after you approve the email. The mail code is tested with Python's standard IMAP and SMTP clients against Hearth's local test mail server (trial mode); it has not been run against Gmail by us.
 - Document types are bills, renewals, supplier replies, bank CSVs, call transcripts and PDFs with a text layer. Scanned PDFs are filed for a person to read. Other documents are filed, not acted on.
 - Detecting hidden text and secrets is heuristic. The structural defences don't depend on it; see [SAFETY.md](SAFETY.md) for the full list of limits.
 - On a free tier, the model provider may use what it is sent to improve its products. That's fine for this fictional data. For a real household, use a paid tier or `ollama`.

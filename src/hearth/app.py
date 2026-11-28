@@ -44,8 +44,11 @@ class Runtime:
     services: Services
     hearth: Hearth
     sandbox: object | None
+    mailserver: object | None = None
 
     def close(self) -> None:
+        if self.mailserver is not None:
+            self.mailserver.stop()  # type: ignore[attr-defined]
         if self.sandbox is not None:
             self.sandbox.stop()  # type: ignore[attr-defined]
         self.services.close()
@@ -72,7 +75,27 @@ async def open_runtime(
         if start_sandbox and not settings.real
         else None
     )
-    return Runtime(settings, services, Hearth(services, provider), sandbox)
+    mailserver = start_trial_mail(settings) if settings.trial else None
+    return Runtime(settings, services, Hearth(services, provider), sandbox, mailserver)
+
+
+def start_trial_mail(settings: Settings) -> object | None:
+    """Trial mode: the local test mail server, loaded with the sample emails once."""
+    from hearth_sandbox.mailserver import TestMailServer
+
+    server = TestMailServer(
+        settings.state_dir / "test-mail",
+        settings.imap_port,
+        settings.smtp_port,
+        settings.imap_user or "",
+        settings.imap_password or "",
+    )
+    marker = server.store.root / ".loaded"
+    if not marker.exists():
+        for eml in sorted((settings.fixtures_dir / "trial-mail").glob("*.eml")):
+            server.store.add(eml.read_bytes(), eml.name)
+        marker.write_text("sample emails loaded\n", encoding="utf-8")
+    return server if server.start() else None
 
 
 class SetupNeeded(RuntimeError):

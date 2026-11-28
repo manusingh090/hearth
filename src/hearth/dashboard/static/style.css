@@ -95,6 +95,7 @@ svg.i { width: 20px; height: 20px; flex: none; }
 .mode-badge { padding: 6px 12px; border-radius: 999px; font-weight: 750; font-size: 12px; letter-spacing: .06em; white-space: nowrap; }
 .mode-badge.sandbox { background: var(--brand-soft); color: var(--brand-ink); }
 .mode-badge.real { background: var(--bad); color: #fff; }
+.mode-badge.trial { background: var(--warn-soft); color: var(--warn); }
 .chip[hidden] { display: none; }
 @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
 .icon-btn { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--ink-2); }

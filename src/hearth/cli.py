@@ -266,7 +266,9 @@ def doctor() -> None:
         (
             "Mode",
             True,
-            "REAL: your household, your mailbox, emails after approval, never pays"
+            "TRIAL: real-mode code, fictional household, local test mailbox on 127.0.0.1"
+            if s.trial
+            else "REAL: your household, your mailbox, emails after approval, never pays"
             if s.real
             else "sandbox: fictional household and fake suppliers",
         ),
@@ -467,6 +469,50 @@ def watch() -> None:
         console.print("stopped watching")
 
 
+testmail_app = typer.Typer(
+    help="Trial mode's local test mailbox: add an email, see what Hearth sent.",
+    no_args_is_help=True,
+)
+app.add_typer(testmail_app, name="testmail")
+
+
+def _trial_store() -> Any:
+    from hearth_sandbox.mailserver import MailStore
+
+    s = load_settings()
+    if not s.trial:
+        _fail("the test mailbox is for trial mode: run `hearth mode trial` first")
+    return MailStore(s.state_dir / "test-mail")
+
+
+@testmail_app.command("add")
+def testmail_add(path: Path = typer.Argument(..., exists=True, dir_okay=False)) -> None:
+    """Deliver an .eml file to the test mailbox, as if it had just arrived."""
+    uid = _trial_store().add(path.read_bytes(), path.name)
+    console.print(f"Delivered {path.name} to the test mailbox (UID {uid}).")
+
+
+@testmail_app.command("sent")
+def testmail_sent() -> None:
+    """List the emails Hearth sent through the test mail server."""
+    import email
+    from email.policy import default as default_policy
+
+    store = _trial_store()
+    files = sorted(store.sent.glob("*.eml"))
+    if not files:
+        console.print("Hearth has not sent anything yet.")
+        return
+    table = Table(title=f"Sent by Hearth ({store.sent})")
+    for col in ("#", "To", "Subject", "Attachments"):
+        table.add_column(col, overflow="fold")
+    for f in files:
+        msg = email.message_from_bytes(f.read_bytes(), policy=default_policy)
+        names = [a.get_filename() or "?" for a in msg.iter_attachments()]
+        table.add_row(f.stem, escape(str(msg["To"])), escape(str(msg["Subject"])), ", ".join(names))
+    console.print(table)
+
+
 @app.command()
 def tick(
     as_of: str = typer.Option(
@@ -543,12 +589,17 @@ def _write_env(updates: dict[str, str]) -> Path:
 def mode(which: str = typer.Argument(..., help="real or sandbox")) -> None:
     """Switch between real mode (your household) and the sandbox (the fictional one)."""
     which = which.strip().lower()
-    if which not in ("real", "sandbox"):
-        _fail("say `hearth mode real` or `hearth mode sandbox`")
+    if which not in ("real", "sandbox", "trial"):
+        _fail("say `hearth mode sandbox`, `hearth mode trial` or `hearth mode real`")
     _write_env({"HEARTH_MODE": which})
     console.print(f"HEARTH_MODE={which} written to .env.")
     if which == "real":
         console.print("Check it with `hearth doctor`; set up your household with `hearth setup`.")
+    if which == "trial":
+        console.print(
+            "Trial mode: real-mode Hearth against a local test mailbox (no account needed)."
+            " Start `hearth dashboard`; see what Hearth sent with `hearth testmail sent`."
+        )
 
 
 def _toml_str(value: str) -> str:

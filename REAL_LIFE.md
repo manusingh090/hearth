@@ -13,6 +13,21 @@ Out of the box Hearth runs in **sandbox mode**: a fictional household, fake supp
 
 The demo and the Trap Pack only run in sandbox mode, so they can never touch your real household.
 
+## Try it first, with no account: trial mode
+
+```
+uv run hearth mode trial
+uv run hearth dashboard
+```
+
+Trial mode is real mode with the fictional household and a **local test mail server** (IMAP and SMTP on 127.0.0.1) that Hearth starts itself. The same mail code reads it, read-only, through the same privacy filter, and sends through the same allowlist and approvals. The test mailbox starts with four sample emails (`fixtures/trial-mail/`): a broadband renewal, a phone bill, a renewal letter that doesn't say which plan you are on, and a private email from a friend that Hearth must not open.
+
+- The dashboard shows a **TRIAL** badge; the mailbox is checked every minute.
+- `uv run hearth testmail sent` lists everything Hearth sent (notifications to the household with calendar invites, and supplier emails you approved). The files are in `private/trial/test-mail/sent/`.
+- `uv run hearth testmail add some-email.eml` delivers another email, as if it had just arrived.
+- `private/trial/test-mail/commands.log` records every command Hearth sent to the server: you will find EXAMINE and BODY.PEEK, and never STORE, COPY, MOVE or EXPUNGE.
+- Your own real-mode settings and household are not touched. `uv run hearth mode sandbox` (or `real`) switches back.
+
 ## Set it up (about 10 minutes)
 
 1. **Your household.** Run:
@@ -75,5 +90,5 @@ Free tiers (Groq, Gemini) may keep or use what they are sent under their own ter
 
 - Switching a plan in real mode means *asking* the supplier by email. Hearth reminds you a week before the renewal date to check they replied. It cannot log in to a supplier's website.
 - A scanned PDF with no text layer cannot be read; Hearth files it under "Needs you".
-- The mail connector is tested against recorded fake IMAP and SMTP servers (`tests/test_real_mode.py`). Your first `hearth mail` is its first run against a real mailbox, so read the log.
+- The mail code is tested with Python's standard IMAP and SMTP clients against Hearth's local test mail server (`tests/test_trial_mode.py`), not against Gmail itself. Your first `hearth mail` is its first run against your provider, so read the log.
 - Bank holidays are not counted when working out working days.

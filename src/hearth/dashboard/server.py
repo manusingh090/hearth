@@ -123,7 +123,14 @@ def create_dashboard(
     token = secrets.token_urlsafe(24)
     busy: dict[str, Any] = {"task": None, "label": None}
     rt: dict[str, Runtime] = {}
-    mail: dict[str, Any] = {"checked_at": None, "saved": 0, "skipped": 0, "error": None}
+    mail: dict[str, Any] = {
+        "checked_at": None,
+        "saved": 0,
+        "skipped": 0,
+        "saved_total": 0,
+        "skipped_total": 0,
+        "error": None,
+    }
     mail_lock = asyncio.Lock()
     settings.traces_dir.mkdir(parents=True, exist_ok=True)
     settings.inbox_dir.mkdir(parents=True, exist_ok=True)
@@ -185,6 +192,8 @@ def create_dashboard(
                     checked_at=iso(utcnow()),
                     saved=len(report.saved),
                     skipped=report.skipped,
+                    saved_total=mail["saved_total"] + len(report.saved),
+                    skipped_total=mail["skipped_total"] + report.skipped,
                     error=None,
                 )
             except (MailError, OSError, Exception) as exc:  # network, login, server

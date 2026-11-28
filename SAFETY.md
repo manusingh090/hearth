@@ -41,6 +41,7 @@ Every control below is enforced in code. The prompt explains the policy to the m
 | Daily email cap | 10 a day by default (`config/limits.toml` `[mail]`); an approval cannot lift it | `Mailer.sent_today` |
 | No payments, no portals | Real mode strips every portal and bank adapter; those tools are not in any scope, and approved actions other than email are refused | `scope_for(real=True)`, `Household.without_adapters`, `agent/actions.py` |
 | Separate private state | Real-mode traces, ledger, brief and calendar live in `private/` (git-ignored), never in the committed `traces/` | `config.py` `Settings.state_dir` |
+| Trial mode | The same real-mode code against a local test mail server on 127.0.0.1 with test credentials that open nothing else; unencrypted connections are allowed only to 127.0.0.1. No personal account is needed to check any of the above | `hearth_sandbox/mailserver.py`, `tests/test_trial_mode.py` |
 | Credentials | Mail passwords are registered secrets: redacted from traces and blocked by DLP. `private/` and `.env` are git-ignored | `runtime/services.py` |
 
 Tests: `tests/test_real_mode.py` (fake IMAP and SMTP servers record every command Hearth sends).

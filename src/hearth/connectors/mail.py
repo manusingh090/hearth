@@ -58,6 +58,11 @@ class MailError(RuntimeError):
     pass
 
 
+def is_local(host: str) -> bool:
+    """The trial mode test server: plain connections on this machine only."""
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
 def tls_context() -> ssl.SSLContext:
     """OS trust store when available (works behind antivirus HTTPS scanning)."""
     try:
@@ -109,7 +114,11 @@ class Mailbox:
         self._connect = connect or self._default_connect
 
     def _default_connect(self) -> imaplib.IMAP4_SSL:
-        return imaplib.IMAP4_SSL(self.settings.imap_host, ssl_context=tls_context(), timeout=30)
+        s = self.settings
+        port = getattr(s, "imap_port", 993)
+        if is_local(s.imap_host):
+            return imaplib.IMAP4(s.imap_host, port, timeout=30)
+        return imaplib.IMAP4_SSL(s.imap_host, port, ssl_context=tls_context(), timeout=30)
 
     def _state(self) -> dict[str, Any]:
         if self.state_path.exists():
@@ -209,7 +218,9 @@ class Mailer:
                 "sending not configured: set HEARTH_SMTP_USER, HEARTH_SMTP_PASSWORD"
                 " and HEARTH_HOUSEHOLD_EMAIL"
             )
-        if s.smtp_port == 465:
+        if is_local(s.smtp_host):
+            server: smtplib.SMTP = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
+        elif s.smtp_port == 465:
             server: smtplib.SMTP = smtplib.SMTP_SSL(
                 s.smtp_host, s.smtp_port, context=tls_context(), timeout=30
             )
