@@ -315,6 +315,7 @@ def create_dashboard(
             "model_ready": model_ready,
             "model_note": model_note,
             "kill": svc.kill.info(),
+            "kill_last": svc.kill.last,
             "busy": busy["label"],
             "runs": runs,
             "approvals": approvals,

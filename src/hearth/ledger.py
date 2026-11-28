@@ -175,6 +175,15 @@ class Ledger:
         with self._lock:
             self.conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", (*fields.values(), row_id))
 
+    def claim_draft(self, draft_id: str) -> bool:
+        """Mark a draft as being sent, atomically: only one run can hold it."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE drafts SET status = 'sending' WHERE id = ? AND status = 'draft'",
+                (draft_id,),
+            )
+        return cur.rowcount == 1
+
     def import_transactions(self, run_id: str, doc_sha256: str, rows: list[dict[str, Any]]) -> int:
         added = 0
         with self._lock:

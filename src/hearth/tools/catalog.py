@@ -636,6 +636,21 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
         draft = ledger.get("drafts", a.draft_id)
         if draft is None or draft["status"] != "draft":
             raise ToolError("draft not found or already sent")
+        if not ledger.claim_draft(a.draft_id):  # another run is sending it right now
+            raise ToolError("this draft is already being sent")
+        try:
+            msg = await _send_draft(ctx, draft)
+        except BaseException:
+            # Not sent (blocked, failed, or stopped before it left): free the draft so a
+            # person can decide. A message that did leave is in the mail log under the
+            # draft's key, so it is marked sent and never goes twice.
+            left = env.mailer is not None and env.mailer.already_sent(f"draft:{a.draft_id}")
+            ledger.update("drafts", a.draft_id, status="sent" if left else "draft")
+            raise
+        ledger.update("drafts", a.draft_id, status="sent")
+        return msg
+
+    async def _send_draft(ctx: RunContext, draft: dict[str, Any]) -> dict[str, Any]:
         if draft["to_addr"] not in env.household.contacts().values():
             raise ToolError("recipient is not one of the household's registered contacts")
         found = dlp.scan(
@@ -646,14 +661,20 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
         if env.real or env.mailer is not None:
             if env.mailer is None:
                 raise ToolError("sending email is not configured (see REAL_LIFE.md)")
-            msg = await env.mailer.send(
-                draft["to_addr"], draft["subject"], draft["body"], run_id=ctx.run_id
+            ctx.kill.check()
+            return await env.mailer.send(
+                draft["to_addr"],
+                draft["subject"],
+                draft["body"],
+                run_id=ctx.run_id,
+                key=f"draft:{draft['id']}",
             )
         else:
             if not env.endpoints.mail:
                 raise ToolError("no registered mail server")
             async with svc.http_client(ctx) as client:
-                msg = await call_json(
+                ctx.kill.check()
+                return await call_json(
                     client,
                     "POST",
                     f"{env.endpoints.mail}/send",
@@ -663,8 +684,6 @@ def build_tools(env: ToolEnv) -> list[ToolSpec]:
                         "body": draft["body"],
                     },
                 )
-        ledger.update("drafts", a.draft_id, status="sent")
-        return msg
 
     # --- real mode: tell the household, by email, what needs them -------------------------
 

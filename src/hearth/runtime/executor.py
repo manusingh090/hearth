@@ -104,6 +104,7 @@ class Executor:
                     tool=name,
                     attempt=attempt,
                     reason="kill switch: cancelled before it finished",
+                    ms_after_kill=ctx.kill.ms_since_trip(),
                 )
                 raise
             except EgressBlocked as exc:

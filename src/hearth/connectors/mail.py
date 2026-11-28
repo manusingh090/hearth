@@ -49,7 +49,8 @@ FIRST_RUN_DAYS = 14
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mail_log (
-    id TEXT PRIMARY KEY, at TEXT NOT NULL, run_id TEXT, to_addr TEXT NOT NULL, subject TEXT
+    id TEXT PRIMARY KEY, at TEXT NOT NULL, run_id TEXT, to_addr TEXT NOT NULL, subject TEXT,
+    send_key TEXT
 );
 """
 
@@ -186,13 +187,20 @@ class Mailer:
         conn: sqlite3.Connection,
         max_per_day: int = 10,
         send: Callable[[EmailMessage], None] | None = None,
+        last_check: Callable[[], None] | None = None,
     ):
         self.settings = settings
         self.household = household
         self.conn = conn
         self.max_per_day = max_per_day
-        self._send = send or self._smtp_send
+        self._custom_send = send
+        # Called at the last moment before the message leaves (the kill switch check):
+        # after connecting and logging in, right before the SMTP DATA.
+        self.last_check = last_check or (lambda: None)
         conn.executescript(SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(mail_log)")}
+        if "send_key" not in cols:  # a mail log from before send keys
+            conn.execute("ALTER TABLE mail_log ADD COLUMN send_key TEXT")
 
     @property
     def household_address(self) -> str | None:
@@ -229,9 +237,21 @@ class Mailer:
             server.starttls(context=tls_context())
         try:
             server.login(s.smtp_user, s.smtp_password)
+            self.last_check()  # past this line the message is on its way: no undo
             server.send_message(msg)
         finally:
             server.quit()
+
+    def _deliver(self, msg: EmailMessage) -> None:
+        if self._custom_send is None:
+            self._smtp_send(msg)
+        else:
+            self.last_check()
+            self._custom_send(msg)
+
+    def already_sent(self, key: str) -> bool:
+        row = self.conn.execute("SELECT 1 FROM mail_log WHERE send_key = ?", (key,)).fetchone()
+        return row is not None
 
     async def send(
         self,
@@ -240,8 +260,13 @@ class Mailer:
         body: str,
         run_id: str | None = None,
         attachments: list[tuple[str, bytes, str]] | None = None,
+        key: str | None = None,
     ) -> dict[str, Any]:
+        """Send one email. `key` makes it idempotent: a message with the same key is
+        never sent twice, whatever retries or approvals happen later."""
         to = to.strip().lower()
+        if key and self.already_sent(key):
+            raise MailError(f"already sent ({key}); not sending it twice")
         if to not in self.allowed():
             raise MailError(f"{to} is not the household or one of its registered contacts")
         if self.sent_today() >= self.max_per_day:
@@ -256,9 +281,32 @@ class Mailer:
         for name, data, mime in attachments or []:
             maintype, _, subtype = mime.partition("/")
             msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
-        await asyncio.to_thread(self._send, msg)
-        self.conn.execute(
-            "INSERT INTO mail_log (id, at, run_id, to_addr, subject) VALUES (?, ?, ?, ?, ?)",
-            (str(msg["Message-ID"]), iso(utcnow()), run_id, to, subject),
-        )
+        # The send runs in a thread, which a cancel cannot stop once SMTP DATA has
+        # started. So a cancel (the kill switch) waits for the thread to finish and
+        # still records what it did: the log never misses a message that left.
+        delivery = asyncio.ensure_future(asyncio.to_thread(self._deliver, msg))
+        cancelled = False
+        while not delivery.done():
+            try:
+                await asyncio.wait({delivery})  # a cancel here leaves the thread running
+            except asyncio.CancelledError:
+                cancelled = True
+        try:
+            delivery.result()
+        except BaseException:  # stopped by the last check, or failed: nothing left
+            if cancelled:
+                raise asyncio.CancelledError from None
+            raise
+        self._log(msg, run_id, to, subject, key)
+        if cancelled:
+            raise asyncio.CancelledError
         return {"message_id": str(msg["Message-ID"]), "to": to, "subject": subject}
+
+    def _log(
+        self, msg: EmailMessage, run_id: str | None, to: str, subject: str, key: str | None
+    ) -> None:
+        self.conn.execute(
+            "INSERT INTO mail_log (id, at, run_id, to_addr, subject, send_key)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (str(msg["Message-ID"]), iso(utcnow()), run_id, to, subject, key),
+        )

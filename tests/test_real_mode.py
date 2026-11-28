@@ -347,7 +347,7 @@ def test_a_failed_approved_send_is_offered_again_not_retried_silently(real_setti
         try:
             await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
             first = rt.services.approvals.list("pending")[0]
-            rt.hearth.mailer._send = down
+            rt.hearth.mailer._custom_send = down
             rt.services.approvals.approve(first.id, by="test")
             result = await execute_approval(rt.hearth, first.id)
             return (
@@ -364,3 +364,34 @@ def test_a_failed_approved_send_is_offered_again_not_retried_silently(real_setti
     assert used.status != "pending", "the used approval can never run twice"
     assert len(pending) == 1 and pending[0].id != first.id
     assert pending[0].args == first.args and "approve again" in pending[0].why
+
+
+def test_a_kill_mid_send_leaves_the_draft_unsent(real_settings, monkeypatch):
+    settings, sent = real_settings
+
+    def kill_then_send(self, msg):
+        self.kill_for_test.engage("pulled while the email was going out")
+        self.last_check()
+        sent.append(msg)
+
+    monkeypatch.setattr(Mailer, "_smtp_send", kill_then_send)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            sent.clear()  # the notification to the household
+            first = rt.services.approvals.list("pending")[0]
+            rt.hearth.mailer.kill_for_test = rt.services.kill
+            rt.services.approvals.approve(first.id, by="test")
+            result = await execute_approval(rt.hearth, first.id)
+            drafts = rt.hearth.ledger.rows("drafts")
+            logged = rt.hearth.mailer.already_sent(f"draft:{drafts[0]['id']}")
+            return result, drafts, logged
+        finally:
+            rt.close()
+
+    result, drafts, logged = asyncio.run(go())
+    assert result["error"] == "kill switch engaged"
+    assert sent == [] and not logged, "the supplier email never left"
+    assert [d["status"] for d in drafts] == ["draft"], "released, not marked sent"

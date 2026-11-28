@@ -113,6 +113,7 @@ class Hearth:
                 self.household,
                 services.conn,
                 max_per_day=services.limits.max_emails_per_day,
+                last_check=services.kill.check,
             )
             if self.real and self.settings.smtp_ready
             else None
@@ -142,6 +143,7 @@ class Hearth:
                 self.household,
                 self.services.conn,
                 max_per_day=self.services.limits.max_emails_per_day,
+                last_check=self.services.kill.check,
             )
             self.tool_env.mailer = self.mailer
 

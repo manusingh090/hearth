@@ -277,7 +277,12 @@ function renderShell() {
   const card = $("stop-card");
   card.classList.toggle("engaged", !!state.kill);
   $("stop-heading").textContent = state.kill ? "Everything is stopped" : "Emergency stop";
-  $("stop-text").textContent = state.kill ? "Open approvals were voided. Resume when you are ready." : "Stops every run now. Calls in flight are cancelled, not finished.";
+  const last = state.kill || state.kill_last;
+  const took = last && last.stopped_in_ms != null
+    ? ` Work in flight stopped ${Math.round(last.stopped_in_ms)} ms after the kill.` : "";
+  $("stop-text").textContent = state.kill
+    ? "Open approvals were voided." + took + " Resume when you are ready."
+    : "Stops every run now. Calls in flight are cancelled, not finished." + (took ? " Last time:" + took : "");
   $("btn-kill").textContent = state.kill ? "Resume" : "■ Kill switch";
 
   const n = state.approvals.length + (state.questions || []).length;

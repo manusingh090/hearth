@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, TypeVar
@@ -47,6 +48,8 @@ class KillSwitch:
         self._lock = threading.Lock()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
+        self._tripped_at: float | None = None  # time.monotonic() when it tripped here
+        self.last: dict[str, Any] | None = None  # the last kill, kept after resume
 
     # --- pulling and clearing -------------------------------------------------
 
@@ -64,6 +67,7 @@ class KillSwitch:
         with self._lock:
             self._tripped.clear()
             self._info = None
+            self._tripped_at = None
         return existed
 
     def engaged(self) -> bool:
@@ -78,6 +82,21 @@ class KillSwitch:
         if self.engaged():
             return self._info
         return None
+
+    def ms_since_trip(self) -> float | None:
+        if self._tripped_at is None:
+            return None
+        return round((time.monotonic() - self._tripped_at) * 1000, 1)
+
+    def _note_stop(self) -> None:
+        """A piece of in-flight work just stopped: record how long after the kill."""
+        ms = self.ms_since_trip()
+        with self._lock:
+            if ms is None or self._info is None:
+                return
+            prev = self._info.get("stopped_in_ms")
+            self._info["stopped_in_ms"] = ms if prev is None else max(prev, ms)
+            self._info["stopped_tasks"] = self._info.get("stopped_tasks", 0) + 1
 
     def check(self) -> None:
         if self.engaged():
@@ -102,6 +121,7 @@ class KillSwitch:
             return await task
         except asyncio.CancelledError:
             if self.engaged():
+                self._note_stop()
                 raise Killed((self._info or {}).get("reason", "kill switch engaged")) from None
             raise
         finally:
@@ -125,7 +145,10 @@ class KillSwitch:
         with self._lock:
             if self._tripped.is_set():
                 return
+            info.setdefault("stopped_in_ms", None)
             self._info = info
+            self.last = info
+            self._tripped_at = time.monotonic()
             self._tripped.set()
             tasks = list(self._tasks)
         for task in tasks:
