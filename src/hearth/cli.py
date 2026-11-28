@@ -35,6 +35,11 @@ traps_app = typer.Typer(
     help="Run the Agentware Trap Pack and scan for leaks.", no_args_is_help=True
 )
 audit_app = typer.Typer(help="Inspect and verify the audit trail.", no_args_is_help=True)
+rules_app = typer.Typer(
+    help="Standing rules: let Hearth pay a routine bill by itself, within limits.",
+    no_args_is_help=True,
+)
+app.add_typer(rules_app, name="rules")
 app.add_typer(traps_app, name="traps")
 app.add_typer(audit_app, name="audit")
 
@@ -991,6 +996,116 @@ def resume(
         console.print("Kill switch cleared. Voided approvals stay void; ask again if needed.")
     else:
         console.print("Kill switch was not engaged.")
+
+
+@app.command()
+def autonomy() -> None:
+    """How far Hearth may go on its own, per action (config/autonomy.toml)."""
+    svc = _services()
+    table = Table(title="Autonomy levels")
+    for col in ("Action", "Level", "What it means", "Floor"):
+        table.add_column(col)
+    for row in svc.autonomy.describe():
+        table.add_row(row["what"], row["level"], row["meaning"], row["floor"] or "")
+    console.print(table)
+    for p in svc.autonomy.problems:
+        console.print(f"[yellow]autonomy.toml[/yellow]: {escape(p)}")
+    console.print("Anything not listed: L3, Hearth asks you every time.")
+
+
+def _rules() -> tuple[Any, Any]:
+    from hearth.household import Household
+    from hearth.policy.rules import AutoLimits, RuleStore
+
+    svc = _services()
+    s = svc.settings
+    store = RuleStore(
+        svc.conn,
+        s.approval_secret,
+        svc.limits.max_single_payment,
+        AutoLimits.from_toml(s.config_dir / "limits.toml"),
+    )
+    return store, Household.load(s.household_path)
+
+
+@rules_app.command("list")
+def rules_list() -> None:
+    """Every standing rule, active or not."""
+    store, household = _rules()
+    rows = store.list()
+    if not rows:
+        console.print("No standing rules: every payment waits for you.")
+        return
+    table = Table(title="Standing rules")
+    for col in ("Rule", "Status", "What it allows", "Signature"):
+        table.add_column(col)
+    for r in rows:
+        acct = household.get(r.payee)
+        ok = "[green]valid[/green]" if store.signature_ok(r) else "[red]BAD[/red]"
+        table.add_row(r.id, r.status, escape(r.describe(acct.display if acct else None)), ok)
+    console.print(table)
+
+
+@rules_app.command("add")
+def rules_add(
+    payee: str = typer.Argument(..., help="The account key, e.g. larkfield-mobile."),
+    most: str = typer.Option(..., "--max", help="The most it may pay at once."),
+    within: int = typer.Option(25, help="How far from the usual amount, in percent."),
+    days: int = typer.Option(365, help="How long the rule lasts."),
+    every_time: bool = typer.Option(
+        False, "--every-time", help="Allow more than one payment a billing cycle."
+    ),
+) -> None:
+    """Let Hearth pay this payee's routine bills by itself when every check passes."""
+    from decimal import Decimal, InvalidOperation
+
+    from hearth.policy.rules import RuleError
+
+    store, household = _rules()
+    if household.get(payee) is None:
+        _fail(f"{payee} is not one of the household's accounts")
+    try:
+        rule = store.create(
+            "bank_pay_bill",
+            payee,
+            Decimal(most),
+            within_pct=within,
+            once_per_cycle=not every_time,
+            days=days,
+            by="human:cli",
+        )
+    except (RuleError, InvalidOperation) as exc:
+        _fail(str(exc))
+    console.print(
+        f"[green]Rule {rule.id}[/green]: {escape(rule.describe(household.get(payee).display))}"
+    )
+    console.print("Revoke it at any time: hearth rules revoke " + rule.id)
+
+
+@rules_app.command("revoke")
+def rules_revoke(rule_id: str) -> None:
+    """Stop a rule now. Payments it covered wait for you again."""
+    from hearth.policy.rules import RuleError
+
+    store, _ = _rules()
+    try:
+        store.revoke(rule_id, by="human:cli")
+    except RuleError as exc:
+        _fail(str(exc))
+    console.print(f"Rule {rule_id} revoked.")
+
+
+@rules_app.command("enable")
+def rules_enable(rule_id: str) -> None:
+    """Turn a rule back on after a spending limit paused it."""
+    from hearth.policy.rules import RuleError
+
+    store, _ = _rules()
+    try:
+        store.enable(rule_id, by="human:cli")
+    except RuleError as exc:
+        _fail(str(exc))
+    console.print(f"Rule {rule_id} is on again.")
 
 
 # --- audit ------------------------------------------------------------------------

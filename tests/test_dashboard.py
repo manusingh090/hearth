@@ -136,3 +136,29 @@ def test_dropping_a_document_puts_it_in_the_inbox(settings, home):
         assert client.post("/api/inbox", json=bad, headers=token).status_code == 422
         page = client.get("/").text
         assert "/static/app.js?v=" in page and "/static/style.css?v=" in page
+
+
+def test_rules_and_batch_approval_from_the_page(settings, home):
+    client, s = _client(settings, home)
+    with client:
+        token = {"X-Hearth-Token": _token(client)}
+        assert client.post("/api/demo", headers=token).status_code == 200
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            state = client.get("/api/state").json()
+            if len(state["approvals"]) >= 3 and not state["busy"]:
+                break
+            time.sleep(0.3)
+        pay = next(a for a in state["approvals"] if a["tool"] == "bank_pay_bill")
+        made = client.post("/api/rules", json={"approval_id": pay["id"]}, headers=token)
+        assert made.status_code == 200, made.text
+        rule = made.json()["rule"]
+        assert rule["max"] == "35.00", "half as much again as 21.60, rounded up to 5"
+        assert [r["id"] for r in client.get("/api/state").json()["rules"]] == [rule["id"]]
+        assert {a["tool"] for a in client.get("/api/state").json()["autonomy"]} >= {"bank_pay_bill"}
+        assert client.post(f"/api/rules/{rule['id']}/revoke", headers=token).status_code == 200
+        assert client.get("/api/state").json()["rules"] == []
+
+        others = [a["id"] for a in state["approvals"] if a["tool"] != "bank_pay_bill"]
+        batch = client.post("/api/approvals/batch", json={"ids": others}, headers=token).json()
+        assert batch["approved"] == others and batch["failed"] == {}

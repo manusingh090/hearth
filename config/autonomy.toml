@@ -1,0 +1,18 @@
+# How far Hearth may go on its own, per action that leaves Hearth.
+# Reading, recording and reminders stay inside Hearth: Hearth always does those itself.
+#
+#   L0  Hearth does it; nothing to approve.
+#   L1  Hearth does it after an undo window: it tells you first, waits, and you can cancel.
+#   L2  Hearth does it on its own only under a standing rule you made; otherwise it asks.
+#   L3  Hearth asks you every time.
+#
+# Anything not listed is L3. Code sets floors this file cannot go below: a payment or a
+# switch is never below L2, a supplier email never below L1. The hard payment caps in
+# limits.toml apply at every level.
+
+[actions]
+notify_household = "L0"       # emails to the household's own address
+portal_prepare_switch = "L0"  # gets a quote ready; nothing changes until it is confirmed
+outbox_send = "L3"            # an email to a supplier (L1 gives a 30-minute undo window)
+bank_pay_bill = "L2"          # a routine bill, under a standing rule; otherwise asks
+portal_confirm_switch = "L3"  # switching supplier or plan

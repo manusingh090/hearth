@@ -25,9 +25,10 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
     if approval.status != "approved":
         raise ApprovalError(f"{approval_id} is {approval.status}; approve it first")
     ctx = svc.start_run(scope=[approval.tool], kind="approved_action")
+    by_rule = (approval.decided_by or "").startswith("rule:")
     ctx.emit(
         "approved_action_started",
-        Actor.HUMAN,
+        Actor.POLICY if by_rule else Actor.HUMAN,  # a standing rule, not a person, said yes
         approval_id=approval.id,
         tool=approval.tool,
         display=approval.display,
@@ -62,7 +63,12 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
             for row in ledger.rows("bills", "run_id = ? AND status = 'due'", (approval.run_id,)):
                 ledger.update("bills", row["id"], status="paid")
         ledger.add_brief_item(ctx.run_id, "done", "info", "Approved action done", approval.display)
-        ctx.finish(RunStatus.DONE, f"ran {approval.tool} after human approval")
+        ctx.finish(
+            RunStatus.DONE,
+            f"ran {approval.tool} under standing rule {approval.decided_by[5:]}"
+            if by_rule
+            else f"ran {approval.tool} after human approval",
+        )
     else:
         # The approval stays used: if the action half-happened (a payment that went through
         # before a timeout), retrying it automatically could do it twice. Instead the

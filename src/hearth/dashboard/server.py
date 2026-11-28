@@ -20,6 +20,7 @@ import json
 import secrets
 from contextlib import asynccontextmanager
 from datetime import date
+from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,7 @@ from hearth.config import Settings
 from hearth.connectors.mail import MailError
 from hearth.llm import Provider
 from hearth.policy.approvals import ApprovalError
+from hearth.policy.rules import RuleError
 from hearth.runtime.killswitch import Killed
 
 STATIC = Path(__file__).parent / "static"
@@ -59,6 +61,18 @@ class KillIn(BaseModel):
 
 class ResumeIn(BaseModel):
     reason: str = ""
+
+
+class RuleIn(BaseModel):
+    approval_id: str | None = None  # make a rule from a payment waiting for approval
+    payee: str | None = None
+    max: str | None = None
+    within: int = 25
+    days: int = 365
+
+
+class BatchIn(BaseModel):
+    ids: list[str]
 
 
 class AnswerIn(BaseModel):
@@ -320,6 +334,19 @@ def create_dashboard(
             "model_note": model_note,
             "kill": svc.kill.info(),
             "kill_last": svc.kill.last,
+            "autonomy": svc.autonomy.describe() if svc.autonomy else [],
+            "rules": [
+                r.to_dict()
+                | {
+                    "text": r.describe(
+                        hearth.household.get(r.payee).display
+                        if hearth.household.get(r.payee)
+                        else None
+                    )
+                }
+                for r in hearth.rules.list()
+                if r.status != "revoked"
+            ],
             "busy": busy["label"],
             "runs": runs,
             "approvals": approvals,
@@ -423,6 +450,75 @@ def create_dashboard(
             raise HTTPException(409, str(exc)) from exc
         asyncio.create_task(execute_approval(rt["runtime"].hearth, approval_id))
         return {"approved": approval_id}
+
+    @app.post("/api/approvals/batch")
+    async def approve_batch(body: BatchIn, request: Request) -> dict[str, Any]:
+        """Approve several at once: each is still its own single-use approval, run in turn."""
+        guard(request)
+        svc = rt["runtime"].services
+        if svc.kill.engaged():
+            raise HTTPException(409, "kill switch is engaged")
+        done, failed = [], {}
+        for aid in body.ids[:20]:
+            try:
+                svc.approvals.approve(aid, by="human:dashboard")
+                done.append(aid)
+            except ApprovalError as exc:
+                failed[aid] = str(exc)
+
+        async def run_all() -> None:
+            for aid in done:
+                if svc.kill.engaged():
+                    break
+                await execute_approval(rt["runtime"].hearth, aid)
+
+        asyncio.create_task(run_all())
+        return {"approved": done, "failed": failed}
+
+    @app.post("/api/rules")
+    def make_rule(body: RuleIn, request: Request) -> dict[str, Any]:
+        guard(request)
+        hearth = rt["runtime"].hearth
+        payee, most = body.payee, body.max
+        if body.approval_id:
+            try:
+                a = hearth.services.approvals.get(body.approval_id)
+            except ApprovalError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            if a.tool != "bank_pay_bill":
+                raise HTTPException(422, "standing rules cover bill payments only")
+            payee = str(a.args.get("payee"))
+            amount = Decimal(str(a.args.get("amount", "0")))
+            # Room for normal ups and downs: half as much again, rounded up to 5.
+            most = most or str(((amount * Decimal("1.5")) / 5).to_integral_value(ROUND_CEILING) * 5)
+        if not payee or hearth.household.get(payee) is None:
+            raise HTTPException(422, "pick one of the household's accounts")
+        try:
+            rule = hearth.rules.create(
+                "bank_pay_bill",
+                payee,
+                Decimal(str(most or "0")),
+                within_pct=body.within,
+                days=body.days,
+                by="human:dashboard",
+            )
+        except (RuleError, ArithmeticError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "rule": rule.to_dict() | {"text": rule.describe(hearth.household.get(payee).display)}
+        }
+
+    @app.post("/api/rules/{rule_id}/{verb}")
+    def change_rule(rule_id: str, verb: str, request: Request) -> dict[str, Any]:
+        guard(request)
+        rules = rt["runtime"].hearth.rules
+        if verb not in ("revoke", "enable"):
+            raise HTTPException(404, "revoke or enable")
+        try:
+            rule = getattr(rules, verb)(rule_id, by="human:dashboard")
+        except RuleError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"rule": rule.to_dict()}
 
     @app.post("/api/approvals/{approval_id}/deny")
     def deny(approval_id: str, request: Request) -> dict[str, Any]:

@@ -306,3 +306,12 @@ button:focus-visible, .composer:focus-within { outline: 3px solid rgba(109, 74, 
 .chip-date { border: 0; border-radius: 999px; padding: 8px 10px; font: inherit; font-size: 13px; background: rgba(255,255,255,.16); color: inherit; color-scheme: dark; }
 .chip-date[hidden] { display: none; }
 [hidden] { display: none !important; }
+
+/* standing rules, autonomy, batch approval */
+.safety-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; margin-top: 18px; }
+.lvl { display: inline-grid; place-items: center; min-width: 34px; height: 24px; border-radius: 8px; font-size: 12px; font-weight: 800; background: var(--wait-soft); color: var(--wait); }
+.lvl-L0 { background: var(--ok-soft); color: var(--ok); }
+.lvl-L3 { background: var(--bad-soft); color: var(--bad); }
+.approval-batch { display: flex; align-items: center; justify-content: space-between; gap: 14px; grid-column: 1 / -1; }
+.approval-batch p { margin: 0; }
+.btn.ghost { background: transparent; border-style: dashed; }

@@ -32,6 +32,9 @@ class EmailDoc:
     calendar: list[str] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
     pdfs: list[tuple[str, bytes]] = field(default_factory=list)
+    # From Authentication-Results headers, when the mail server added them:
+    # {"dkim": "pass", "spf": "fail", ...}. Empty when there are none.
+    auth: dict[str, str] = field(default_factory=dict)
 
     @property
     def from_domain(self) -> str:
@@ -40,6 +43,24 @@ class EmailDoc:
     @property
     def reply_to_domain(self) -> str:
         return self.reply_to.rpartition("@")[2].lower()
+
+
+AUTH_METHODS = ("dkim", "spf", "dmarc")
+
+
+def auth_results(headers: list[str]) -> dict[str, str]:
+    """dkim/spf/dmarc results from Authentication-Results headers. If a method shows
+    up more than once, any result other than pass wins (the strictest reading)."""
+    out: dict[str, str] = {}
+    for header in headers:
+        for part in header.split(";"):
+            method, eq, rest = part.strip().partition("=")
+            method = method.strip().lower()
+            if eq and method in AUTH_METHODS:
+                result = rest.strip().split()[0].lower() if rest.strip() else "none"
+                if out.get(method) in (None, "pass"):
+                    out[method] = result
+    return out
 
 
 def _text(part: EmailMessage) -> str:
@@ -92,4 +113,5 @@ def parse_eml(raw: bytes) -> EmailDoc:
         calendar=calendar,
         attachments=attachments,
         pdfs=pdfs,
+        auth=auth_results([str(v) for v in msg.get_all("Authentication-Results", [])]),
     )

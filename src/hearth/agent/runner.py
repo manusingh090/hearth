@@ -42,6 +42,8 @@ from hearth.intake.transcript import Transcript
 from hearth.ledger import Ledger
 from hearth.llm import LLMError, LLMRequest, LLMResult, LLMUnavailable, Provider, Session
 from hearth.policy.limits import LimitExceeded
+from hearth.policy.provenance import check_provenance
+from hearth.policy.rules import AutoLimits, RuleStore
 from hearth.runtime.cost import PriceTable
 from hearth.runtime.events import Actor
 from hearth.runtime.killswitch import Killed
@@ -100,6 +102,12 @@ class Hearth:
         self.household.aliases = self.questions.aliases()
         set_currency(self.household.currency)
         self.ledger = Ledger(services.conn, self.settings.out_dir)
+        self.rules = RuleStore(
+            services.conn,
+            self.settings.approval_secret,
+            services.limits.max_single_payment,
+            AutoLimits.from_toml(self.settings.config_dir / "limits.toml"),
+        )
         self.endpoints = (
             Endpoints({}, None, None)
             if self.real
@@ -568,6 +576,12 @@ class Hearth:
         else:
             analysis = analyse_filed(intake, withheld)
         ctx.artifacts["analysis"] = analysis
+        if doc_type == "bill" and getattr(analysis, "account", None) is not None:
+            from hearth.agent.autopilot import save_provenance
+
+            origin = check_provenance(intake, analysis.account)
+            save_provenance(self, ctx.run_id, origin)
+            ctx.emit("provenance_checked", Actor.CODE, **origin.to_dict())
         if hasattr(analysis, "findings"):
             for kind, given in answers.items():
                 analysis.findings.append(
@@ -674,6 +688,15 @@ class Hearth:
         )
         ctx.emit("verify_finished", Actor.CODE, ok=report.ok, checks=report.checks)
 
+        # 5b. standing rules: a routine bill a rule covers is paid with nobody involved ------
+        outcome, summary_line = planned.outcome, planned.summary
+        if report.ok and outcome == "awaiting_approval":
+            paid = await self._pay_under_rules(ctx)
+            left = [a for a in self.services.approvals.list("pending") if a.run_id == ctx.run_id]
+            if paid and not left:
+                outcome = "done"
+                summary_line = f"paid under your standing rule ({', '.join(paid)})"
+
         # 6. report ------------------------------------------------------------------------
         ctx.set_stage(Stage.REPORT)
         if not report.ok:
@@ -692,6 +715,44 @@ class Hearth:
                 "done": RunStatus.DONE,
                 "awaiting_approval": RunStatus.AWAITING_APPROVAL,
                 "needs_human": RunStatus.NEEDS_HUMAN,
-            }[planned.outcome]
-            ctx.finish(status, planned.summary)
+            }[outcome]
+            ctx.finish(status, summary_line)
         return doc_type
+
+    async def _pay_under_rules(
+        self, ctx: RunContext, approvals: list[Any] | None = None
+    ) -> list[str]:
+        """Approve by standing rule what a rule covers (agent/autopilot.py), then run it
+        through the same path as a person's approval. Returns the rule ids used."""
+        from hearth.agent.actions import execute_approval
+        from hearth.agent.autopilot import apply_rules
+
+        if approvals is None:
+            approvals = [
+                a for a in self.services.approvals.list("pending") if a.run_id == ctx.run_id
+            ]
+        used = []
+        for aid in await apply_rules(self, ctx, approvals):
+            approval = self.services.approvals.get(aid)
+            result = await execute_approval(self, aid)
+            ctx.emit(
+                "rule_action_finished",
+                Actor.CODE,
+                approval_id=aid,
+                ok=result["ok"],
+                action_run=result.get("run_id"),
+                error=result.get("error"),
+            )
+            if result["ok"]:
+                rule_id = (approval.decided_by or "").removeprefix("rule:")
+                used.append(rule_id)
+                self.ledger.resolve_brief([approval.run_id], "Paid under your standing rule.")
+                self.ledger.add_brief_item(
+                    ctx.run_id,
+                    "done",
+                    "info",
+                    f"Paid under your standing rule: {approval.display}"[:120],
+                    f"Rule {rule_id} covered it, and every check passed (see the run's"
+                    " trace). Revoke the rule on the dashboard at any time.",
+                )
+        return used

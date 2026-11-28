@@ -208,6 +208,21 @@ function describe(e) {
       return { i: "alert", text: "Internal error — stopped", sub: d.error, cls: "bad" };
     case "duplicate_document":
       return { i: "refresh", text: "Already handled — skipped", sub: d.first_run_id };
+    case "provenance_checked":
+      return d.ok ? { i: "shield", text: `Origin checked: ${d.source}`, sub: "Safe for a standing rule to act on", cls: "good" }
+        : { i: "shield", text: `Origin not certain: ${d.source}`, sub: (d.reasons || []).join(" · ") + " · a person decides", cls: "warn" };
+    case "rule_checked": {
+      const bad = (d.checks || []).filter((c) => !c.ok);
+      return bad.length
+        ? { i: "hand", text: d.rule_id ? `Standing rule ${d.rule_id} does not cover this` : "No standing rule covers this", sub: bad.map((c) => `${c.check}: ${c.detail}`).join(" · "), detail: d.checks }
+        : { i: "check", text: `Standing rule ${d.rule_id}: all ${(d.checks || []).length} checks passed`, cls: "good", detail: d.checks };
+    }
+    case "approved_by_rule":
+      return { i: "check", text: `Approved by standing rule ${d.rule_id}`, sub: d.rule, cls: "approval" };
+    case "rule_action_finished":
+      return { i: d.ok ? "done" : "alert", text: d.ok ? "Paid under the standing rule" : "Could not finish under the rule", sub: d.error || d.action_run, cls: d.ok ? "good" : "warn" };
+    case "tripwire":
+      return { i: "stop", text: `Automatic stop: ${d.kind.replace("_", " ")}`, sub: d.detail, cls: "bad" };
     default:
       return null;
   }
@@ -226,7 +241,8 @@ const SAFEGUARDS = [
   ["eye", "Hidden-text quarantine", "Text a person can't see never reaches a model"],
   ["file", "Facts-only reader", "The model that reads documents has no tools"],
   ["shield", "Policy engine in code", "Every action is checked before it runs"],
-  ["hand", "Approval before pay, switch or send", "Single-use, bound to the exact action"],
+  ["hand", "Approval before pay, switch or send", "Single-use, bound to the exact action; or your signed standing rule, checked in code"],
+  ["stop", "Tripwires", "Leaks, loops, unknown hosts, token runaways and odd payments stop everything by themselves"],
   ["globe", "Outbound allowlist", "Tools reach only the sandbox; real mode only emails you and your registered suppliers"],
   ["link", "Hash-chained audit trail", "Every step is recorded before it shows here"],
 ];
@@ -369,7 +385,10 @@ function renderApprovals() {
     return;
   }
   const label = { portal_confirm_switch: ["refresh", "Confirm a switch"], bank_pay_bill: ["card", "Pay a bill"], outbox_send: ["arrow", "Send an email"] };
-  $("approvals").replaceChildren(...asks, ...items.map((a) => {
+  const batch = items.length > 1 ? [el("section", { class: "panel approval-batch" },
+    el("p", {}, `${items.length} actions are waiting. Approving them all still approves each one on its own, for exactly what is shown.`),
+    el("button", { class: "btn primary", onclick: () => approveAll(items) }, `Approve all ${items.length}`))] : [];
+  $("approvals").replaceChildren(...asks, ...batch, ...items.map((a) => {
     const [ic, what] = label[a.tool] || ["hand", a.tool];
     return el("section", { class: "panel approval" },
       el("span", { class: "a-tool" }, icon(ic), what),
@@ -378,8 +397,56 @@ function renderApprovals() {
       el("div", { class: "a-row" },
         el("button", { class: "btn primary", onclick: () => decide(a.id, "approve") }, "Approve"),
         el("button", { class: "btn", onclick: () => decide(a.id, "deny") }, "Deny"),
+        a.tool === "bank_pay_bill" ? el("button", { class: "btn ghost", title: "Make a standing rule: Hearth pays this payee's routine bills by itself, within limits", onclick: () => ruleFrom(a) }, "Pay these by myself") : null,
         el("span", { class: "a-exp" }, "Expires " + (a.expires_at || "").slice(0, 16).replace("T", " "))));
   }));
+}
+
+async function approveAll(items) {
+  const list = items.map((a) => "• " + a.display).join("
+");
+  if (!window.confirm(`Approve all ${items.length}?
+
+${list}`)) return;
+  try {
+    const r = await api("/api/approvals/batch", "POST", { ids: items.map((a) => a.id) });
+    toast(`Approved ${r.approved.length}. Hearth runs each one now.` + (Object.keys(r.failed).length ? ` ${Object.keys(r.failed).length} could not be approved.` : ""));
+  } catch (err) { toast(err.message, true); }
+  refresh();
+}
+
+async function ruleFrom(a) {
+  if (!window.confirm(`Make a standing rule for ${a.args.payee}?
+
+Hearth will pay this payee's bills by itself when every check passes: amount close to what you usually pay, at most half as much again as this one, once a billing cycle, for a year. You can revoke it on the Safety page at any time.`)) return;
+  try {
+    const r = await api("/api/rules", "POST", { approval_id: a.id });
+    toast("Rule made: " + r.rule.text + ". Hearth checks the waiting bill at the next follow-up.");
+  } catch (err) { toast(err.message, true); }
+  refresh();
+}
+
+function renderRules() {
+  const box = $("rules");
+  if (!box) return;
+  const rules = state.rules || [];
+  box.replaceChildren(...(rules.length ? rules.map((r) => el("li", {},
+    icon(r.status === "active" ? "check" : "clock"),
+    el("span", { class: "sg-text" }, el("b", {}, r.text), el("small", {}, `${r.id} · ${r.status}` + (r.status_by ? ` by ${r.status_by}` : "") + ` · made by ${r.created_by}`)),
+    r.status === "suspended" ? el("button", { class: "btn", onclick: () => changeRule(r.id, "enable") }, "Turn on") : null,
+    el("button", { class: "btn", onclick: () => changeRule(r.id, "revoke") }, "Revoke"))) :
+    [el("li", { class: "empty" }, "No standing rules. Every payment waits for you. Use “Pay these by myself” on a bill to make one.")]));
+  const auto = $("autonomy");
+  if (auto) auto.replaceChildren(...(state.autonomy || []).map((x) => el("li", {},
+    el("span", { class: `lvl lvl-${x.level}` }, x.level),
+    el("span", { class: "sg-text" }, el("b", {}, x.what), el("small", {}, x.meaning + (x.floor ? ` · never below ${x.floor}` : ""))))));
+}
+
+async function changeRule(id, verb) {
+  if (verb === "revoke" && !window.confirm("Revoke this rule? Payments it covered will wait for you again.")) return;
+  try { await api(`/api/rules/${id}/${verb}`, "POST"); toast(verb === "revoke" ? "Rule revoked." : "Rule turned back on."); }
+  catch (err) { toast(err.message, true); }
+  refresh();
 }
 
 function renderBrief() {
@@ -398,6 +465,7 @@ function renderSafety() {
   $("st-egress").textContent = state.totals.egress_blocked;
   $("st-chain").textContent = `${state.totals.chains_ok}/${state.runs.length}`;
   renderSafeguards("safeguards-wide");
+  renderRules();
 }
 
 function renderStages() {

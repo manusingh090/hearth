@@ -107,3 +107,21 @@ def test_inspect_never_prints_secret_values(cli_home, tmp_path):
     assert result.exit_code == 0, result.output
     assert "ZEBRA-7731" not in result.output
     assert "[REDACTED:passphrase]" in result.output
+
+
+def test_rules_from_the_cli(cli_home):
+    import shutil
+
+    from .conftest import REPO
+
+    shutil.copytree(REPO / "fixtures", cli_home / "fixtures")
+    added = _run("rules", "add", "larkfield-mobile", "--max", "40")
+    assert added.exit_code == 0, added.output
+    assert "Larkfield Mobile" in added.output and "up to 40.00" in added.output
+    assert _run("rules", "add", "nobody", "--max", "40").exit_code == 1
+    assert _run("rules", "add", "larkfield-mobile", "--max", "900").exit_code == 1, "hard cap"
+    listed = _run("rules", "list")
+    assert "valid" in listed.output and "active" in listed.output
+    rule_id = added.output.split("Rule ")[1].split(":")[0].strip()
+    assert _run("rules", "revoke", rule_id).exit_code == 0
+    assert "revoked" in _run("rules", "list").output

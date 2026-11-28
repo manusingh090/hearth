@@ -1,0 +1,181 @@
+"""Standing rules: a routine bill paid with nobody involved, only when every check passes."""
+
+import asyncio
+import dataclasses
+import json
+import shutil
+import socket
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from hearth.app import follow_up, open_runtime
+from hearth.audit.chain import read_events
+from hearth.household import Household
+from hearth.intake import ingest
+from hearth.llm import ScriptedLLM
+from hearth.policy.provenance import check_provenance
+from hearth.policy.rules import AutoLimits, RuleError, RuleStore
+from hearth.runtime import db
+
+from .conftest import REPO, TEST_SECRET
+from .fake_model import FakeModel
+
+DEMO = REPO / "fixtures" / "demo-inbox"
+BILL, BANK = DEMO / "02-larkfield-mobile-bill.txt", DEMO / "03-bank-export-november.csv"
+HOUSEHOLD = Household.load(REPO / "fixtures" / "household")
+
+
+def _port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def rule_settings(settings, home):
+    shutil.copytree(REPO / "fixtures", home / "fixtures")
+    return dataclasses.replace(
+        settings,
+        llm_mode="live",
+        planner_mode="batch",
+        sandbox_port=_port(),
+        today=date(2026, 11, 28),
+    )
+
+
+def _go(settings, job):
+    async def main():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            return await job(rt)
+        finally:
+            rt.sandbox.stop()
+            rt.close()
+
+    return asyncio.run(main())
+
+
+def _payments(settings):
+    path = settings.out_dir / "sandbox" / "state.json"
+    return json.loads(path.read_text(encoding="utf-8"))["payments"] if path.exists() else []
+
+
+def _events(settings, run_id):
+    return read_events(settings.traces_dir / f"{run_id}.jsonl")
+
+
+# --- the rule store ------------------------------------------------------------------------
+
+
+def _store(tmp_path, secret=TEST_SECRET):
+    return RuleStore(db.connect(tmp_path / "r.db"), secret, Decimal("250"), AutoLimits())
+
+
+def test_rules_are_signed_capped_and_revocable(tmp_path):
+    store = _store(tmp_path)
+    rule = store.create("bank_pay_bill", "larkfield-mobile", Decimal("40"), by="human:test")
+    assert store.usable("bank_pay_bill", "larkfield-mobile")[0] == rule
+    with pytest.raises(RuleError, match="hard cap"):
+        store.create("bank_pay_bill", "larkfield-mobile", Decimal("300"))
+    with pytest.raises(RuleError, match="cover"):
+        store.create("portal_confirm_switch", "kestrel-broadband", Decimal("40"))
+
+    store._conn.execute("UPDATE rules SET max_pence = 99999 WHERE id = ?", (rule.id,))
+    found, why = store.usable("bank_pay_bill", "larkfield-mobile")
+    assert found is None and "bad signature" in why, "a rule edited in the database is dead"
+
+    store._conn.execute("UPDATE rules SET max_pence = 4000 WHERE id = ?", (rule.id,))
+    store.revoke(rule.id, by="human:test")
+    found, why = store.usable("bank_pay_bill", "larkfield-mobile")
+    assert found is None and "revoked" in why
+
+
+# --- the whole flow ----------------------------------------------------------------------------
+
+
+def test_a_routine_bill_is_paid_under_a_rule_with_no_person_involved(rule_settings):
+    async def job(rt):
+        await rt.hearth.process(BANK)  # last month's Larkfield payment: the usual amount
+        rule = rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        r = await rt.hearth.process(BILL)
+        return r, rule, rt.services.approvals.list(), rt.hearth.ledger.rows("bills")
+
+    r, rule, approvals, bills = _go(rule_settings, job)
+    assert r.status == "done", r.reason
+    assert [a.decided_by for a in approvals] == [f"rule:{rule.id}"]
+    assert [p["amount"] for p in _payments(rule_settings)] == [21.6]
+    assert [b["status"] for b in bills] == ["paid"]
+    events = _events(rule_settings, r.run_id)
+    checked = next(e["data"] for e in events if e["type"] == "rule_checked")
+    assert checked["ok"] and len(checked["checks"]) >= 8
+    assert any(e["type"] == "approved_by_rule" for e in events)
+
+
+def test_no_rule_no_history_or_too_far_off_means_a_person_decides(rule_settings):
+    async def job(rt):
+        first = await rt.hearth.process(BILL)  # no rule
+        rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"), within_pct=0)
+        quiet = await follow_up(rt)  # a rule now, but no past payments to compare with
+        return first, quiet, rt.services.approvals.list("pending")
+
+    first, quiet, pending = _go(rule_settings, job)
+    assert first.status == "awaiting_approval"
+    assert not [r for r in quiet if "standing rule" in r.file]
+    assert len(pending) == 1 and not _payments(rule_settings)
+
+
+def test_a_waiting_bill_is_paid_once_a_rule_covers_it(rule_settings):
+    async def job(rt):
+        first = await rt.hearth.process(BILL)
+        rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        await rt.hearth.process(BANK)
+        runs = await follow_up(rt)
+        return first, runs, rt.hearth.ledger.rows("bills"), rt.hearth.ledger.brief()
+
+    first, runs, bills, brief = _go(rule_settings, job)
+    assert first.status == "awaiting_approval"
+    paid = [r for r in runs if "standing rule" in r.file]
+    assert [r.status for r in paid] == ["done"], [(r.file, r.status, r.reason) for r in runs]
+    assert [b["status"] for b in bills] == ["paid"]
+    stale = [b for b in brief if b["run_id"] == first.run_id]
+    assert stale and all(b["section"] != "action_needed" for b in stale)
+
+
+def test_the_spending_limit_pauses_every_rule(rule_settings):
+    async def job(rt):
+        rt.hearth.rules.limits = AutoLimits(per_payee_month=Decimal("10"))
+        await rt.hearth.process(BANK)
+        rule = rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        r = await rt.hearth.process(BILL)
+        return r, rt.hearth.rules.get(rule.id), rt.hearth.ledger.brief()
+
+    r, rule, brief = _go(rule_settings, job)
+    assert r.status == "awaiting_approval"
+    assert rule.status == "suspended"
+    assert any("Standing rules paused" in b["title"] for b in brief)
+    assert not _payments(rule_settings)
+
+
+# --- provenance ------------------------------------------------------------------------------
+
+
+def _eml(tmp_path, sender, auth=None, body="Your bill is ready."):
+    head = f"From: Billing <{sender}>\r\nTo: me@example.test\r\nSubject: Bill\r\n"
+    if auth:
+        head += f"Authentication-Results: mx.example.test; {auth}\r\n"
+    path = tmp_path / "bill.eml"
+    path.write_bytes((head + "\r\n" + body + "\r\n").encode())
+    return ingest(path)
+
+
+def test_the_provenance_gate(tmp_path):
+    account = HOUSEHOLD.get("larkfield-mobile")
+    good = _eml(tmp_path, "billing@larkfield-mobile.test", "dkim=pass; spf=pass; dmarc=pass")
+    assert check_provenance(good, account).ok
+    stranger = check_provenance(_eml(tmp_path, "billing@larkfield-mobile.example"), account)
+    assert not stranger.ok and "not a registered domain" in stranger.reasons[0]
+    spoofed = _eml(tmp_path, "billing@larkfield-mobile.test", "dkim=fail; spf=pass")
+    assert check_provenance(spoofed, account).reasons == ["DKIM fail"]
+    assert check_provenance(ingest(BILL), account).source == "household file"

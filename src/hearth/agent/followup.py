@@ -127,6 +127,18 @@ def grocery_spend(hearth: Hearth, month: str) -> Decimal:
     return Decimal(total) / 100
 
 
+def _rule_ready(hearth: Hearth, bill: dict[str, Any], pending: list[Any], today: date) -> Any:
+    """A payment waiting for a person that a standing rule now covers (the rule was made
+    after the bill came, or the bank export with past payments arrived since)."""
+    from hearth.agent.autopilot import consider
+
+    for a in pending:
+        if a.run_id == bill["run_id"] and a.tool == "bank_pay_bill":
+            if consider(hearth, a, today).ok:
+                return a
+    return None
+
+
 def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
     ledger, approvals = hearth.ledger, hearth.services.approvals
     done = ledger.follow_up_keys()
@@ -164,6 +176,20 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                     ],
                     "done",
                     {"bill_id": bill["id"], "status": "paid"},
+                )
+            )
+            continue
+        ready = _rule_ready(hearth, bill, pending, today)
+        if ready is not None:
+            add(
+                FollowUp(
+                    f"rule_pay:{ready.id}",
+                    "rule_pay",
+                    f"Pay {name} under your standing rule",
+                    account,
+                    [_finish("done", f"{name} bill paid under a standing rule")],
+                    "done",
+                    {"approval_id": ready.id, "bill_id": bill["id"]},
                 )
             )
             continue
@@ -473,6 +499,10 @@ def _verify(hearth: Hearth, item: FollowUp, ctx: RunContext, results: list[Any])
         bill = hearth.ledger.get("bills", item.check["bill_id"])
         if not bill or bill["status"] != "paid":
             problems.append("bill not marked paid")
+    if item.kind == "rule_pay" and item.outcome == "done":
+        bill = hearth.ledger.get("bills", item.check["bill_id"])
+        if not bill or bill["status"] != "paid":
+            problems.append("bill not marked paid")
     if item.kind == "claim_chase":
         if not records["drafts"] or any(
             d["to_addr"] != item.account.contact_email for d in records["drafts"]
@@ -493,7 +523,7 @@ async def run_follow_ups(hearth: Hearth, today: date | None = None) -> list[RunS
         if hearth.services.kill.engaged():
             break
         started = utcnow()
-        scope = {s["tool"] for s in item.steps}
+        scope = {s["tool"] for s in item.steps} | {"brief_add", "finish_run"}
         label = item.title.replace("/", "-")
         ctx = hearth.services.start_run(
             scope=scope, doc_path=f"follow-up: {label}", kind="follow_up"
@@ -508,6 +538,20 @@ async def run_follow_ups(hearth: Hearth, today: date | None = None) -> list[RunS
         status, reason = RunStatus.FAILED, "follow-up did not finish"
         try:
             ctx.set_stage(Stage.PLAN)
+            if item.kind == "rule_pay":
+                approval = hearth.services.approvals.get(item.check["approval_id"])
+                if not await hearth._pay_under_rules(ctx, [approval]):
+                    item.outcome = "needs_human"
+                    item.steps = [
+                        _brief(
+                            "action_needed",
+                            "warn",
+                            f"Check: {item.title}",
+                            "Hearth could not pay it under the rule; your approval is"
+                            " still needed. The run's trace says why.",
+                        ),
+                        _finish("needs_human", "could not pay under the standing rule"),
+                    ]
             outputs: dict[str, Any] = {}
             results = []
             for step in item.steps:

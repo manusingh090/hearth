@@ -13,6 +13,7 @@ from typing import Any
 from hearth.clock import Clock, new_id, utcnow
 from hearth.config import Settings
 from hearth.policy.approvals import ApprovalStore
+from hearth.policy.autonomy import Autonomy
 from hearth.policy.egress import EgressPolicy, GuardedClient
 from hearth.policy.engine import PolicyEngine
 from hearth.policy.limits import Limits, PaymentGuard, RunBudget
@@ -44,6 +45,7 @@ class Services:
     now: Clock = utcnow
     control: ControlLog | None = None
     tripwires: Tripwires | None = None
+    autonomy: Autonomy | None = None
 
     @classmethod
     def build(
@@ -103,6 +105,7 @@ class Services:
             control=ControlLog(control_path(settings), settings.traces_dir),
         )
         svc.tripwires = Tripwires(wires, conn, svc.stop)
+        svc.autonomy = Autonomy.load(settings.config_dir / "autonomy.toml")
         svc.executor.tripwires = svc.tripwires
         return svc
 

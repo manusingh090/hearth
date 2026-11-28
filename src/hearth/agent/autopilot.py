@@ -1,0 +1,241 @@
+"""Autopilot: finish a routine bill with no person involved, under a standing rule.
+
+After a run asks to pay a bill, code (never the model) decides whether a standing
+rule covers it. Every check below must pass; one failure and the approval waits for a
+person, exactly as without rules:
+
+1. the action's autonomy level allows rules (config/autonomy.toml, L2 or lower);
+2. an active, unexpired rule with a valid signature covers this payee;
+3. the document passed the provenance gate (policy/provenance.py);
+4. the payment matches an open bill in the ledger: same payee, amount and reference;
+5. the amount is at most the rule's maximum;
+6. it is within the rule's percentage of the average of the last three payments to
+   this payee in the bank exports (no history: a person decides);
+7. it is due between today and 45 days from now, and the bank does not show it paid;
+8. once a billing cycle: no automatic payment to this payee in the last 25 days;
+9. the spending limits for automatic payments are not reached. Reaching one suspends
+   every rule and tells the household.
+
+If all pass, the pending approval is approved "by standing rule R" and run through
+the same path a person's approval takes (agent/actions.py): policy engine, hard caps,
+kill switch, audit trail.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
+
+from hearth.clock import utcnow
+from hearth.policy.approvals import Approval
+from hearth.policy.provenance import Provenance
+from hearth.runtime.events import Actor
+
+if TYPE_CHECKING:
+    from hearth.agent.runner import Hearth
+    from hearth.runtime.run import RunContext
+
+DUE_WITHIN_DAYS = 45
+HISTORY_DAYS = 100
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS provenance (
+    run_id TEXT PRIMARY KEY, ok INTEGER NOT NULL, source TEXT, reasons TEXT
+);
+"""
+
+
+@dataclass
+class RuleCheck:
+    ok: bool
+    rule_id: str | None
+    checks: list[dict[str, Any]] = field(default_factory=list)
+
+    def add(self, name: str, ok: bool, detail: str = "") -> bool:
+        self.checks.append({"check": name, "ok": ok, "detail": detail})
+        return ok
+
+    @property
+    def failed(self) -> list[str]:
+        return [f"{c['check']}: {c['detail']}" for c in self.checks if not c["ok"]]
+
+
+def save_provenance(hearth: Hearth, run_id: str, p: Provenance) -> None:
+    conn = hearth.services.conn
+    conn.executescript(SCHEMA)
+    conn.execute(
+        "INSERT OR REPLACE INTO provenance (run_id, ok, source, reasons) VALUES (?, ?, ?, ?)",
+        (run_id, int(p.ok), p.source, "; ".join(p.reasons)),
+    )
+
+
+def _provenance(hearth: Hearth, run_id: str) -> tuple[bool, str]:
+    conn = hearth.services.conn
+    conn.executescript(SCHEMA)
+    row = conn.execute("SELECT ok, reasons FROM provenance WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return False, "not checked for this document"
+    return bool(row[0]), row[1] or ""
+
+
+def past_payments(hearth: Hearth, payee: str, before: date) -> list[Decimal]:
+    """The last three bank debits to this payee (its full name in the description)."""
+    account = hearth.household.get(payee)
+    if account is None:
+        return []
+    name = account.display.casefold()
+    since = (before - timedelta(days=HISTORY_DAYS)).isoformat()
+    rows = [
+        r
+        for r in hearth.ledger.rows("transactions", "amount_pence < 0 AND date >= ?", (since,))
+        if name in (r["description"] or "").casefold() and (r["date"] or "") <= before.isoformat()
+    ]
+    rows.sort(key=lambda r: r["date"] or "")
+    return [Decimal(-r["amount_pence"]) / 100 for r in rows[-3:]]
+
+
+def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
+    from hearth.agent.followup import bank_payment
+
+    svc = hearth.services
+    tool, args = approval.tool, approval.args
+    payee = str(args.get("payee", ""))
+    result = RuleCheck(False, None)
+    if not result.add(
+        "autonomy level",
+        svc.autonomy is not None and svc.autonomy.allows_rules(tool),
+        f"{tool} is {svc.autonomy.level(tool) if svc.autonomy else 'L3'}: always asks",
+    ):
+        return result
+    rule, why = hearth.rules.usable(tool, payee)
+    if not result.add("standing rule", rule is not None, why):
+        return result
+    assert rule is not None
+    result.rule_id = rule.id
+    ok, why = _provenance(hearth, approval.run_id)
+    result.add("provenance", ok, why)
+
+    amount = Decimal(str(args.get("amount", "0")))
+    pence = int((amount * 100).to_integral_value())
+    bills = hearth.ledger.rows(
+        "bills",
+        "run_id = ? AND status = 'due' AND account_key = ? AND printed_total_pence = ?",
+        (approval.run_id, payee, pence),
+    )
+    bill = bills[0] if bills else None
+    result.add(
+        "matches an open bill",
+        bill is not None and (bill["bill_reference"] or "") in (str(args.get("reference", "")), ""),
+        "no open bill in the ledger with this payee, amount and reference",
+    )
+    result.add(
+        "under the rule's maximum",
+        pence <= rule.max_pence,
+        f"{amount} is over the rule's {rule.max_pence / 100:.2f}",
+    )
+    history = past_payments(hearth, payee, today)
+    if history:
+        usual = sum(history, Decimal("0")) / len(history)
+        off = abs(amount - usual) / usual * 100 if usual else Decimal("100")
+        result.add(
+            "close to the usual amount",
+            off <= rule.within_pct,
+            f"{amount} is {off:.0f}% from the usual {usual:.2f} (rule allows {rule.within_pct}%)",
+        )
+    else:
+        result.add("close to the usual amount", False, "no past payments to compare with")
+    if bill is not None:
+        due = date.fromisoformat(bill["due_date"]) if bill["due_date"] else None
+        result.add(
+            "due soon, not overdue",
+            due is not None and today <= due <= today + timedelta(days=DUE_WITHIN_DAYS),
+            f"due date {due or 'unknown'}",
+        )
+        result.add(
+            "not already paid",
+            bank_payment(hearth, bill) is None,
+            "the bank already shows this payment",
+        )
+    if rule.once_per_cycle:
+        recent = hearth.rules.uses(payee, utcnow() - timedelta(days=25))
+        result.add(
+            "once a billing cycle",
+            not recent,
+            f"already paid {payee} automatically on {recent[-1]['at'][:10]}" if recent else "",
+        )
+    limit_hit = spending_limit_hit(hearth, payee, amount)
+    result.add("spending limits", limit_hit is None, limit_hit or "")
+    result.ok = all(c["ok"] for c in result.checks)
+    return result
+
+
+def spending_limit_hit(hearth: Hearth, payee: str, amount: Decimal) -> str | None:
+    rules, now = hearth.rules, utcnow()
+    lim = rules.limits
+    for label, since, cap, who in (
+        ("today", now - timedelta(days=1), lim.daily, None),
+        ("this week", now - timedelta(days=7), lim.weekly, None),
+        ("this month", now - timedelta(days=30), lim.monthly, None),
+        ("to this payee this month", now - timedelta(days=30), lim.per_payee_month, payee),
+    ):
+        spent = rules.spent(since, who)
+        if spent + amount > cap:
+            return f"automatic payments {label} would reach {spent + amount:.2f}, over {cap:.2f}"
+    return None
+
+
+async def apply_rules(hearth: Hearth, ctx: RunContext, approvals: list[Approval]) -> list[str]:
+    """Approve, by rule, the pending approvals a standing rule covers. Returns their ids;
+    the caller runs them through agent/actions.execute_approval."""
+    approved = []
+    today = hearth.today()
+    for approval in approvals:
+        if approval.status != "pending" or approval.tool not in ("bank_pay_bill",):
+            continue
+        check = consider(hearth, approval, today)
+        ctx.emit(
+            "rule_checked",
+            Actor.CODE,
+            approval_id=approval.id,
+            rule_id=check.rule_id,
+            ok=check.ok,
+            checks=check.checks,
+        )
+        if not check.ok:
+            if check.rule_id and any(
+                c["check"] == "spending limits" and not c["ok"] for c in check.checks
+            ):
+                suspended = hearth.rules.suspend_all("auto:spending_limit")
+                hearth.ledger.add_brief_item(
+                    ctx.run_id,
+                    "action_needed",
+                    "warn",
+                    "Standing rules paused: spending limit reached",
+                    "; ".join(check.failed)
+                    + f". {len(suspended)} rule(s) are paused until you turn them back on;"
+                    " this payment waits for you.",
+                )
+            elif check.rule_id:
+                hearth.ledger.add_brief_item(
+                    ctx.run_id,
+                    "watch",
+                    "info",
+                    "Your standing rule did not cover this one",
+                    "Hearth asks you instead because: " + "; ".join(check.failed) + ".",
+                )
+            continue
+        rule = hearth.rules.get(check.rule_id or "")
+        hearth.services.approvals.approve(approval.id, by=f"rule:{rule.id}")
+        pence = int((Decimal(str(approval.args["amount"])) * 100).to_integral_value())
+        hearth.rules.record_use(rule, approval.id, ctx.run_id, pence)
+        ctx.emit(
+            "approved_by_rule",
+            Actor.POLICY,
+            approval_id=approval.id,
+            rule_id=rule.id,
+            rule=rule.describe(),
+        )
+        approved.append(approval.id)
+    return approved
