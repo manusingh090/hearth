@@ -332,3 +332,5 @@ button:focus-visible, .composer:focus-within { outline: 3px solid rgba(109, 74, 
 .run-filters { display: flex; gap: 8px; margin: -4px 0 12px; }
 .run-filters input { flex: 1; min-width: 0; }
 .run-filters input, .run-filters select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 14px; }
+.approval .a-row { flex-wrap: wrap; row-gap: 8px; }
+.approval .a-row .btn { white-space: nowrap; }

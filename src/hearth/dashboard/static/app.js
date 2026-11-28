@@ -324,7 +324,9 @@ function renderNeeds() {
   if (sending.length) add("clock", `${sending.length} email${sending.length > 1 ? "s" : ""} sending by ${time(sending[0].sends_at)}`, "approvals");
   const qs = (state.questions || []).length;
   if (qs) add("hand", `${qs} question${qs > 1 ? "s" : ""}`, "approvals");
-  const todo = state.brief.filter((b) => b.section === "action_needed" && !/^(Question|Sending at)/.test(b.title));
+  // Brief items from runs already waiting on an approval or a question are counted there.
+  const waiting = new Set([...state.approvals.map((a) => a.run_id), ...(state.questions || []).map((q) => q.run_id)]);
+  const todo = state.brief.filter((b) => b.section === "action_needed" && !waiting.has(b.run_id) && !/^(Question|Sending at)/.test(b.title));
   const overdue = todo.filter((b) => /overdue/i.test(b.title)).length;
   if (overdue) add("alert", `${overdue} overdue bill${overdue > 1 ? "s" : ""}`, "brief", "bad");
   const rest = todo.length - overdue;
@@ -431,7 +433,7 @@ function renderApprovals() {
       el("div", { class: "a-row" },
         el("button", { class: "btn primary", onclick: () => decide(a.id, "approve") }, a.sends_at ? "Send now" : "Approve"),
         el("button", { class: "btn", onclick: () => decide(a.id, "deny") }, a.sends_at ? "Cancel" : "Deny"),
-        a.tool === "bank_pay_bill" ? el("button", { class: "btn ghost", title: "Make a standing rule: Hearth pays this payee's routine bills by itself, within limits", onclick: () => ruleFrom(a) }, "Pay these by myself") : null,
+        a.tool === "bank_pay_bill" ? el("button", { class: "btn ghost", title: "Make a standing rule: Hearth pays this payee's routine bills by itself, within limits", onclick: () => ruleFrom(a) }, "Let Hearth pay these") : null,
         el("span", { class: "a-exp" }, "Expires " + (a.expires_at || "").slice(0, 16).replace("T", " "))));
   }));
 }
@@ -464,7 +466,7 @@ function renderRules() {
     el("span", { class: "sg-text" }, el("b", {}, r.text), el("small", {}, `${r.id} · ${r.status}` + (r.status_by ? ` by ${r.status_by}` : "") + ` · made by ${r.created_by}`)),
     r.status === "suspended" ? el("button", { class: "btn", onclick: () => changeRule(r.id, "enable") }, "Turn on") : null,
     el("button", { class: "btn", onclick: () => changeRule(r.id, "revoke") }, "Revoke"))) :
-    [el("li", { class: "empty" }, "No standing rules. Every payment waits for you. Use “Pay these by myself” on a bill to make one.")]));
+    [el("li", { class: "empty" }, "No standing rules. Every payment waits for you. Use “Let Hearth pay these” on a waiting bill to make one.")]));
   const auto = $("autonomy");
   if (auto) auto.replaceChildren(...(state.autonomy || []).map((x) => el("li", {},
     el("span", { class: `lvl lvl-${x.level}` }, x.level),
@@ -581,6 +583,11 @@ function renderStory(run) {
   }
   const blocked = all("policy_decision").filter((e) => !e.data.allowed);
   if (blocked.length) lines.push(["Blocked", blocked.map((e) => `${e.data.tool}: ${e.data.reason}`).join("; ")]);
+  const acted = find("approved_action_started");
+  if (acted) {
+    const by = acted.data.decided_by || "";
+    lines.push(["Approved", (by.startsWith("rule:") ? `By your standing rule ${by.slice(5)}` : by === "undo-window" ? "By the undo window: nobody cancelled it" : "By you") + `: ${acted.data.display}`]);
+  }
   const ruled = find("approved_by_rule");
   if (ruled) lines.push(["Approved", `By your standing rule ${ruled.data.rule_id}: ${ruled.data.rule}.`]);
   const ruleNo = all("rule_checked").find((e) => !e.data.ok && e.data.rule_id);
@@ -592,7 +599,7 @@ function renderStory(run) {
   const trip = find("tripwire");
   if (trip) lines.push(["Stopped", `Automatically: ${trip.data.detail}.`]);
   const human = (run && run.id && state) ? (state.runs.find((r) => r.id === run.id) || {}).human : null;
-  if (run && run.status && run.status !== "running") lines.push(["Result", `${STATUS_LABEL[run.status] || run.status}${run.reason ? ": " + run.reason : ""}` + (human === 0 ? " · no one had to step in." : "")]);
+  if (run && run.status && run.status !== "running") lines.push(["Result", `${STATUS_LABEL[run.status] || run.status}${run.reason ? ": " + run.reason : ""}` + (human === 0 && run.status === "done" ? " · no one had to step in." : "")]);
   if (!lines.length) { box.hidden = true; return; }
   box.replaceChildren(el("h4", {}, "In plain words"), el("dl", {}, ...lines.flatMap(([k, t]) => [el("dt", {}, k), el("dd", {}, t)])));
   box.hidden = false;

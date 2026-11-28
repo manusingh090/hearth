@@ -95,11 +95,13 @@ class Rule:
         return d
 
     def describe(self, display: str | None = None) -> str:
+        from hearth.validate.common import cash, money
+
         cycle = ", once a billing cycle" if self.once_per_cycle else ""
         return (
-            f"{RULE_ACTIONS.get(self.action, self.action).capitalize()} from"
-            f" {display or self.payee} by myself, up to {self.max_pence / 100:.2f}, within"
-            f" {self.within_pct}% of the usual amount{cycle}, until {self.expires_at[:10]}"
+            f"Hearth pays {display or self.payee}'s bills by itself, up to"
+            f" {cash(money(self.max_pence / 100))}, when within {self.within_pct}% of the usual"
+            f" amount{cycle}, until {self.expires_at[:10]}"
         )
 
     def to_dict(self) -> dict[str, Any]:

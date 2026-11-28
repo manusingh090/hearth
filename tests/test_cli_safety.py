@@ -117,7 +117,7 @@ def test_rules_from_the_cli(cli_home):
     shutil.copytree(REPO / "fixtures", cli_home / "fixtures")
     added = _run("rules", "add", "larkfield-mobile", "--max", "40")
     assert added.exit_code == 0, added.output
-    assert "Larkfield Mobile" in added.output and "up to 40.00" in added.output
+    assert "Larkfield Mobile" in added.output and "up to £40.00" in added.output
     assert _run("rules", "add", "nobody", "--max", "40").exit_code == 1
     assert _run("rules", "add", "larkfield-mobile", "--max", "900").exit_code == 1, "hard cap"
     listed = _run("rules", "list")
