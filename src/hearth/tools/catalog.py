@@ -159,6 +159,8 @@ IRREVERSIBLE = ["portal_confirm_switch", "bank_pay_bill", "outbox_send"]
 def scope_for(doc_type: str, account_known: bool) -> list[str]:
     if account_known or doc_type in ("bank_statement", "other"):
         return SCOPES.get(doc_type, BASE)
+    if doc_type == "call_note":
+        return BASE  # a call about someone else's business: file it, log no claim
     return BASE + RECORD_ONLY.get(doc_type, [])
 
 

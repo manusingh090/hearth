@@ -40,6 +40,7 @@ from hearth.validate.bank import analyse_bank
 from hearth.validate.bill import analyse_bill
 from hearth.validate.call import analyse_call
 from hearth.validate.common import Finding
+from hearth.validate.filed import analyse_filed
 from hearth.validate.renewal import analyse_renewal
 
 
@@ -257,6 +258,8 @@ class Hearth:
         elif doc_type == "call_note":
             transcript = intake.parsed if isinstance(intake.parsed, Transcript) else None
             analysis = analyse_call(facts_obj, self.household, transcript, today)
+        else:
+            analysis = analyse_filed(intake, withheld)
         ctx.artifacts["analysis"] = analysis
         findings = [f.to_dict() for f in getattr(analysis, "findings", [])]
         account = getattr(analysis, "account", None)

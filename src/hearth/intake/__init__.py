@@ -12,6 +12,7 @@ import json
 import re
 from pathlib import Path
 
+from hearth.intake.calendar import check_calendar
 from hearth.intake.csvparse import parse_csv
 from hearth.intake.decode import decode_bytes
 from hearth.intake.detect import scan_instructions
@@ -94,6 +95,8 @@ def ingest(path: Path) -> IntakeResult:
         parsed, visible = doc, _email_visible(doc)
         if doc.html is not None:
             hidden += doc.html.hidden
+        for cal in doc.calendar:
+            flags += check_calendar(cal, doc.text_plain or visible)
         if doc.reply_to and doc.reply_to_domain != doc.from_domain:
             flags.append(
                 Flag(
@@ -177,7 +180,9 @@ def ingest(path: Path) -> IntakeResult:
                         "speakers",
                     )
                 )
-        elif kind is Kind.UNKNOWN:
+        elif "BEGIN:VCALENDAR" in text:
+            flags += check_calendar(text)
+        if kind is Kind.UNKNOWN:
             flags.append(
                 Flag(
                     "unsupported_type", "binary or unsupported file type", Severity.WARN, "document"
