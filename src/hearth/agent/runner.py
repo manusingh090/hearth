@@ -529,6 +529,10 @@ class Hearth:
                 f"{intake.sha256}:{resume['kind']}:{resume['answer']}".encode()
             ).hexdigest()
         )
+        if self.real:
+            # Real and trial mode plan differently (switch by email, no portal), so they
+            # record and replay their own responses, apart from the sandbox's.
+            key = hashlib.sha256(f"{key}:real-mode".encode()).hexdigest()
         session = self.provider.session(key)
         complete = self._completer(ctx, session)
         facts_obj: Any = None

@@ -20,6 +20,8 @@ uv run hearth mode trial
 uv run hearth dashboard
 ```
 
+No key needed: with `HEARTH_LLM_MODE=replay` in `.env`, trial mode plays back responses recorded live for its four sample emails (including the question and its answer).
+
 Trial mode is real mode with the fictional household and a **local test mail server** (IMAP and SMTP on 127.0.0.1) that Hearth starts itself. The same mail code reads it, read-only, through the same privacy filter, and sends through the same allowlist and approvals. The test mailbox starts with four sample emails (`fixtures/trial-mail/`): a broadband renewal, a phone bill, a renewal letter that doesn't say which plan you are on, and a private email from a friend that Hearth must not open.
 
 - The dashboard shows a **TRIAL** badge; the mailbox is checked every minute.

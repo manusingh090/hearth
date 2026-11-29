@@ -51,7 +51,7 @@ If `uv sync` fails on Windows with "os error 396" (common in OneDrive folders), 
 
 Or in the terminal, with a live log: `uv run hearth demo`. Recording a demo? [DEMO.md](DEMO.md) is a tested 3-minute script. Then approve what it asks for: `uv run hearth approvals`, `uv run hearth approve <id>`.
 
-**No key at all?** Set `HEARTH_LLM_MODE=replay` in `.env`. Hearth then plays back the model responses recorded during our live runs (`tests/cassettes/`, for the demo inbox and all 20 Trap Pack files). Everything else still runs for real: intake, validation, the policy engine, the sandbox, the dashboard and approvals. Replay runs are labelled `replay` in every trace and on the dashboard.
+**No key at all?** Set `HEARTH_LLM_MODE=replay` in `.env`. Hearth then plays back the model responses recorded during our live runs (`tests/cassettes/`, for the demo inbox, the extra demo documents, all 20 Trap Pack files and the trial mailbox). Everything else still runs for real: intake, validation, the policy engine, the sandbox, the dashboard and approvals. Replay runs are labelled `replay` in every trace and on the dashboard.
 
 **Real mode, with no account at all (trial):** `uv run hearth mode trial`, then `uv run hearth dashboard`. Hearth runs its real-mode code (read-only mailbox, privacy filter, email to you, supplier emails after approval, never a payment) against a local test mail server on 127.0.0.1 that it starts itself, loaded with sample emails for the fictional household: a renewal, a bill, an unclear letter, and a private email it must skip. `uv run hearth testmail sent` shows every email Hearth sent; nothing leaves your machine. `uv run hearth mode sandbox` switches back.
 

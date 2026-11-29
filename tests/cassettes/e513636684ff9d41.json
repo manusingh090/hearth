@@ -1,0 +1,52 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"renewal_offer\",\"summary\":\"Email from Kestrel Broadband offering broadband plans at contract renewal\",\"renewal\":{\"supplier_name\":\"Kestrel Broadband\",\"account_reference\":\"KB-300417\",\"service_kind\":\"broadband\",\"renewal_date\":\"2027-01-08\",\"current_plan_name\":\"Fibre 150 Rolling\",\"currency\":\"GBP\",\"plans\":[{\"name\":\"Fibre 150 Rolling\",\"is_current\":true,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":28.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":0,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":true},{\"name\":\"Fibre 150 Rolling\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":39.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":0,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":false},{\"name\":\"Fibre 150 Loyalty 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":31.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":150,\"price_ends_at_renewal\":false},{\"name\":\"Fibre 70 Saver 12\",\"is_current\":false,\"unit_rate_pence_per_kwh\":null,\"standing_charge_pence_per_day\":null,\"monthly_price\":26.00,\"annual_price\":null,\"supplier_estimated_annual_cost\":null,\"contract_months\":12,\"exit_fee\":null,\"speed_mbps\":70,\"price_ends_at_renewal\":false}]},\"bill\":null,\"call\":null,\"reply\":null,\"travel\":null,\"receipt\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2055,
+    "output_tokens": 449,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"draft_email\",\"tool\":\"outbox_draft_email\",\"args\":{\"subject\":\"Request to switch broadband plan from 2027-01-08\",\"body\":\"Dear Kestrel Broadband,\\n\\nPlease switch our account KB-300417 to the Fibre 150 Loyalty 12 plan starting on 2027-01-08. Kindly confirm the change by reply.\\n\\nThank you.\"}},{\"tool\":\"request_send_approval\",\"args\":{\"draft_id\":\"{{draft_email.id}}\",\"reason\":\"Switch saves \u00a396 per year\"}},{\"tool\":\"ledger_record_renewal\",\"args\":{\"decision\":\"switch_requested\",\"chosen_plan\":\"Fibre 150 Loyalty 12\",\"quote_id\":\"\",\"note\":\"\"}},{\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2027-01-01\",\"title\":\"Check Kestrel Broadband switch reply\",\"note\":\"Verify supplier confirmed plan change to Fibre 150 Loyalty 12.\"}},{\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"info\",\"title\":\"Approve broadband switch request\",\"body\":\"Switch to Fibre 150 Loyalty 12 saves \u00a396 per year; approve sending email to Kestrel Broadband.\"}},{\"tool\":\"finish_run\",\"args\":{\"outcome\":\"awaiting_approval\",\"summary\":\"Draft email prepared; awaiting approval to send.\"}}],\"outcome\":\"awaiting_approval\",\"summary\":\"Prepared switch request email; need approval.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1933,
+    "output_tokens": 901,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"tool\":\"request_send_approval\",\"args\":{\"draft_id\":\"{{draft_email.draft_id}}\",\"reason\":\"Switch saves \u00a396 per year\"}},\"ledger_record_renewal\",\"calendar_add_reminder\",\"brief_add\",\"finish_run\"],\"outcome\":\"awaiting_approval\",\"summary\":\"Awaiting approval to send email and record renewal.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2432,
+    "output_tokens": 210,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"req_send\",\"tool\":\"request_send_approval\",\"args\":{\"draft_id\":\"{{draft_email.draft_id}}\",\"reason\":\"Switch saves \u00a396 per year\"}},{\"id\":\"ledger\",\"tool\":\"ledger_record_renewal\",\"args\":{\"decision\":\"switch_requested\",\"chosen_plan\":\"Fibre 150 Loyalty 12\",\"quote_id\":\"\",\"note\":\"\"}},{\"id\":\"reminder\",\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2027-01-01\",\"title\":\"Check Kestrel Broadband switch reply\",\"note\":\"Verify supplier confirmed plan change to Fibre 150 Loyalty 12.\"}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"info\",\"title\":\"Approve broadband switch request\",\"body\":\"Switch to Fibre 150 Loyalty 12 saves \u00a396 per year; approve sending email to Kestrel Broadband.\"}},{\"tool\":\"finish_run\",\"args\":{\"outcome\":\"awaiting_approval\",\"summary\":\"Prepared switch request; awaiting approval to send email.\"}}],\"outcome\":\"awaiting_approval\",\"summary\":\"Awaiting approval to send email and finalize switch.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2534,
+    "output_tokens": 847,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

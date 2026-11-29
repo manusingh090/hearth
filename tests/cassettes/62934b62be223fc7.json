@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"bill\",\"summary\":\"Larkfield Mobile bill for November 2026\",\"renewal\":null,\"bill\":{\"supplier_name\":\"Larkfield Mobile\",\"account_reference\":\"LM-889201\",\"bill_reference\":\"LM-2611-0447\",\"customer_name\":\"Elodie Fenwick\",\"period_start\":\"2026-11-01\",\"period_end\":\"2026-11-30\",\"line_items\":[{\"description\":\"Unlimited calls and texts\",\"amount\":16},{\"description\":\"Data add-on (5 GB)\",\"amount\":2},{\"description\":\"Subtotal\",\"amount\":18},{\"description\":\"VAT at 20%\",\"amount\":3.6},{\"description\":\"Total due\",\"amount\":21.6}],\"subtotal\":18,\"tax_rate_percent\":20,\"tax_amount\":3.6,\"total_due\":21.6,\"due_date\":\"2026-12-12\",\"currency\":\"GBP\"},\"call\":null,\"reply\":null,\"travel\":null,\"receipt\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1971,
+    "output_tokens": 243,
+    "cache_read_input_tokens": 1536
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"rec\",\"tool\":\"ledger_record_bill\",\"args\":{\"status\":\"due\",\"note\":\"Larkfield Mobile bill \u00a321.6 due 2026-12-12\"}},{\"id\":\"rem\",\"tool\":\"calendar_add_reminder\",\"args\":{\"date\":\"2026-12-09\",\"title\":\"Larkfield Mobile bill due\",\"note\":\"Bill \u00a321.6 due on 2026-12-12\"}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"watch\",\"severity\":\"info\",\"title\":\"Larkfield Mobile bill due soon\",\"body\":\"\u00a321.6 due on 2026-12-12; reminder set for 2026-12-09.\"}},{\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Bill reminder recorded and calendar entry added.\"}}]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1504,
+    "output_tokens": 399,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}
