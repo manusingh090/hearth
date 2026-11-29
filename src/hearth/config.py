@@ -152,12 +152,12 @@ class Settings:
 
     @property
     def household_path(self) -> Path:
-        if self.trial:
-            return self.home / "fixtures" / "household"
-        if self.household_dir:
-            return self.household_dir
-        if self.real:  # never the fictional household in real life
-            return self.home / "private" / "household"
+        """Real mode: yours (HEARTH_HOUSEHOLD_DIR, or private/household), never the
+        fictional one. Sandbox and trial: always the fictional household, whatever
+        HEARTH_HOUSEHOLD_DIR says, so switching to the sandbox (to record a demo, say) never
+        shows your own household's names and accounts against fake suppliers."""
+        if self.hearth_mode == "real":
+            return self.household_dir or self.home / "private" / "household"
         return self.home / "fixtures" / "household"
 
     @property

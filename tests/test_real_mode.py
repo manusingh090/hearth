@@ -182,6 +182,18 @@ def test_real_mode_ignores_a_pinned_date_and_never_uses_the_fictional_household(
         asyncio.run(open_runtime(s, provider=ScriptedLLM(FakeModel())))
 
 
+@pytest.mark.parametrize("mode", ["sandbox", "trial"])
+def test_the_sandbox_never_uses_your_own_household(home, monkeypatch, mode):
+    """`hearth setup` writes HEARTH_HOUSEHOLD_DIR=private/household for real mode. Switched
+    to the sandbox (to record a demo), Hearth still uses the fictional household: your
+    names and accounts never appear against fake suppliers."""
+    monkeypatch.setenv("HEARTH_MODE", mode)
+    monkeypatch.setenv("HEARTH_HOUSEHOLD_DIR", "private/household")
+    assert load_settings(home).household_path == home / "fixtures" / "household"
+    monkeypatch.setenv("HEARTH_MODE", "real")
+    assert load_settings(home).household_path == home / "private" / "household"
+
+
 @pytest.fixture
 def real_settings(settings, home, monkeypatch):
     shutil.copytree(REPO / "fixtures", home / "fixtures")
