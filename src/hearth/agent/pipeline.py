@@ -265,7 +265,12 @@ class DocumentPipeline:
         if isinstance(getattr(analysis, "account", None), Account):
             from hearth.agent.autopilot import save_provenance
 
-            origin = check_provenance(intake, analysis.account)
+            origin = check_provenance(
+                intake,
+                analysis.account,
+                require_auth=self.real,
+                auth_server=self.settings.auth_server,
+            )
             save_provenance(cast("Hearth", self), ctx.run_id, origin)
             ctx.emit("provenance_checked", Actor.CODE, **origin.to_dict())
         if hasattr(analysis, "findings"):

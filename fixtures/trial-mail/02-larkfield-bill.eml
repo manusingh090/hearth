@@ -1,3 +1,4 @@
+Authentication-Results: hearth-trial-mail; dkim=pass header.d=larkfield-mobile.test; spf=pass smtp.mailfrom=larkfield-mobile.test
 From: Larkfield Mobile <billing@larkfield-mobile.test>
 To: elodie@fenwick-household.test
 Subject: Your Larkfield Mobile bill for November 2026

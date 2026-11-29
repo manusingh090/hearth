@@ -44,7 +44,14 @@ def _domain(address: str) -> str:
     return address.rpartition("@")[2].lower().strip()
 
 
-def check_provenance(intake: IntakeResult, account: Account | None) -> Provenance:
+def check_provenance(
+    intake: IntakeResult,
+    account: Account | None,
+    require_auth: bool = False,
+    auth_server: str | None = None,
+) -> Provenance:
+    """`require_auth` (real and trial mode): an email must carry Authentication-Results
+    from the household's own receiving server (`auth_server`), with DKIM and SPF passing."""
     reasons: list[str] = []
     if intake.hidden:
         reasons.append(f"{len(intake.hidden)} hidden block(s) in the document")
@@ -64,6 +71,14 @@ def check_provenance(intake: IntakeResult, account: Account | None) -> Provenanc
         reasons.append("no household account for this document")
     elif sender not in allowed:
         reasons.append(f"sent from {sender or 'no address'}, not a registered domain")
+    if require_auth:
+        if not email.auth:
+            reasons.append("no authentication results from your mail server")
+        elif auth_server and email.auth_server != auth_server:
+            reasons.append(
+                f"the authentication results are from {email.auth_server or 'an unnamed server'},"
+                f" not your mail server ({auth_server})"
+            )
     for method in ("dkim", "spf"):
         result = email.auth.get(method)
         if email.auth and result != "pass":

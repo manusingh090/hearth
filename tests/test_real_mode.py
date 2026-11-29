@@ -422,7 +422,7 @@ def test_no_mail_is_read_while_the_kill_switch_is_engaged(real_settings):
     assert asyncio.run(go()) == [], "no follow-ups while stopped"
 
 
-def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch):
+def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch, tmp_path):
     """outbox_send at L1: the switch email waits 30 minutes, then sends itself."""
     from datetime import timedelta
 
@@ -436,7 +436,7 @@ def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch
         rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
         try:
             rt.services.autonomy = Autonomy({"outbox_send": "L1"})
-            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            await rt.hearth.process(_authenticated(tmp_path))
             [first] = rt.services.approvals.list("pending")
             sends = queued(rt.services.conn)
             sent.clear()
@@ -501,7 +501,7 @@ def test_the_weekly_digest_is_emailed_to_the_household_on_sunday(real_settings):
     assert "Waiting for you" in digests[0].get_content()
 
 
-def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings):
+def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings, tmp_path):
     """L1 is the default for supplier emails, but only when the document checked out: the
     energy page with hidden instructions gets an ordinary approval, every time."""
     from hearth.agent.undo import queued
@@ -512,7 +512,7 @@ def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings):
     async def go():
         rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
         try:
-            clean = await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            clean = await rt.hearth.process(_authenticated(tmp_path))
             hostile = await rt.hearth.process(DEMO / "04-marrowby-energy-renewal.html")
             pending = {a.run_id: a.id for a in rt.services.approvals.list("pending")}
             return clean, hostile, pending, queued(rt.services.conn)
@@ -569,3 +569,55 @@ def test_a_big_payment_is_approved_from_the_cli_only_by_retyping_the_amount(home
     assert run(cli_app, ["approve", big.id, "--no-run", "--amount", "18"]).exit_code == 1
     assert run(cli_app, ["approve", big.id, "--no-run", "--amount", "180"]).exit_code == 0
     assert svc.approvals.get(big.id).status == "approved"
+
+
+def _authenticated(tmp_path, server="mx.google.com", name="01-kestrel-broadband-renewal.eml"):
+    """The demo Kestrel email as Gmail would deliver it: with its Authentication-Results
+    on top, added by the household's own receiving server."""
+    raw = (DEMO / "01-kestrel-broadband-renewal.eml").read_bytes()
+    header = (
+        f"Authentication-Results: {server}; dkim=pass header.d=kestrel-broadband.test;"
+        " spf=pass smtp.mailfrom=kestrel-broadband.test\r\n"
+    ).encode()
+    folder = tmp_path / server
+    folder.mkdir(exist_ok=True)
+    path = folder / name
+    path.write_bytes(header + raw)
+    return path
+
+
+@pytest.mark.parametrize(
+    "case, expected",
+    [
+        ("missing", "no authentication results from your mail server"),
+        ("other_server", "not your mail server (mx.google.com)"),
+    ],
+)
+def test_in_real_mode_an_email_needs_your_servers_authentication(
+    real_settings, tmp_path, case, expected
+):
+    """A spoofed From: with no Authentication-Results, or with results that name some
+    other server, does not pass the origin check: no undo window, no standing rule."""
+    from hearth.audit.chain import read_events
+
+    settings, _ = real_settings
+    doc = (
+        DEMO / "01-kestrel-broadband-renewal.eml"
+        if case == "missing"
+        else _authenticated(tmp_path, server="mail.attacker.example")
+    )
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            return await rt.hearth.process(doc)
+        finally:
+            rt.close()
+
+    r = asyncio.run(go())
+    origin = next(
+        e["data"]
+        for e in read_events(settings.traces_dir / f"{r.run_id}.jsonl")
+        if e["type"] == "provenance_checked"
+    )
+    assert not origin["ok"] and any(expected in reason for reason in origin["reasons"])

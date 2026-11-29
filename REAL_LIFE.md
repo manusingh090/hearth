@@ -55,6 +55,8 @@ Trial mode is real mode with the fictional household and a **local test mail ser
 
    In real mode it also checks the mailbox and the sending settings.
 
+**Not Gmail?** Hearth trusts only the `Authentication-Results` header your own receiving server adds to each message (it decides whether an email really came from your supplier before any standing rule or undo window can act on it). For Gmail that server is `mx.google.com` and nothing needs setting. For another provider, open one of your emails' original headers, find the topmost `Authentication-Results:` line, and put the name right after the colon in `.env` as `HEARTH_MAIL_AUTHSERV_ID`. Without it, every email simply waits for you.
+
 ## Run it
 
 | Command | What happens |

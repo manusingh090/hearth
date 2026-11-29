@@ -1,3 +1,4 @@
+Authentication-Results: hearth-trial-mail; dkim=pass header.d=example.test; spf=pass smtp.mailfrom=example.test
 From: Sam Okafor <sam.okafor@example.test>
 To: elodie@fenwick-household.test
 Subject: Dinner on Friday?

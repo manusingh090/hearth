@@ -52,7 +52,7 @@ Code sets floors the file cannot go below: a payment or a switch is never below 
 
 1. the action's level allows rules;
 2. an active, unexpired rule with a valid signature covers this payee;
-3. the **provenance gate**: nothing hidden or injected in the document, no invisible characters or forms; an email must come from the account's registered domain, any Reply-To must match, and if the mail server added `Authentication-Results`, DKIM and SPF must pass and DMARC must not fail (`src/hearth/policy/provenance.py`); a forwarded email never qualifies;
+3. the **provenance gate**: nothing hidden or injected in the document, no invisible characters or forms; an email must come from the account's registered domain, any Reply-To must match, and in real and trial mode the topmost `Authentication-Results` header, the one your own receiving server adds (Gmail: `mx.google.com`; set `HEARTH_MAIL_AUTHSERV_ID` for others), must be present, name that server, and show DKIM and SPF passing and DMARC not failing: a spoofed `From:` with no such header, or with one written by someone else, fails (`src/hearth/policy/provenance.py`); a forwarded email never qualifies;
 4. an open bill in the ledger with the same payee, amount and reference;
 5. at most the rule's maximum;
 6. within the rule's percentage of the usual amount: the last three bank payments to this payee, else the last bills you paid, else the bill you made the rule from (none of these: a person decides);

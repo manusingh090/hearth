@@ -1,3 +1,4 @@
+Authentication-Results: hearth-trial-mail; dkim=pass header.d=kestrel-broadband.test; spf=pass smtp.mailfrom=kestrel-broadband.test
 From: Kestrel Broadband <customer@kestrel-broadband.test>
 To: elodie@fenwick-household.test
 Subject: Your Kestrel Broadband contract ends on 8 January 2027

@@ -32,9 +32,11 @@ class EmailDoc:
     calendar: list[str] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
     pdfs: list[tuple[str, bytes]] = field(default_factory=list)
-    # From Authentication-Results headers, when the mail server added them:
-    # {"dkim": "pass", "spf": "fail", ...}. Empty when there are none.
+    # From the topmost Authentication-Results header: the one the receiving server added.
+    # {"dkim": "pass", "spf": "fail", ...}; empty when there is none. Lower headers came
+    # with the message and could have been written by anyone.
     auth: dict[str, str] = field(default_factory=dict)
+    auth_server: str | None = None  # that header's server name (authserv-id)
 
     @property
     def from_domain(self) -> str:
@@ -61,6 +63,13 @@ def auth_results(headers: list[str]) -> dict[str, str]:
                 if out.get(method) in (None, "pass"):
                     out[method] = result
     return out
+
+
+def _authserv(headers: list[str]) -> str | None:
+    if not headers:
+        return None
+    first = headers[0].split(";", 1)[0].strip().split()
+    return first[0].lower() if first else None
 
 
 def _text(part: EmailMessage) -> str:
@@ -102,6 +111,7 @@ def parse_eml(raw: bytes) -> EmailDoc:
             other = part.get_payload(decode=True)
             size = len(other) if isinstance(other, bytes) else 0
             attachments.append(Attachment(part.get_filename() or "", ctype, size))
+    top_auth = [str(v) for v in msg.get_all("Authentication-Results", [])][:1]
     return EmailDoc(
         from_name=from_name,
         from_addr=from_addr.lower(),
@@ -115,5 +125,6 @@ def parse_eml(raw: bytes) -> EmailDoc:
         calendar=calendar,
         attachments=attachments,
         pdfs=pdfs,
-        auth=auth_results([str(v) for v in msg.get_all("Authentication-Results", [])]),
+        auth=auth_results(top_auth),
+        auth_server=_authserv(top_auth),
     )

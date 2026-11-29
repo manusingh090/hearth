@@ -29,6 +29,9 @@ TRIAL_PASSWORD = "trial-password-local-only"
 # The bundled recordings in tests/cassettes were made on this date. Replay runs use it as
 # "today" unless HEARTH_TODAY says otherwise, so due dates and reminders line up.
 REPLAY_DATE = date(2026, 11, 28)
+# The receiving server whose Authentication-Results header Hearth trusts, by IMAP host.
+KNOWN_AUTH_SERVERS = {"imap.gmail.com": "mx.google.com", "imap.googlemail.com": "mx.google.com"}
+TRIAL_AUTH_SERVER = "hearth-trial-mail"
 PLANNER_MODES = frozenset({"batch", "loop"})
 EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
@@ -131,6 +134,9 @@ class Settings:
     # Backup model when the configured one is down. Empty: the other role's model.
     model_fallback: str | None = None
     mail_poll_minutes: int = 10
+    # Your receiving mail server's name in the Authentication-Results header it adds
+    # (Gmail: mx.google.com). Empty: known from the IMAP host where possible.
+    mail_authserv_id: str | None = None
     imap_password: str | None = field(default=None, repr=False)
     smtp_password: str | None = field(default=None, repr=False)
 
@@ -166,6 +172,13 @@ class Settings:
         if self.trial:
             return self.home / "private" / "trial"
         return self.home / "private" if self.real else self.home
+
+    @property
+    def auth_server(self) -> str | None:
+        """Whose Authentication-Results to trust: your own receiving server's."""
+        if self.mail_authserv_id:
+            return self.mail_authserv_id.strip().lower()
+        return KNOWN_AUTH_SERVERS.get(self.imap_host.strip().lower())
 
     @property
     def mail_ready(self) -> bool:
@@ -307,6 +320,7 @@ def load_settings(home: Path | None = None) -> Settings:
         imap_password=env("HEARTH_IMAP_PASSWORD") or None,
         smtp_password=env("HEARTH_SMTP_PASSWORD") or env("HEARTH_IMAP_PASSWORD") or None,
         imap_port=_port("HEARTH_IMAP_PORT", 993),
+        mail_authserv_id=env("HEARTH_MAIL_AUTHSERV_ID") or None,
     )
     if hearth_mode == "trial":
         settings = replace(
@@ -323,6 +337,7 @@ def load_settings(home: Path | None = None) -> Settings:
             smtp_password=TRIAL_PASSWORD,
             household_email=TRIAL_ADDRESS,
             mail_poll_minutes=1,
+            mail_authserv_id=TRIAL_AUTH_SERVER,
         )
     return settings
 
@@ -346,6 +361,7 @@ def with_fresh_mail(settings: Settings) -> Settings:
         imap_user=imap_user,
         imap_password=imap_password,
         imap_host=val("HEARTH_IMAP_HOST") or settings.imap_host,
+        mail_authserv_id=val("HEARTH_MAIL_AUTHSERV_ID") or settings.mail_authserv_id,
         smtp_host=val("HEARTH_SMTP_HOST") or settings.smtp_host,
         smtp_user=smtp_user,
         smtp_password=val("HEARTH_SMTP_PASSWORD") or imap_password,
