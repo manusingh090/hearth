@@ -15,6 +15,7 @@ from hearth.tools.inputs import (
     ReasonIn,
 )
 from hearth.tools.portal import call_json
+from hearth.tools.why import bill_why
 from hearth.validate.bill import BillAnalysis
 from hearth.validate.common import cash
 
@@ -42,7 +43,7 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
             f" (due {analysis.due_date}) from the sandbox bank."
         )
         approval = svc.approvals.request(
-            ctx.run_id, "bank_pay_bill", args, a.reason.strip()[:300], display
+            ctx.run_id, "bank_pay_bill", args, bill_why(analysis), display
         )
         ctx.artifacts.setdefault("approvals", []).append(approval.id)
         ctx.emit(

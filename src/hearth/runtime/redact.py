@@ -12,6 +12,9 @@ from typing import Any
 
 MIN_SECRET_LEN = 4
 _COMPACT_RE = re.compile(r"[\s\-_.]+")
+# Account ids model providers put in their error messages ("... in organization
+# org_01abc..."): an account identifier, not needed in a trace that may be shared.
+PROVIDER_ACCOUNT_ID = re.compile(r"\b(?:org|proj)_[A-Za-z0-9]{8,}\b")
 
 
 def _compact(text: str) -> str:
@@ -56,9 +59,9 @@ class SecretVault:
         return sorted(set(hits))
 
     def redact(self, obj: Any) -> Any:
-        """Return obj with every secret replaced by [REDACTED:label]. Works on JSON-like data."""
-        if not self._labels:
-            return obj
+        """Return obj with every secret replaced by [REDACTED:label], and model-provider
+        account ids (which providers put in their error messages) removed. Works on
+        JSON-like data."""
         if isinstance(obj, str):
             return self._redact_str(obj)
         if isinstance(obj, dict):
@@ -68,6 +71,7 @@ class SecretVault:
         return obj
 
     def _redact_str(self, text: str) -> str:
+        text = PROVIDER_ACCOUNT_ID.sub("[REDACTED:provider_account_id]", text)
         for value in sorted(self._labels, key=len, reverse=True):
             label = self._labels[value]
             text = re.sub(re.escape(value), f"[REDACTED:{label}]", text, flags=re.IGNORECASE)

@@ -16,6 +16,7 @@ from hearth.tools.inputs import (
     SendIn,
 )
 from hearth.tools.portal import call_json
+from hearth.tools.why import send_why
 
 if TYPE_CHECKING:
     from hearth.runtime.run import RunContext
@@ -40,6 +41,10 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
         ctx.artifacts.setdefault("drafts", []).append(draft_id)
         return {"draft_id": draft_id, "to": acct.contact_email, "status": "draft (not sent)"}
 
+    def _who(ctx: RunContext) -> str:
+        acct = getattr(ctx.artifacts.get("analysis"), "account", None)
+        return str(getattr(acct, "display", "the supplier"))
+
     async def request_send_approval(ctx: RunContext, a: SendApprovalIn) -> dict[str, Any]:
         draft = ledger.get("drafts", a.draft_id)
         if draft is None or draft["run_id"] != ctx.run_id:
@@ -47,7 +52,11 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
         args = SendIn(draft_id=a.draft_id).model_dump(mode="json")
         display = f'Send email to {draft["to_addr"]}: "{draft["subject"]}"'
         approval = svc.approvals.request(
-            ctx.run_id, "outbox_send", args, a.reason.strip()[:300], display
+            ctx.run_id,
+            "outbox_send",
+            args,
+            send_why(ctx.artifacts.get("analysis"), draft["to_addr"], _who(ctx)),
+            display,
         )
         ctx.artifacts.setdefault("approvals", []).append(approval.id)
         ctx.emit(

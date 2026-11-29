@@ -74,3 +74,11 @@ def test_run_events_redact_secrets(settings, tmp_path):
     assert verify_file(ctx.trace_path).ok
     types = [e["type"] for e in read_events(ctx.trace_path)]
     assert types[0] == "run_started"
+
+
+def test_provider_account_ids_never_reach_a_trace():
+    from hearth.runtime.redact import SecretVault
+
+    message = "Rate limit reached for model `x` in organization `org_01m8g1abcdefgh` on tokens"
+    out = SecretVault().redact({"error": message, "nested": [message]})
+    assert "org_01m8g1" not in str(out) and "[REDACTED:provider_account_id]" in out["error"]

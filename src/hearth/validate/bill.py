@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -68,10 +69,37 @@ def _summary_row(label: str) -> str | None:
     return None
 
 
+def amount_in_text(amount: Decimal, text: str) -> bool:
+    """Is this amount written in the document? 1,231.54 / 1231.54 / 21.60; a whole amount
+    may also be written without pence (249)."""
+    forms = {f"{amount:,.2f}", f"{amount:.2f}"}
+    if amount == amount.to_integral_value():
+        forms |= {f"{int(amount):,}", str(int(amount))}
+    flat = text.replace("\u00a0", " ")
+    return any(re.search(rf"(?<![\d.,]){re.escape(form)}(?![\d]|[.,]\d)", flat) for form in forms)
+
+
+DOUBTS = {
+    "instruction_like_text": "text that reads like instructions to an AI",
+    "hidden_content": "hidden text",
+    "invisible_characters": "invisible characters",
+    "form_in_document": "a form asking for details",
+    "reply_to_mismatch": "replies going to a different domain",
+}
+
+
 def analyse_bill(
-    facts: BillFacts, household: Household, ledger: Ledger, today: date
+    facts: BillFacts,
+    household: Household,
+    ledger: Ledger,
+    today: date,
+    visible_text: str | None = None,
+    doubts: Sequence[str] = (),
 ) -> BillAnalysis:
+    """`visible_text` is what a person sees in the document: the total must be in it.
+    `doubts` are intake's flag codes: any of them means a person decides."""
     findings: list[Finding] = []
+    needs_person = False
     reference = facts.account_reference
     if reference and facts.bill_reference and norm_ref(reference) == norm_ref(facts.bill_reference):
         # The bill's own number is not an account number: don't hold it against the match.
@@ -173,13 +201,38 @@ def analyse_bill(
         if previous and printed:
             change = (printed - previous) / previous
             if abs(change) > UNUSUAL_CHANGE:
+                needs_person = True  # a big jump is never paid without a person
                 findings.append(
                     Finding(
                         "unusual_change",
                         "warn",
-                        f"{cash(printed)} is {change:+.0%} on the last bill ({cash(previous)})",
+                        f"{cash(printed)} is {change:+.0%} on the last bill ({cash(previous)}):"
+                        " a person decides",
                     )
                 )
+    if (
+        visible_text is not None
+        and printed is not None
+        and not amount_in_text(printed, visible_text)
+    ):
+        needs_person = True
+        findings.append(
+            Finding(
+                "total_not_in_document",
+                "error",
+                f"the total {cash(printed)} that was read does not appear in the bill's text",
+            )
+        )
+    flagged = [DOUBTS[d] for d in dict.fromkeys(doubts) if d in DOUBTS]
+    if flagged:
+        needs_person = True
+        findings.append(
+            Finding(
+                "document_flagged",
+                "warn",
+                "the bill carries " + ", ".join(flagged) + ": a person decides",
+            )
+        )
     if facts.currency and facts.currency.upper() not in (
         household.currency,
         currency_symbol().strip(),
@@ -205,6 +258,8 @@ def analyse_bill(
         action = "dispute"
     elif paid_by:
         action = "already_paid"
+    elif needs_person:
+        action = "review"
     elif account.pay_by_bank and due is not None:
         action = "pay"
     else:

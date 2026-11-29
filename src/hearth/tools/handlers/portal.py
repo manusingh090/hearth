@@ -17,6 +17,7 @@ from hearth.tools.inputs import (
     SwitchApprovalIn,
 )
 from hearth.tools.portal import call_json
+from hearth.tools.why import switch_why
 from hearth.validate.common import cash
 from hearth.validate.renewal import RenewalAnalysis
 
@@ -111,7 +112,7 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
             f" saving about {cash(saving)} a year."
         )
         approval = svc.approvals.request(
-            ctx.run_id, "portal_confirm_switch", args, a.reason.strip()[:300], display
+            ctx.run_id, "portal_confirm_switch", args, switch_why(analysis, chosen, saving), display
         )
         ctx.artifacts.setdefault("approvals", []).append(approval.id)
         ctx.emit(

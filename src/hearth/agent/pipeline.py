@@ -227,7 +227,15 @@ class DocumentPipeline:
         if doc_type == "renewal_offer":
             analysis = analyse_renewal(facts_obj, self.household, today)
         elif doc_type == "bill":
-            analysis = analyse_bill(facts_obj, self.household, self.ledger, today)
+            doubts = [f.code for f in intake.flags] + (["hidden_content"] if intake.hidden else [])
+            analysis = analyse_bill(
+                facts_obj,
+                self.household,
+                self.ledger,
+                today,
+                visible_text=intake.visible_text,
+                doubts=doubts,
+            )
             if any(f.code == "encoding_suspect" for f in intake.flags):
                 analysis.findings.append(
                     Finding(
