@@ -131,7 +131,7 @@ Tests: `uv run pytest` (no key or network needed: a scripted model and the local
 | `src/hearth/dashboard/` | The live dashboard |
 | `src/hearth_sandbox/` | The local sandbox |
 | `fixtures/` | The fictional household, demo inbox, and `demo-extra/` for [DEMO.md](DEMO.md) |
-| `traces/` · `tests/` | Run logs, start to finish: the demo script run live on Groq by `scripts/demo_take.py` at commit `6a22303` (after every review fix so far), plus the same take replayed with no key and an earlier live take ([traces/README.md](traces/README.md)) · tests, Trap Pack results in `tests/trap-pack/` |
+| `traces/` · `tests/` | Run logs, start to finish: the demo script run live on Groq by `scripts/demo_take.py` at commit `6a22303` (after every review fix so far), the demo video's own take (`traces/video-take/`, recorded by `scripts/video_take.py`), the same take replayed with no key, and an earlier live take ([traces/README.md](traces/README.md)) · tests, Trap Pack results in `tests/trap-pack/` |
 | [AGENT.md](AGENT.md) · [SAFETY.md](SAFETY.md) · [REAL_LIFE.md](REAL_LIFE.md) | Architecture · safety controls · using it for your household |
 
 ## Credits

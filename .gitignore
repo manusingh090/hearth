@@ -35,3 +35,6 @@ desktop.ini
 
 # Local code-index tooling output
 graphify-out/
+
+# the demo video (uploaded, not committed)
+video/

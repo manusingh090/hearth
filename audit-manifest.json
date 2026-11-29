@@ -8,8 +8,8 @@
   "tests/trap-pack"
  ],
  "public_key": "Wk4qkA5BZxGdGmAi1q1qL19pfP53PVvx0Eninpjk9b8=",
- "signature": "QjxbmdZZm+8o98SqMMKd0E4tJIXAB6J3U26x/Kww/+chNpqQ70TVC3PhRSeI8UvcR3wMTaDEYhoh8bXwluE1Bg==",
- "signed_at": "2026-11-29T15:10:54.407Z",
+ "signature": "Kl3KrgB6wpkJYqW4CRF3kQnXeGU+mcRe301+KGII4Sw7Dq+SzxF/rrn9Cp6g7Q7r7NZGYj83AaO1x4NdadxaBw==",
+ "signed_at": "2026-11-29T16:10:39.736Z",
  "trails": {
   "tests/evidence/01-question-and-answer/run_20261128T152012_09800d.jsonl": {
    "events": 11,
@@ -1222,6 +1222,54 @@
   "traces/run_20261129T150831_448006.jsonl": {
    "events": 13,
    "head": "24bd11ea8e08c76f2079c83925c25bddc075ce1d47f6008fd299b8e7edece89f"
+  },
+  "traces/video-take/control-video-take.jsonl": {
+   "events": 5,
+   "head": "2c0ef82f872a9a6f718233c348b8ab389db475822e2c6a226e0f2054e45f4204"
+  },
+  "traces/video-take/run_20261129T160356_af9436.jsonl": {
+   "events": 21,
+   "head": "acd0554ac0c08657a0fc6b300944f219a414fe78dffe6916e27fdc9d35b5a642"
+  },
+  "traces/video-take/run_20261129T160417_073ff6.jsonl": {
+   "events": 49,
+   "head": "e379143dcfb6f27c7da049c8c38d128b28186c0a563c433b4aaf02cf87441108"
+  },
+  "traces/video-take/run_20261129T160431_aa3019.jsonl": {
+   "events": 42,
+   "head": "608fb5e4e29dd301d09bd8f31ac264b2493c09f2115fee58bf018a8514dccd5d"
+  },
+  "traces/video-take/run_20261129T160435_2a8d8d.jsonl": {
+   "events": 28,
+   "head": "af177741e2d9b875c92e2d5740951cb1c4a614892c47d657f2a7a4d81e313586"
+  },
+  "traces/video-take/run_20261129T160436_d20d55.jsonl": {
+   "events": 49,
+   "head": "ec7544ec64b3cfa00070a1b6f08992816ea9857e62007acb3f4389b4f41b0f75"
+  },
+  "traces/video-take/run_20261129T160531_f40927.jsonl": {
+   "events": 6,
+   "head": "90e61fb0db1511738f1a5e9721ad6838c3a4ab485c7dd23e90be68c5c244d6c7"
+  },
+  "traces/video-take/run_20261129T160551_13849c.jsonl": {
+   "events": 6,
+   "head": "90f5357fcd8aa9e39baea2868049b8e187123d28114ca7e071db3dc012e937b3"
+  },
+  "traces/video-take/run_20261129T160551_5e9709.jsonl": {
+   "events": 13,
+   "head": "144a5a18802f95379fe103b3791e4a2defb5b98d59cf12ef791a3c83e3e7ddd4"
+  },
+  "traces/video-take/run_20261129T160620_78b8f6.jsonl": {
+   "events": 12,
+   "head": "fb5155afafb099c0f41072dc51d7d74258e1beab52a48c243073d79e7420802e"
+  },
+  "traces/video-take/run_20261129T160630_a3ba99.jsonl": {
+   "events": 44,
+   "head": "0b827fa82000434430c8d39ce797c02637c8e8e689e95582ec2ac5999bf02ee3"
+  },
+  "traces/video-take/run_20261129T160656_1f3116.jsonl": {
+   "events": 13,
+   "head": "88c0dcb06e6b6f49f18d90799628ec66f87c93f3c7d5e2cba915187a5ea3a923"
   }
  }
 }

@@ -45,6 +45,10 @@ uv run hearth audit manifest
 
 Runs you make yourself are checked fully: chain, seal, database anchor and ending. Your own runs also land in this folder; they are not committed unless you add them, and committed ones must be signed into the manifest (`hearth audit sign`, with the private key).
 
+## The demo video's take
+
+[`video-take/`](video-take/) is the run shown in the demo video: the same script, live on Groq, recorded by [`scripts/video_take.py`](../scripts/video_take.py) from a fresh clone at commit `e71114c`, on 29 Nov 2026 at 16:03 UTC. The script drives the dashboard full screen and writes the captions; the dashboard was started with `HEARTH_DASHBOARD_ACTOR=script:video-take`, so every click it made (the kill, the resume, the Kestrel approval, the standing rule, the answer) is credited to `script:video-take` in the control log ([`control-video-take.jsonl`](video-take/control-video-take.jsonl)) and in the runs, never to a person. The kill cancelled `portal_prepare_switch` 1.4 ms after it was pulled; 11 model calls, all live, 26.9K tokens.
+
 ## Two other takes
 
 - [`replay-take/`](replay-take/): the same script at `6a22303` with no key, in replay mode, two minutes later. Every step ended the same way as the live take (the kill stopped the portal call 7.2 ms after it was pulled). Earlier takes at older commits are in the repository's history.
