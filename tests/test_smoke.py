@@ -68,9 +68,9 @@ def test_unbuilt_commands_exit_2():
     assert result.exit_code == 2
 
 
-def test_the_readme_never_claims_more_tests_than_exist(request):
-    """The README's test count is a claim judges check: it may never be higher than the
-    number of tests this run collected. Only checked on a full run."""
+def test_the_readme_states_the_exact_test_count(request):
+    """The README's test count is a claim judges check: it must be exactly the number of
+    tests this run collected. Only checked on a full run; update the README when adding."""
     import re
 
     import pytest
@@ -81,4 +81,5 @@ def test_the_readme_never_claims_more_tests_than_exist(request):
     if request.config.args not in ([], ["tests"], ["tests/"]) or opts.keyword or opts.markexpr:
         pytest.skip("only on a full run")
     claimed = int(re.search(r"with (\d+) tests", (REPO / "README.md").read_text("utf-8"))[1])
-    assert claimed <= request.session.testscollected, (claimed, request.session.testscollected)
+    found = request.session.testscollected
+    assert claimed == found, f"README says {claimed} tests, there are {found}: update README.md"
