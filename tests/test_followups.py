@@ -249,3 +249,97 @@ def test_a_request_the_kill_switch_voided_is_asked_for_again(fu_settings):
     assert not [f for f in second if "kill switch" in f.file], "asked once"
     [new] = pending
     assert new.id != old.id and new.args == old.args and new.why == REASKED_AFTER_KILL
+
+
+def _bank(tmp_path, *rows):
+    csv = tmp_path / "bank-december.csv"
+    csv.write_text(
+        "txn_id,date,description,amount_gbp,category\n" + "".join(r + "\n" for r in rows),
+        encoding="utf-8",
+    )
+    return csv
+
+
+def test_only_a_payment_naming_the_supplier_in_its_window_pays_a_bill(fu_settings, tmp_path):
+    """The exact amount is not enough. A grocery debit at Larkfield Market doesn't pay the
+    Larkfield Mobile bill, and last month's Larkfield Mobile payment doesn't pay this one:
+    a payment counts from the end of the billing period to the due date."""
+    csv = _bank(
+        tmp_path,
+        "D-1,2026-12-03,Larkfield Market groceries,-21.60,food",
+        "N-1,2026-11-10,Larkfield Mobile,-21.60,bills",
+    )
+
+    async def job(rt):
+        bill = _open_bill(rt)
+        await rt.hearth.process(csv)
+        runs = await follow_up(rt)
+        return runs, rt.hearth.ledger.get("bills", bill)
+
+    runs, row = _go(fu_settings, job)
+    assert row["status"] == "due"
+    assert runs == [], "nothing paid it, and nothing that might have"
+
+
+def test_a_payment_that_only_might_be_the_bill_goes_to_a_person(fu_settings, tmp_path):
+    """A bill with no billing period can't tell this month's payment from last month's:
+    the bill stays open and a person is asked."""
+    csv = _bank(tmp_path, "N-1,2026-11-10,Larkfield Mobile,-21.60,bills")
+
+    async def job(rt):
+        bill = _open_bill(rt, period_start=None, period_end=None)
+        await rt.hearth.process(csv)
+        runs = await follow_up(rt)
+        return runs, rt.hearth.ledger.get("bills", bill), rt.hearth.ledger.brief()
+
+    runs, row, brief = _go(fu_settings, job)
+    assert row["status"] == "due"
+    assert [(r.file, r.status) for r in runs] == [("Larkfield Mobile bill: paid?", "needs_human")]
+    assert any(b["title"] == "Was this the Larkfield Mobile payment?" for b in brief)
+
+
+def test_one_bank_payment_pays_one_bill(fu_settings, tmp_path):
+    """Two open bills of the same amount and period, one payment in the bank: one bill is
+    paid, the other stays open, now and at every later follow-up."""
+    csv = _bank(tmp_path, "D-1,2026-12-01,LARKFIELD MOBILE DD,-21.60,bills")
+
+    async def job(rt):
+        first = _open_bill(rt)
+        second = _open_bill(rt, bill_reference="LM-2611-0448")
+        await rt.hearth.process(csv)
+        runs = await follow_up(rt)
+        later = await follow_up(rt)
+        led = rt.hearth.ledger
+        return runs, later, [led.get("bills", b)["status"] for b in (first, second)]
+
+    runs, later, statuses = _go(fu_settings, job)
+    assert sorted(statuses) == ["due", "paid"]
+    assert [r.status for r in runs] == ["done"] and later == []
+
+
+def test_a_voided_supplier_email_is_asked_for_again_whatever_its_run_ended_as(fu_settings):
+    """The kill voided an email waiting for approval in a run that ended needing a person:
+    after the resume the email is asked for again too. One already sent is not."""
+
+    async def job(rt):
+        svc, led = rt.services, rt.hearth.ledger
+        made = []
+        for run_id in ("run_mail", "run_sent"):
+            svc.runs.create(run_id, None, None, "renewal")
+            svc.runs.update(run_id, status="needs_human")
+            draft = led.add_draft(
+                run_id, "kestrel-broadband", "customer@kestrel-broadband.test", "Switch", "Hi"
+            )
+            made.append(
+                svc.approvals.request(
+                    run_id, "outbox_send", {"draft_id": draft}, "why", f"Send {run_id}"
+                )
+            )
+        led.update("drafts", made[1].args["draft_id"], status="sent")
+        svc.stop("checking something", by="human:test")
+        svc.resume("all fine", by="human:test")
+        await follow_up(rt)
+        return made, svc.approvals.list("pending")
+
+    (waiting, sent), pending = _go(fu_settings, job)
+    assert [p.args for p in pending] == [waiting.args], "asked again; the sent one is not"

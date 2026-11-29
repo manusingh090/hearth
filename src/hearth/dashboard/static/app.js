@@ -533,7 +533,7 @@ function renderHealth() {
   badge.hidden = !c.events.length;
   badge.className = "badge " + (c.ok ? "ok" : "bad");
   badge.textContent = c.ok ? `Chain intact · ${c.count} records` : `Chain BROKEN: ${c.error}`;
-  const stopLabel = { kill_engaged: "Stopped", kill_file_removed: "KILL file deleted: still stopped", kill_cleared: "Resumed" };
+  const stopLabel = { kill_engaged: "Stopped", kill_file_removed: "KILL file deleted: still stopped", control_log_missing: "Control log deleted: stopped", kill_cleared: "Resumed" };
   $("control").replaceChildren(...(c.events.length ? c.events.map((e) => el("li", { class: e.type === "kill_cleared" ? "resume" : "kill" },
     el("b", {}, stopLabel[e.type] || e.type),
     el("span", {}, ` by ${e.by} · ${time(e.ts)} ${(e.ts || "").slice(0, 10)}`),

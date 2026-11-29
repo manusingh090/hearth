@@ -36,15 +36,22 @@ def _reply(**over):
     }
 
 
-def _eml(tmp_path, name, sender="customer@kestrel-broadband.test"):
+def _eml(tmp_path, name, sender="customer@kestrel-broadband.test", auth=None):
+    """A reply. `auth`: the Authentication-Results your own mail server (Gmail) added."""
     path = tmp_path / name
-    path.write_text(
-        f"From: Kestrel Broadband <{sender}>\r\nTo: me@example.test\r\n"
-        "Subject: Re: Please move my account to Fibre 150 Loyalty 12\r\n\r\n"
-        "Thank you. Your account KB-300417 moves to Fibre 150 Loyalty 12 on 8 January 2027.\r\n",
-        encoding="utf-8",
+    head = f"Authentication-Results: mx.google.com; {auth}\r\n" if auth else ""
+    path.write_bytes(
+        (
+            head + f"From: Kestrel Broadband <{sender}>\r\nTo: me@example.test\r\n"
+            "Subject: Re: Please move my account to Fibre 150 Loyalty 12\r\n\r\n"
+            "Thank you. Your account KB-300417 moves to Fibre 150 Loyalty 12 on 8 January"
+            " 2027.\r\n"
+        ).encode()
     )
     return path
+
+
+VOUCHED = "dkim=pass header.d=kestrel-broadband.test; spf=pass smtp.mailfrom=kestrel-broadband.test"
 
 
 @pytest.fixture
@@ -52,6 +59,20 @@ def r_settings(settings, home):
     shutil.copytree(REPO / "fixtures", home / "fixtures")
     return dataclasses.replace(
         settings, llm_mode="live", planner_mode="batch", today=date(2026, 12, 2)
+    )
+
+
+@pytest.fixture
+def real_r_settings(r_settings, home):
+    """Real mode, reading Gmail: your own mail server's Authentication-Results count."""
+    private = home / "private" / "household"
+    shutil.copytree(REPO / "fixtures" / "household", private)
+    return dataclasses.replace(
+        r_settings,
+        hearth_mode="real",
+        household_dir=private,
+        household_email="me@example.test",
+        imap_host="imap.gmail.com",
     )
 
 
@@ -82,17 +103,42 @@ def _run(settings, model, *docs, request=True, then=None):
     return asyncio.run(main())
 
 
-def test_a_confirmation_from_the_supplier_settles_the_switch(r_settings, tmp_path):
-    doc = _eml(tmp_path, "reply-confirmed.eml")
+def test_a_confirmation_from_the_supplier_settles_the_switch(real_r_settings, tmp_path):
+    """Your mail server checked it: DKIM signed by the supplier's own domain."""
+    doc = _eml(tmp_path, "reply-confirmed.eml", auth=VOUCHED)
     model = FakeModel({**EXTRACTIONS, doc.name: _reply()})
 
     async def week_before(rt):
         return await follow_up(rt, date(2027, 1, 2))
 
-    [r], row, later = _run(r_settings, model, doc, then=week_before)
+    [r], row, later = _run(real_r_settings, model, doc, then=week_before)
     assert r.status == "done", r.reason
     assert row["status"] == "switched" and "Supplier:" in row["note"]
     assert later == [], "a confirmed switch is no longer flagged before the renewal"
+
+
+def test_in_the_sandbox_a_reply_is_only_a_file_and_settles_nothing(r_settings, tmp_path):
+    """The From: line is the supplier's and nothing else is off, but no mail server
+    vouched for it (an email in the sandbox is a file anyone can drop in): a person checks
+    it, and the switch stays open with its renewal reminder."""
+    doc = _eml(tmp_path, "reply-sandbox.eml")
+    model = FakeModel({**EXTRACTIONS, doc.name: _reply()})
+    [r], row, _ = _run(r_settings, model, doc)
+    assert r.status == "needs_human", r.reason
+    assert row["status"] == "switch_requested", "nothing settled"
+
+
+@pytest.mark.parametrize(
+    "auth",
+    [None, "dkim=pass header.d=evil.example; spf=pass smtp.mailfrom=evil.example"],
+    ids=["unsigned", "signed-by-someone-else"],
+)
+def test_a_reply_your_server_did_not_vouch_for_settles_nothing(real_r_settings, tmp_path, auth):
+    doc = _eml(tmp_path, "reply-not-vouched.eml", auth=auth)
+    model = FakeModel({**EXTRACTIONS, doc.name: _reply()})
+    [r], row, _ = _run(real_r_settings, model, doc)
+    assert r.status == "needs_human", r.reason
+    assert row["status"] == "switch_requested", "nothing settled"
 
 
 @pytest.mark.parametrize(
@@ -113,17 +159,17 @@ def test_anything_off_goes_to_the_household_and_changes_nothing(
     assert row["status"] == "switch_requested", why
 
 
-def test_a_refusal_is_recorded_and_handed_over(r_settings, tmp_path):
-    doc = _eml(tmp_path, "reply-refused.eml")
+def test_a_refusal_is_recorded_and_handed_over(real_r_settings, tmp_path):
+    doc = _eml(tmp_path, "reply-refused.eml", auth=VOUCHED)
     model = FakeModel({**EXTRACTIONS, doc.name: _reply(confirms_switch=None, refuses_switch=True)})
-    [r], row, _ = _run(r_settings, model, doc)
+    [r], row, _ = _run(real_r_settings, model, doc)
     assert r.status == "needs_human" and row["status"] == "refused"
 
 
-def test_a_reply_with_nothing_open_is_just_filed(r_settings, tmp_path):
-    doc = _eml(tmp_path, "reply-nothing-open.eml")
+def test_a_reply_with_nothing_open_is_just_filed(real_r_settings, tmp_path):
+    doc = _eml(tmp_path, "reply-nothing-open.eml", auth=VOUCHED)
     model = FakeModel({**EXTRACTIONS, doc.name: _reply()})
-    [r], _, _ = _run(r_settings, model, doc, request=False)
+    [r], _, _ = _run(real_r_settings, model, doc, request=False)
     assert r.status == "done", r.reason
 
 

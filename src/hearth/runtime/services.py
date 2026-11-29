@@ -29,7 +29,14 @@ from hearth.policy.egress import EgressPolicy, GuardedClient
 from hearth.policy.engine import PolicyEngine
 from hearth.policy.limits import Limits, PaymentGuard, RunBudget
 from hearth.runtime import db, liveness
-from hearth.runtime.control import ControlLog, control_path, kill_info, last_actions
+from hearth.runtime.control import (
+    CONTROL_FILE,
+    MISSING,
+    ControlLog,
+    control_path,
+    kill_info,
+    last_actions,
+)
 from hearth.runtime.events import Actor, EventBus
 from hearth.runtime.executor import Executor
 from hearth.runtime.killswitch import KillSwitch
@@ -160,7 +167,12 @@ class Services:
             audit_key=key,
         )
         svc.control = ControlLog(
-            control_path(settings), settings.traces_dir, key=key, anchor=svc.anchor
+            control_path(settings),
+            settings.traces_dir,
+            key=key,
+            anchor=svc.anchor,
+            recorded=lambda: svc.expected_head(CONTROL_FILE),
+            on_missing=lambda record: kill.hold(kill_info(record)),
         )
         svc.kill_effects = tripped
         approvals.on_decision = svc.log_approval
@@ -262,8 +274,8 @@ class Services:
         if self.control is None:
             return
         last = self.control.records()[-1:] if self.control.path.exists() else []
-        if last and last[0].get("type") == "kill_file_removed":
-            return  # another process already logged it
+        if last and last[0].get("type") in ("kill_file_removed", MISSING):
+            return  # another process already logged it, or the log itself was deleted
         self.control.append(
             "kill_file_removed",
             "file",

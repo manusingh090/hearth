@@ -16,7 +16,7 @@ from hearth.config import Settings, load_settings, with_fresh_mail
 from hearth.connectors.mail import FetchReport, Mailbox
 from hearth.llm import Provider, build_provider, pick_model
 from hearth.runtime import db, liveness
-from hearth.runtime.control import ControlLog, control_path
+from hearth.runtime.control import ControlLog, control_path, missing
 from hearth.runtime.services import AUDIT_HEADS, Services
 
 log = logging.getLogger(__name__)
@@ -212,7 +212,8 @@ def reset_state(settings: Settings) -> list[str]:
     person resumes, with a reason, and a reset is not a way round that. Refused too while
     another Hearth process is running: it would carry on with the deleted state."""
     in_log = ControlLog(control_path(settings), settings.traces_dir).open_kill()
-    if (settings.home / "KILL").exists() or in_log is not None:
+    gone = control_missing(settings)
+    if (settings.home / "KILL").exists() or in_log is not None or gone:
         raise SetupNeeded(
             "the kill switch is engaged: resume it with a reason first"
             ' (hearth resume --reason "...")'
@@ -247,6 +248,14 @@ def reset_state(settings: Settings) -> list[str]:
                 p.unlink()
         removed.append("inbox/ files")
     return removed
+
+
+def control_missing(settings: Settings) -> str | None:
+    """The control log was deleted or cut short since Hearth last wrote it (by the
+    database's record of it): Hearth counts that as stopped."""
+    path = control_path(settings)
+    recorded = {name: (events, head) for name, events, head in _audit_heads(settings)}
+    return missing(path, recorded.get(path.name))
 
 
 def _running(settings: Settings) -> list[dict[str, Any]]:

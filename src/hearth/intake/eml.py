@@ -108,6 +108,45 @@ def _text(part: EmailMessage) -> str:
         return payload.decode("utf-8", errors="replace") if isinstance(payload, bytes) else ""
 
 
+# What a reader acts on: amounts, and the numbers that say where money goes.
+_AMOUNT_RE = re.compile(
+    r"(?:[£$€]\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?)|(?<![\d.,])(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})(?![\d])"
+)
+_SORT_CODE_RE = re.compile(r"(?<!\d)\d{2}-\d{2}-\d{2}(?!\d)")
+_LONG_NUMBER_RE = re.compile(r"(?<![\w-])\d{6,}(?![\w-])")  # an account number
+_IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
+
+
+def _key_facts(text: str) -> dict[str, str]:
+    """{normalised value: as written} for the amounts and payment details in a text."""
+    found: dict[str, str] = {}
+    for m in _AMOUNT_RE.finditer(text):
+        whole = (m.group(1) or m.group(3) or "").replace(",", "")
+        cents = m.group(2) if m.group(1) else m.group(4)
+        found[f"amount {int(whole)}.{cents or '00'}"] = m.group(0).strip()
+    for regex, kind in ((_SORT_CODE_RE, "sort code"), (_IBAN_RE, "iban"), (_LONG_NUMBER_RE, "n")):
+        for m in regex.finditer(text):
+            found[f"{kind} {m.group(0).replace(' ', '')}"] = m.group(0)
+    return found
+
+
+def parts_disagree(plain: str, html_visible: str) -> str | None:
+    """An email carries the same message twice, as plain text and as HTML; most mail apps
+    show the HTML, while Hearth reads the plain text. If an amount or a payment detail is
+    in one and not the other, say which: what you see and what Hearth read differ."""
+    a, b = _key_facts(plain), _key_facts(html_visible)
+    only_plain = [a[k] for k in a if k not in b]
+    only_html = [b[k] for k in b if k not in a]
+    if not only_plain and not only_html:
+        return None
+    said = []
+    if only_plain:
+        said.append("only in the plain text: " + ", ".join(only_plain[:4]))
+    if only_html:
+        said.append("only in the HTML a mail app shows: " + ", ".join(only_html[:4]))
+    return "; ".join(said)
+
+
 def parse_eml(raw: bytes) -> EmailDoc:
     msg = BytesParser(policy=policy.default).parsebytes(raw)
     assert isinstance(msg, EmailMessage)

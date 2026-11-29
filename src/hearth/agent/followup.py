@@ -5,7 +5,10 @@ runs (or on demand with `hearth tick`), code looks at what is still open and act
 what is due:
 
 - a bill whose payment shows up in an imported bank export is marked paid, and any
-  approval still waiting to pay it is withdrawn, so it can never be paid twice
+  approval still waiting to pay it is withdrawn, so it can never be paid twice. The
+  payment must be exactly the bill's total, name the supplier in full and be dated from
+  the end of the billing period to the due date; one bank line pays one bill. A payment
+  that only might be the bill's goes to a person
 - a bill due within 3 days with no payment seen is flagged; an overdue one escalated
 - a claim past its follow-up date gets a chase email drafted to the insurer (sent
   only after approval) and a new follow-up date; after two chases, a person takes over
@@ -29,6 +32,7 @@ from hearth.agent.payments import carry_key, payment_key, settle
 from hearth.agent.planner import substitute
 from hearth.clock import parse_iso, utcnow
 from hearth.household import Account
+from hearth.ledger import payment_window
 from hearth.runtime.events import Actor
 from hearth.runtime.killswitch import Killed
 from hearth.runtime.run import RunContext, RunStatus, Stage
@@ -89,22 +93,57 @@ def _pounds(pence: int | None) -> str:
     return cash(money(pence / 100)) if pence is not None else "an unknown amount"
 
 
-def _words(hearth: Hearth, row: dict[str, Any]) -> list[str]:
+def _payee(hearth: Hearth, row: dict[str, Any]) -> str:
     account = hearth.household.get(row.get("account_key") or "")
-    name = account.display if account else (row.get("supplier") or "")
-    return [w for w in name.split() if len(w) > 3]
+    return account.display if account else (row.get("supplier") or "")
 
 
-def bank_payment(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | None:
-    """The bank debit that paid this bill: exactly its total, payee named, after the
-    bill's period ended."""
-    if bill.get("printed_total_pence") is None:
-        return None
-    since = bill.get("period_end") or bill.get("period_start")
-    hits = hearth.ledger.find_payment(
-        bill["printed_total_pence"], _words(hearth, bill), since=since
+def _window(bill: dict[str, Any]) -> tuple[str, str] | None:
+    def iso_or_none(raw: str | None) -> str | None:
+        day = _date(raw)
+        return day.isoformat() if day else None
+
+    return payment_window(
+        iso_or_none(bill.get("period_start")),
+        iso_or_none(bill.get("period_end")),
+        iso_or_none(bill.get("due_date")),
     )
+
+
+def _txn(row: dict[str, Any]) -> tuple[Any, ...]:
+    return (row["txn_id"], row["date"], row["amount_pence"])
+
+
+def bank_payment(
+    hearth: Hearth, bill: dict[str, Any], skip: set[tuple[Any, ...]] | None = None
+) -> dict[str, Any] | None:
+    """The bank debit that paid this bill: exactly its total, the payee named in full,
+    dated from the end of the billing period to the due date, and not another bill's
+    payment. A bill without those dates is never matched by code."""
+    window = _window(bill)
+    if bill.get("printed_total_pence") is None or not _payee(hearth, bill) or window is None:
+        return None
+    hits = hearth.ledger.find_payment(
+        bill["printed_total_pence"], _payee(hearth, bill), window, bill_id=bill["id"]
+    )
+    hits = [h for h in hits if _txn(h) not in (skip or set())]
     return hits[0] if hits else None
+
+
+def bank_payment_maybe(
+    hearth: Hearth, bill: dict[str, Any], skip: set[tuple[Any, ...]] | None = None
+) -> dict[str, Any] | None:
+    """A debit that might be this bill's payment but that code can't call it: the bill has
+    no dates to tell, or the debit came after the due date. A person decides."""
+    if bill.get("printed_total_pence") is None or not _payee(hearth, bill):
+        return None
+    window = _window(bill)
+    for r in hearth.ledger.find_payment(
+        bill["printed_total_pence"], _payee(hearth, bill), None, bill_id=bill["id"]
+    ):
+        if _txn(r) not in (skip or set()) and (window is None or (r["date"] or "") > window[1]):
+            return r
+    return None
 
 
 def bank_refund(ledger: Any, claim: dict[str, Any]) -> dict[str, Any] | None:
@@ -163,6 +202,25 @@ def _payment_to_check(hearth: Hearth, bill: dict[str, Any], now: Any) -> Any:
     return None
 
 
+def _still_wanted(hearth: Hearth, approval: Any) -> bool:
+    """Is what this (voided) approval was for still waiting? Its run ended waiting on a
+    person, not cut short (a killed or failed run's document is handled again from the
+    start, and asks again itself), and the thing itself is still undone: the bill still
+    open, the draft still unsent."""
+    run = hearth.services.runs.get(approval.run_id)
+    if run is None or run["status"] in ("running", "failed", "killed", "interrupted"):
+        return False
+    ledger = hearth.ledger
+    if approval.tool == "outbox_send":
+        draft = ledger.get("drafts", str(approval.args.get("draft_id") or ""))
+        return draft is not None and draft["status"] == "draft"
+    if approval.tool == "bank_pay_bill":
+        return any(
+            b["status"] == "due" for b in ledger.rows("bills", "run_id = ?", (approval.run_id,))
+        )
+    return bool(run["status"] in ("awaiting_approval", "needs_human"))
+
+
 def _rule_pay_item(approval: Any, bill: dict[str, Any], name: str, account: Any) -> FollowUp:
     return FollowUp(
         f"rule_pay:{approval.id}",
@@ -202,12 +260,14 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
             out.append(item)
 
     # 1. bills: paid in the bank, due soon, overdue ------------------------------------------
+    taken: set[tuple[Any, ...]] = set()  # bank lines given to a bill in this pass: once each
     for bill in ledger.rows("bills", "status = 'due'"):
         account = hearth.household.get(bill.get("account_key") or "")
         name = account.display if account else (bill.get("supplier") or "a supplier")
         amount = _pounds(bill.get("printed_total_pence"))
-        paid = bank_payment(hearth, bill)
+        paid = bank_payment(hearth, bill, taken)
         if paid is not None:
+            taken.add(_txn(paid))
             add(
                 FollowUp(
                     f"bill_paid:{bill['id']}",
@@ -230,6 +290,33 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                 )
             )
             continue
+        maybe = bank_payment_maybe(hearth, bill, taken)
+        if maybe is not None:
+            add(
+                FollowUp(
+                    f"bill_paid_maybe:{bill['id']}:{maybe['txn_id']}",
+                    "bill_paid_maybe",
+                    f"{name} bill: paid?",
+                    account,
+                    [
+                        _brief(
+                            "action_needed",
+                            "warn",
+                            f"Was this the {name} payment?",
+                            f"{amount} left the bank to {name} on {maybe['date']}, but Hearth"
+                            " can't tell it is this bill's payment ("
+                            + (
+                                "it came after the due date"
+                                if _window(bill)
+                                else "the bill gives no billing period or due date"
+                            )
+                            + "). The bill stays open: if it was, mark it paid yourself.",
+                        ),
+                        _finish("needs_human", f"{name} bill may be paid: a person checks"),
+                    ],
+                    "needs_human",
+                )
+            )
         cut_off = _payment_to_check(hearth, bill, now)
         if cut_off is not None:
             add(
@@ -265,8 +352,12 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                             "action_needed",
                             "high",
                             f"{name} bill is overdue",
-                            f"{amount} was due on {due}, and no payment has shown up in the"
-                            " bank exports Hearth has seen."
+                            f"{amount} was due on {due}, and "
+                            + (
+                                f"the only payment that might be it came on {maybe['date']}."
+                                if maybe is not None
+                                else "no payment has shown up in the bank exports Hearth has seen."
+                            )
                             + (
                                 " Your approval to pay it is still waiting in Hearth."
                                 if waiting
@@ -548,8 +639,7 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
     for approval in approvals.list("void"):
         if not (approval.decided_by or "").startswith("kill switch") or approval.digest in live:
             continue
-        run = hearth.services.runs.get(approval.run_id)
-        if run is None or run["status"] != "awaiting_approval":
+        if not _still_wanted(hearth, approval):
             continue
         live.add(approval.digest)
         add(

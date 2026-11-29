@@ -155,3 +155,44 @@ def test_reset_is_refused_while_another_hearth_is_running(settings):
     liveness.stopped(dashboard.conn, dashboard.process_id)
     dashboard.conn.close()
     assert "data/" in reset_state(settings)
+
+
+@pytest.mark.parametrize("how", ["deleted", "cut short"])
+def test_deleting_the_kill_file_and_the_control_log_is_not_a_resume(settings, how):
+    """`rm KILL control.jsonl` while nothing runs: Hearth's database remembers the log, so
+    the next Hearth stops, puts the KILL file back and says why; doctor and reset agree.
+    Only a person's resume, with a reason, carries on."""
+    svc = Services.build(settings)
+    svc.stop("first", by="human:test")
+    svc.resume("fine", by="human:test")
+    svc.stop("going on holiday", by="human:test")
+    svc.close()
+    log = control_path(settings)
+    lines = log.read_text(encoding="utf-8").splitlines(keepends=True)
+    (settings.home / "KILL").unlink()
+    if how == "deleted":
+        log.unlink()
+    else:
+        log.write_text("".join(lines[:-1]), encoding="utf-8")  # the kill cut off the end
+    with pytest.raises(SetupNeeded, match="kill switch"):
+        reset_state(settings)
+
+    again = Services.build(settings)
+    assert again.kill.engaged() and (settings.home / "KILL").exists()
+    last = again.control.records()[-1]
+    assert last["type"] == "control_log_missing" and last["data"]["recorded_records"] == 3
+    assert again.verify_trace(log).ok
+    again.resume("I deleted it by mistake", by="human:test")
+    assert not again.kill.engaged()
+    again.close()
+
+
+def test_a_running_hearth_stays_stopped_when_both_are_deleted(settings):
+    svc = Services.build(settings)
+    svc.stop("checking", by="human:test")
+    (settings.home / "KILL").unlink()
+    control_path(settings).unlink()
+    assert svc.kill.engaged(), "still stopped"
+    assert (settings.home / "KILL").exists(), "and the KILL file is back"
+    assert [r["type"] for r in svc.control.records()] == ["control_log_missing"]
+    svc.close()

@@ -11,7 +11,7 @@ from typing import Any
 
 from hearth.extract.schemas import BillFacts
 from hearth.household import Account, AccountMatch, Household, norm_ref
-from hearth.ledger import Ledger, pence
+from hearth.ledger import Ledger, payment_window, pence
 from hearth.validate.common import (
     CENT,
     Finding,
@@ -85,6 +85,7 @@ DOUBTS = {
     "invisible_characters": "invisible characters",
     "form_in_document": "a form asking for details",
     "reply_to_mismatch": "replies going to a different domain",
+    "parts_disagree": "plain-text and HTML versions that differ",
 }
 
 
@@ -247,12 +248,36 @@ def analyse_bill(
             )
         )
 
+    # Already paid? Only a bank debit of exactly this total, naming the supplier in full,
+    # dated between the end of the billing period and the due date, and not the payment of
+    # another bill. A payment that only might be this bill's goes to a person.
     paid_by: list[dict[str, Any]] = []
     if account is not None and printed is not None:
-        words = [w for w in account.display.split() if len(w) > 3]
-        # A payment only counts if it was made after the billing period ended.
-        since = facts.period_end or facts.period_start
-        paid_by = ledger.find_payment(pence(printed) or 0, words, since=since)
+        window = payment_window(
+            start.isoformat() if start else None,
+            end.isoformat() if end else None,
+            due.isoformat() if due else None,
+        )
+        found = ledger.find_payment(pence(printed) or 0, account.display, None)
+        paid_by = [r for r in found if window and window[0] <= (r["date"] or "") <= window[1]]
+        unsure = [r for r in found if r not in paid_by and (not window or r["date"] > window[1])]
+        if unsure and not paid_by:
+            needs_person = True
+            first = unsure[0]
+            findings.append(
+                Finding(
+                    "bank_payment_unsure",
+                    "warn",
+                    f"a {cash(printed)} payment to {account.display} on {first['date']} may be"
+                    " this bill, but "
+                    + (
+                        "the bill's dates don't say which payment is its"
+                        if not window
+                        else "it was made after the due date"
+                    )
+                    + ": a person decides",
+                )
+            )
 
     # The same bill again (a reminder copy, a re-sent email): look it up in the ledger
     # (from another document) and in payment approvals. By its bill reference when it has

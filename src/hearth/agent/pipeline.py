@@ -292,17 +292,23 @@ class DocumentPipeline:
             save_provenance(cast("Hearth", self), ctx.run_id, origin)
             ctx.emit("provenance_checked", Actor.CODE, **origin.to_dict())
             # A supplier's reply settles a switch (and stops its renewal reminder) only if
-            # its origin checked out: in real and trial mode that includes your mail
-            # server's authentication, so a spoofed From: can't close the matter.
-            if isinstance(analysis, ReplyAnalysis) and not origin.ok:
+            # your own mail server vouched for where it came from (real and trial mode:
+            # DKIM signed by the supplier's domain). A From: line is only a claim: in the
+            # sandbox, where an email is a file in the inbox, a reply always goes to you.
+            # (A household file, a letter you scanned yourself, is yours: it is vouched for.)
+            vouched = origin.authenticated or (origin.ok and origin.source == "household file")
+            if isinstance(analysis, ReplyAnalysis) and not vouched:
+                why = (
+                    "; ".join(origin.reasons)
+                    if origin.reasons
+                    else "no mail server checked it: in the sandbox an email is only a file"
+                )
                 analysis.action = "review"
                 analysis.findings.append(
                     Finding(
                         "origin_not_certain",
                         "error",
-                        "where this reply came from is not certain ("
-                        + "; ".join(origin.reasons)
-                        + "): a person checks it",
+                        f"where this reply came from is not certain ({why}): a person checks it",
                     )
                 )
         if hasattr(analysis, "findings"):

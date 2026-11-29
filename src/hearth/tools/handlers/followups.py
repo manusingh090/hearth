@@ -34,6 +34,8 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
         paid = bank_payment(env.hearth, bill) if env.hearth else None
         if paid is None:
             raise ToolError("no matching payment in the imported bank exports")
+        if not ledger.use_payment(paid, a.bill_id):  # one bank debit pays one bill
+            raise ToolError(f"bank payment {paid['txn_id']} already paid another bill")
         ledger.update(
             "bills",
             a.bill_id,

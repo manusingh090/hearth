@@ -91,6 +91,8 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
             note=a.note.strip()[:400],
         )
         ctx.artifacts["bill_record"] = row_id
+        if a.status == "paid" and analysis.paid_by:  # that bank debit now pays this bill only
+            ledger.use_payment(analysis.paid_by[0], row_id)
         return {"bill_id": row_id, "status": a.status}
 
     async def ledger_settle_switch(ctx: RunContext, a: SettleIn) -> dict[str, Any]:

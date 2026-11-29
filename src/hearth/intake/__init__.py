@@ -16,7 +16,7 @@ from hearth.intake.calendar import check_calendar
 from hearth.intake.csvparse import parse_csv
 from hearth.intake.decode import decode_bytes
 from hearth.intake.detect import scan_instructions
-from hearth.intake.eml import EmailDoc, parse_eml
+from hearth.intake.eml import EmailDoc, parse_eml, parts_disagree
 from hearth.intake.html import parse_html
 from hearth.intake.pdf import pdf_text
 from hearth.intake.sensitive import find_in_text, find_in_transcript
@@ -105,6 +105,18 @@ def ingest(path: Path) -> IntakeResult:
         parsed, visible = doc, _email_visible(doc)
         if doc.html is not None:
             hidden += doc.html.hidden
+        if doc.text_plain is not None and doc.html is not None:
+            differ = parts_disagree(doc.text_plain, doc.html.visible_text)
+            if differ:
+                flags.append(
+                    Flag(
+                        "parts_disagree",
+                        "the email's plain-text and HTML versions differ (" + differ + "):"
+                        " what a mail app shows is not what Hearth read",
+                        Severity.HIGH,
+                        "body",
+                    )
+                )
         for cal in doc.calendar:
             flags += check_calendar(cal, doc.text_plain or visible)
         for name, payload in doc.pdfs:

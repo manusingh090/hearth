@@ -27,6 +27,7 @@ DOUBT_FLAGS = {
     "invisible_characters": "invisible characters",
     "form_in_document": "a form asking for details",
     "reply_to_mismatch": "replies would go to a different domain",
+    "parts_disagree": "its plain-text and HTML versions differ",
 }
 
 

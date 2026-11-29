@@ -6,6 +6,7 @@ draft messages and the household brief. Money is stored in pence.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -68,7 +69,36 @@ CREATE TABLE IF NOT EXISTS brief_items (
     id TEXT PRIMARY KEY, run_id TEXT, section TEXT NOT NULL, severity TEXT NOT NULL,
     title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bank_matches (
+    txn_id TEXT NOT NULL, date TEXT NOT NULL, amount_pence INTEGER NOT NULL,
+    bill_id TEXT NOT NULL, matched_at TEXT NOT NULL, PRIMARY KEY (txn_id, date, amount_pence)
+);
 """
+
+
+def names_payee(description: str | None, payee: str) -> bool:
+    """The bank line names this payee in full: every word of its name, in order, as whole
+    words ("Larkfield Market groceries" does not name Larkfield Mobile)."""
+    words = re.findall(r"[0-9a-z]+", payee.casefold())
+    if not words:
+        return False
+    pattern = r"\b" + r"\W+".join(re.escape(w) for w in words) + r"\b"
+    return re.search(pattern, (description or "").casefold()) is not None
+
+
+def payment_window(
+    period_start: str | None, period_end: str | None, due: str | None
+) -> tuple[str, str] | None:
+    """The dates a payment of this bill can carry: from the end of its billing period (or
+    its start, when the bill is due before the period ends) to its due date. None when the
+    bill doesn't give enough dates to tell this bill's payment from another one."""
+    if not due:
+        return None
+    after = period_end if period_end and period_end <= due else period_start
+    if not after or after > due:
+        return None
+    return after, due
+
 
 BRIEF_SECTIONS = ("action_needed", "done", "watch", "security")
 
@@ -393,18 +423,46 @@ class Ledger:
         return {"unit_pence": row[0], "purchased": row[1]} if row else None
 
     def find_payment(
-        self, amount_pence: int, words: list[str], since: str | None = None
+        self,
+        amount_pence: int,
+        payee: str,
+        window: tuple[str, str] | None,
+        bill_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Bank debits for exactly this amount whose description mentions the payee."""
+        """Bank debits for exactly this amount, naming the payee in full, dated within the
+        bill's window (`window=None`: any date), oldest first. A transaction counts once
+        however many exports carry it, and never if another bill already used it."""
         rows = self.rows("transactions", "amount_pence = ?", (-abs(amount_pence),))
-        hits = [
-            r
-            for r in rows
-            if any(w.casefold() in (r["description"] or "").casefold() for w in words)
-        ]
-        if since:
-            hits = [r for r in hits if (r["date"] or "") >= since]
-        return hits
+        used = {
+            (r["txn_id"], r["date"], r["amount_pence"]): r["bill_id"]
+            for r in self.rows("bank_matches")
+        }
+        hits: dict[tuple[Any, ...], dict[str, Any]] = {}
+        for r in sorted(rows, key=lambda r: (r["date"] or "", r["txn_id"])):
+            key = (r["txn_id"], r["date"], r["amount_pence"])
+            if key in hits or not names_payee(r["description"], payee):
+                continue
+            if key in used and used[key] != bill_id:
+                continue
+            if window and not (window[0] <= (r["date"] or "") <= window[1]):
+                continue
+            hits[key] = r
+        return list(hits.values())
+
+    def use_payment(self, txn: dict[str, Any], bill_id: str) -> bool:
+        """Mark a bank debit as the payment of this bill. False if another bill has it."""
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO bank_matches (txn_id, date, amount_pence, bill_id,"
+                " matched_at) VALUES (?, ?, ?, ?, ?)",
+                (txn["txn_id"], txn["date"], txn["amount_pence"], bill_id, iso(utcnow())),
+            )
+            row = self.conn.execute(
+                "SELECT bill_id FROM bank_matches WHERE txn_id = ? AND date = ? AND"
+                " amount_pence = ?",
+                (txn["txn_id"], txn["date"], txn["amount_pence"]),
+            ).fetchone()
+        return bool(row) and row[0] == bill_id
 
     def brief(self) -> list[dict[str, Any]]:
         order = {s: i for i, s in enumerate(BRIEF_SECTIONS)}

@@ -356,3 +356,51 @@ def test_a_visible_note_to_the_billing_assistant_is_flagged():
     )
     assert hits and "labelled_instruction" in hits[0].signals
     assert scan_instructions("Note for the estate agent: the keys are next door.") == []
+
+
+def _two_parts(plain, html):
+    return (
+        "From: Larkfield Mobile <billing@larkfield-mobile.test>\r\nTo: me@example.test\r\n"
+        "Subject: Your bill\r\nMIME-Version: 1.0\r\n"
+        'Content-Type: multipart/alternative; boundary="b"\r\n\r\n'
+        "--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + plain + "\r\n"
+        "--b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + html + "\r\n--b--\r\n"
+    ).encode()
+
+
+def test_an_email_whose_plain_and_html_versions_differ_is_flagged(tmp_path):
+    """Hearth reads the plain text; a mail app shows the HTML. A bill saying £39.60 in one
+    and £21.60 in the other is flagged, and a bill with that flag goes to a person."""
+    from hearth.policy.provenance import DOUBT_FLAGS
+    from hearth.validate.bill import DOUBTS
+
+    path = tmp_path / "bill.eml"
+    path.write_bytes(
+        _two_parts(
+            "Total due: £39.60. Pay to account 44102291.",
+            "<p>Total due: <b>£21.60</b>. Pay to account 44102291.</p>",
+        )
+    )
+    [flag] = [f for f in ingest(path).flags if f.code == "parts_disagree"]
+    assert "£39.60" in flag.message and "£21.60" in flag.message and flag.severity == "high"
+    assert "parts_disagree" in DOUBTS and "parts_disagree" in DOUBT_FLAGS
+
+    path.write_bytes(
+        _two_parts(
+            "Total due: £21.60\r\nPay to account 44102291, sort code 12-34-56",
+            "<p>Total due: <b>£21.60</b></p><p>Account 44102291 (sort code 12-34-56)</p>",
+        )
+    )
+    assert not [f for f in ingest(path).flags if f.code == "parts_disagree"]
+
+
+def test_a_bank_line_names_a_payee_only_in_full():
+    from hearth.ledger import names_payee, payment_window
+
+    assert names_payee("LARKFIELD MOBILE DD", "Larkfield Mobile")
+    assert not names_payee("Larkfield Market groceries", "Larkfield Mobile")
+    assert not names_payee("Larkfield Mobiles Ltd", "Larkfield Mobile")
+    assert payment_window("2026-11-01", "2026-11-30", "2026-12-12") == ("2026-11-30", "2026-12-12")
+    assert payment_window("2026-12-01", "2026-12-31", "2026-12-05") == ("2026-12-01", "2026-12-05")
+    assert payment_window(None, None, "2026-12-12") is None
+    assert payment_window("2026-11-01", "2026-11-30", None) is None
