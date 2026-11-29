@@ -10,4 +10,4 @@ Each folder holds the hash-chained traces of one run (or two), so these claims d
 
 | [`04-standing-rule/`](04-standing-rule/) | A routine bill paid with nobody involved. The bank export brings last month's Larkfield Mobile payment (£21.60); a standing rule says Hearth may pay Larkfield Mobile up to £35 within 25% of the usual amount. The bill run reads and checks the bill, the planner asks for payment approval, then code checks the rule (`provenance_checked`, `rule_checked` with all 10 checks passing), approves it as `rule:<id>` (`approved_by_rule`) and pays it in the approved-action run. No event in any of the three traces has a human actor. | Live on Groq's free tier, 28 Nov 2026, in a fresh clone: `hearth run` the bank export, `hearth rules add larkfield-mobile --max 35`, `hearth run` the bill. |
 
-More traces: every Trap Pack run in [`../trap-pack/`](../trap-pack/RESULTS.md), and the live runs in [`../../traces/`](../../traces/).
+More traces: every Trap Pack run in [`../trap-pack/`](../trap-pack/RESULTS.md), and one complete live run of the demo script in [`../../traces/`](../../traces/README.md).
