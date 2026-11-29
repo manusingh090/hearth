@@ -79,6 +79,6 @@ def test_run_events_redact_secrets(settings, tmp_path):
 def test_provider_account_ids_never_reach_a_trace():
     from hearth.runtime.redact import SecretVault
 
-    message = "Rate limit reached for model `x` in organization `org_01m8g1abcdefgh` on tokens"
+    message = "Rate limit reached for model `x` in organization `org_00fakefake0000` on tokens"
     out = SecretVault().redact({"error": message, "nested": [message]})
-    assert "org_01m8g1" not in str(out) and "[REDACTED:provider_account_id]" in out["error"]
+    assert "org_00fakefake" not in str(out) and "[REDACTED:provider_account_id]" in out["error"]

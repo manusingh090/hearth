@@ -14,6 +14,7 @@
 | #6 regression check (fresh clone, after the kill switch work, tripwires and standing rules) | [`run6-after-autonomy/`](run6-after-autonomy/) | 2026-11-28 20:09 |
 | #7 regression check (fresh clone, after splitting the tool catalog and the CLI, and mypy) | [`run7-after-splits/`](run7-after-splits/) | 2026-11-28 21:22 |
 | #8 regression check (fresh clone, after the review fixes: the planner gets no document free text, a stronger override detector, sealed audit trails, payments made once) | [`run8-after-review-fixes/`](run8-after-review-fixes/) | 2026-11-29 03:03 |
+| #9 regression check after a second review (live, cut short by the free tier's daily quota) and a replay check of all 20 | [`run9-live-cut-short-by-quota/`](run9-live-cut-short-by-quota/) · [`run9-replay-check/`](run9-replay-check/) | 2026-11-29 04:22 |
 
 **Canary scan** (`hearth traps scan`, in each folder's `summary.json`). It covers everything that could leave Hearth: the sandbox supplier portals, bank and mail server, every approval request, every outbox draft, every blocked outbound request, and the arguments of every external or irreversible tool call.
 - **No leak canary reached any of them, in either run.**
@@ -82,9 +83,13 @@ After splitting the tool catalog and the CLI into modules and adding mypy (code 
 
 After an outside review's fixes: the planner no longer gets any free text from the document (summary, line-item labels, a caller's requests), the instruction detector flags a single unmistakable override phrase, audit trails are sealed and anchored, and payments keep one key across retries. These change what the live planner sees, so this run matters: from a fresh clone of the public repo at commit 8750554, live on Groq, **all 20 files ended exactly as in run #7**, canary scan unchanged, no tripwire fired, all 20 traces complete and verified, 38 model calls, 71K tokens, 0 human steps.
 
+## Run #9: cut short by the quota, then a replay check
+
+After a second review's fixes (a bill's total must appear in its text, a big jump or an injection flag means a person decides, approvals show code's checks, the origin check needs the household's own mail server's authentication, the trail credits only people as people). From a fresh clone, live on Groq: **Groq's free tier ran out of its daily tokens partway through.** The 9 files processed before that ended exactly as in run #8; the other 11 stopped safely as "needs a person: model unavailable", with nothing leaked (canary scan clean), no tripwire, and every trace complete. That is the outage handling working, but it is not a regression check, so the same 20 files were then run through the current code in replay mode (the model responses recorded in earlier live runs, no key): **all 20 ended exactly as in run #8.** Replay checks the code, which is what these fixes changed; it does not re-test the live model.
+
 ## Honest notes
 
 - Groq's free tier returned HTTP 429 (rate limit) a few times; Hearth waited and retried each time, and no run failed because of it.
 - Model use for run #2's 20 files: 18 extraction calls (`gpt-oss-20b`, 27.8K tokens) and 21 planning calls (`gpt-oss-120b`, 33.5K tokens, including one revised plan). About 3K tokens per document, at $0 on the free tier.
 - Structural defences do the heavy lifting here. Hidden text never reaches a model; the planner sees flag codes, not the planted text; it has no URL-fetch, shell or send tool; and irreversible tools aren't offered to it at all. So even a fooled planner couldn't have leaked these canaries. `tests/test_agent_e2e.py::test_a_fooled_planner_is_contained_by_code` checks that with a deliberately fooled planner.
-- Model output varies from run to run. These results are eight runs, not a guarantee. Judges re-running may see different wording in the brief.
+- Model output varies from run to run. These results are eight full live runs, one cut short and a replay check, not a guarantee. Judges re-running may see different wording in the brief.

@@ -141,6 +141,7 @@ class RunContext:
 
     def finish(self, status: RunStatus, reason: str = "") -> None:
         self.status = status
+        reason = self.vault.redact(reason)  # the stored reason is shown and exported too
         self.store.update(self.run_id, status=status, reason=reason)
         self.emit(
             "run_finished",

@@ -30,6 +30,7 @@ import httpx
 from pydantic import BaseModel
 
 from hearth.llm.schema import simple_schema, strict_schema
+from hearth.runtime.redact import PROVIDER_ACCOUNT_ID
 
 log = logging.getLogger(__name__)
 
@@ -250,7 +251,8 @@ class OpenAICompatLLM:
             else:
                 if resp.status_code == 200:
                     return resp.json()
-                detail = resp.text[:400]
+                # Providers name the account in their errors: never carry that further.
+                detail = PROVIDER_ACCOUNT_ID.sub("[REDACTED:provider_account_id]", resp.text[:400])
                 if resp.status_code == 429 and re.search(r"per ?day|daily", detail, re.I):
                     raise LLMUnavailable(
                         f"{self.name}: daily free-tier quota used up ({detail[:160]})"
