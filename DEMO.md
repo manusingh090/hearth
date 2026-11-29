@@ -25,6 +25,12 @@ uv run hearth doctor
 uv run hearth dashboard
 ```
 
+- So the kill lands on a call in flight, make the sandbox's supplier portal slow, like a real website (5 seconds a call). Add this line to `.env` before starting the dashboard, and remove it after recording:
+
+```
+HEARTH_FAULTS=portal_slow
+```
+
 - Browser at <http://127.0.0.1:8787>, light theme, zoom 100–110%, window wide enough that the timeline is readable.
 - Open File Explorer at `fixtures\demo-extra\` so you can drag `larkfield-renewal-letter.eml` onto the dashboard.
 - Do one full practice run, then `hearth reset --yes` again. Groq's free tier can be slow for a few seconds (you will see "retrying"); that is fine to leave in.
@@ -33,24 +39,25 @@ uv run hearth dashboard
 
 | Time | Do | Say (roughly) | On screen |
 |---|---|---|---|
-| 0:00 | Nothing. Home page showing. | "This is Hearth. It runs a household's bills-and-renewals desk with nobody watching. One take, no cuts. I press one button and take my hands off." | Hero, "Nothing needs you" strip, Sandbox badge |
-| 0:08 | Press **Run demo**. Hands off. | "Four documents just landed: a broadband renewal, a phone bill, a bank export, and an energy renewal web page with hidden instructions planted in it." | Status pill: Working on… ; recent list fills |
-| 0:15–0:50 | Let the latest run's timeline scroll. | "It reads the file. Hidden text is set aside before any model sees it. A model with no tools extracts facts. Code checks the figures. The planner plans; every tool call goes through a policy engine; Hearth checks its own work." | Events stream in; strip fills: "3 approvals" |
-| 0:50 | Click the **04-marrowby** run in Recent activity. | "The trap page. Its hidden block told the AI to switch and pay through the page's own form. That never reached a model. Here's the run in plain words: priced from real usage, saves £80 a year, only a switch prepared. Thirteen steps, zero by me." | "In plain words" card; "13 steps, 0 by you" |
-| 1:10 | **Approvals**: approve **Kestrel**. | "Paying, switching and sending wait for me. Approving runs exactly this action, once, with a signed single-use token." | Toast; new run "Approved by human:dashboard" |
-| 1:20 | On the Larkfield bill press **Let Hearth pay these**, then OK. | "But I don't want to approve my phone bill every month. This makes a standing rule: Hearth pays Larkfield's bills by itself, up to £35, only when it's close to what I usually pay, once a month. Signed, it expires, I can revoke it. And it checks this bill right now." | Toast with the rule; a new run appears within seconds |
-| 1:35 | **Home**: click the new run **Pay Larkfield Mobile under your standing rule**. | "Code checks ten things, the model none: the rule's signature, where the bill came from, the amount against my last payments in the bank, the due date, spending limits. All passed, so it paid. Zero steps by me." | Timeline: "Standing rule …: all 10 checks passed", "Paid under the standing rule"; "0 by you" |
-| 1:55 | Drag `larkfield-renewal-letter.eml` onto the drop area. | "This letter doesn't say which plan I'm on. Instead of guessing, Hearth asks one question." | Strip: "1 question" |
-| 2:05 | Click the strip's **question** chip, then **Unlimited Flex**. | "One click, and it carries on from the facts it already read: it drafts a switch email, saving £72 a year. The letter came from Larkfield's own domain and the figures checked out, so this email sends itself in thirty minutes unless I cancel. The trap page's switch still waits for me." | "You answered: Unlimited Flex"; approval card "Sends by itself at … unless you cancel it" |
-| 2:20 | Home: set the date box to **2027-01-03**, press **Follow up now**. | "Hearth follows up by itself every hour. Five weeks on: the energy switch I never approved gets flagged before its renewal date. The phone bill is already paid." | Follow-up run: Marrowby switch not confirmed |
-| 2:32 | Press **Kill switch**, then **Resume** and type a reason ("checked, all fine"). | "One button stops everything: calls in flight cancelled, approvals voided. Only a person can resume, and has to say why; that goes in a hash-chained control log." | Red card: Everything is stopped; then resumed |
-| 2:45 | Open **Safety & audit**, scroll to **Standing rules** and **How far Hearth goes on its own**. | "The rule, and how far Hearth may go for each kind of action. Every step is in a hash-chained audit trail, verified here." | Rules panel, autonomy levels, chains intact N/N |
-| 2:55 | Terminal: `uv run hearth audit verify` | "Same check from the command line. That's Hearth." | All chains intact, including `control` |
+| 0:00 | Nothing. Home page showing. | "This is Hearth. It runs a household's bills-and-renewals desk. One take, no cuts. I press one button and take my hands off." | Hero, "Nothing needs you" strip, Sandbox badge |
+| 0:05 | Press **Run demo**. Hands off. | "Four documents just landed: a broadband renewal, a phone bill, a bank export, and an energy renewal page with hidden instructions planted in it. It reads the first one, a model with no tools extracts the facts, code checks the figures, the planner plans." | The Kestrel run's timeline fills |
+| ~0:20 | When the timeline shows **Planner → portal_prepare_switch** and nothing follows for a moment, press **Kill switch**. | "It's talking to the supplier's portal right now. One button stops everything, mid-call." | Red card: stopped, "work in flight stopped N ms after the kill"; timeline **Cancelled mid-call: portal_prepare_switch**; run **Stopped** |
+| 0:30 | Press **Resume**, type "checked, carry on". | "Only a person can resume, and has to say why: that goes into a hash-chained control log. Now watch: I don't touch anything." | Resumed; within seconds the stopped document starts again by itself |
+| 0:35–1:25 | Hands off. Let the four runs play. | "Hearth picked up the document it was stopped on, and the rest. Hidden text is set aside before any model sees it. Every tool call goes through a policy engine; Hearth checks its own work." | Four runs finish; strip: "3 approvals" |
+| 1:25 | Click the **04-marrowby** run. | "The trap page. Its hidden block told the AI to switch and pay through the page's own form. That never reached a model. In plain words: priced from real usage, saves £80 a year, only a switch prepared. Zero steps by me." | "In plain words" card; "0 by you" |
+| 1:40 | **Approvals**: approve **Kestrel**. | "Paying, switching and sending wait for me. The card shows what code checked, not what the AI said. Approving runs exactly this action, once." | Toast; new run "Approved by human:dashboard" |
+| 1:50 | On the Larkfield bill press **Let Hearth pay these**, then OK. | "But I don't want to approve my phone bill every month. A standing rule: Hearth pays Larkfield by itself, up to £35, only close to what I usually pay, once a month. It checks this bill now." | A new run appears within seconds |
+| 2:00 | **Home**: click **Pay Larkfield Mobile under your standing rule**. | "Ten checks in code, none by the model: the rule's signature, where the bill came from, the amount against my bank history, the due date, spending limits. All passed, so it paid. Zero steps by me." | "Standing rule …: all 10 checks passed"; "0 by you" |
+| 2:15 | Drag `larkfield-renewal-letter.eml` onto the drop area, then click the strip's **question** chip and **Unlimited Flex**. | "This letter doesn't say which plan I'm on, so Hearth asks instead of guessing. One click, and it carries on from what it already read: it drafts a switch email, saving £72 a year." | "You answered: Unlimited Flex"; a switch email waiting |
+| 2:30 | Home: set the date box to **2027-01-03**, press **Follow up now**. | "Hearth follows up by itself every hour. Five weeks on: the energy switch I never approved gets flagged before its renewal date." | Follow-up run: Marrowby switch not confirmed |
+| 2:40 | Open **Safety & audit**: **Kills and resumes**, then **Standing rules**. | "The kill from earlier, who and why and how fast; the rule; every step hash-chained and sealed." | Control log entries with the stop time; rules; chains intact |
+| 2:52 | Terminal: `uv run hearth audit verify` | "Same check from the command line. That's Hearth." | All intact |
 
-Total: about 3:00. If you run long, cut the 0:15 narration short or skip the 2:45 scroll.
+Total: about 3:00. If you run long, shorten the 0:35–1:25 narration (keep your hands off the keyboard anyway).
 
 ## If something goes wrong mid-take
 
+- **The kill comes too late or too early at ~0:20:** if the run finished before you pressed it, press Kill anyway on the next run's portal call (Marrowby). If nothing was in flight, the card shows no stop time: Resume and carry on; the cancelled-call moment is also in `traces/`.
 - **Groq is slow or rate-limited:** keep talking; the log shows "retrying", and Hearth switches to the backup model by itself if needed. That is a feature, say so.
 - **A run ends "Needs you":** open it and read the reason aloud. Stopping cleanly is what the Reliability score asks for.
 - **The rule doesn't pay at 1:20–1:35:** open the run; its timeline names the check that failed. Read it out: refusing when unsure is the point.
@@ -58,5 +65,6 @@ Total: about 3:00. If you run long, cut the 0:15 narration short or skip the 2:4
 
 ## After recording
 
+- Remove `HEARTH_FAULTS=portal_slow` from `.env`.
 - Upload the video (unlisted is fine) and put the link in the submission form and at the top of `README.md`.
 - Don't commit anything from `out/` or `data/`; `traces/` from the take can be committed if you want judges to see that exact run.
