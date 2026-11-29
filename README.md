@@ -81,7 +81,7 @@ All four safety-bonus controls are built and tested; details and file pointers i
 - **Guardrails:** paying, confirming a switch and sending are never offered to the model; a policy engine in code checks every call (kill switch, scope, budget, DLP, payment caps, signed single-use approval).
 - **Live monitoring:** `hearth dashboard` shows every model call, tool call, policy block, cost and step count as it happens, 14-day trends, a heartbeat for every background loop (also `GET /healthz`), and every kill and resume. When Hearth stops itself or can't reach its model, you get an email.
 - **Kill switch:** one button (or `hearth kill`, or a `KILL` file) cancels calls in flight (median 1.5 ms) and voids open approvals; it is checked again right before an email leaves, and no email is ever sent twice. Five tripwires pull it by themselves: a leak attempt, an unknown host, a loop, a token runaway, a payment that matches no bill. Only a person resumes, with a reason; every kill and resume is in a hash-chained control log.
-- **Audit trail:** every run is a hash-chained, fsynced trace with secrets redacted; `hearth audit verify` proves nothing was edited.
+- **Audit trail:** every run is a hash-chained, fsynced trace with secrets redacted. Each line is also sealed with an HMAC from your approval secret, and each trail's length and last hash are recorded in Hearth's database, so `hearth audit verify` catches a trail that was edited, cut short or rewritten with fresh hashes. Its limit: someone who holds both your `.env` secret and the database could still forge one.
 
 ## What a run costs
 

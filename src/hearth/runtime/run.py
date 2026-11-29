@@ -12,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from hearth.audit.chain import AuditWriter
+from hearth.audit.chain import Anchor, AuditWriter
 from hearth.clock import Clock, iso, utcnow
 from hearth.jsonutil import to_jsonable
 from hearth.policy.limits import RunBudget
@@ -97,10 +97,12 @@ class RunContext:
         budget: RunBudget,
         scope: frozenset[str],
         now: Clock = utcnow,
+        audit_key: bytes | None = None,
+        anchor: Anchor | None = None,
     ):
         self.run_id = run_id
         self.trace_path = Path(traces_dir) / f"{run_id}.jsonl"
-        self.audit = AuditWriter(self.trace_path)
+        self.audit = AuditWriter(self.trace_path, key=audit_key, anchor=anchor)
         self.store = store
         self.bus = bus
         self.vault = vault

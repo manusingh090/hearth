@@ -52,7 +52,7 @@ from hearth.app import (
     stage_demo,
     sweep_interrupted,
 )
-from hearth.audit.chain import read_events, verify_file
+from hearth.audit.chain import read_events
 from hearth.clock import iso, utcnow
 from hearth.config import Settings
 from hearth.connectors.mail import MailError
@@ -446,7 +446,7 @@ def create_dashboard(
             r["cost_usd"] = 0.0
             if not path.exists():
                 continue
-            chains_ok += 1 if verify_file(path).ok else 0
+            chains_ok += 1 if svc.verify_trace(path).ok else 0
             r["steps"] = r["human"] = 0
             for e in read_events(path):
                 t, d = e["type"], e.get("data", {})
@@ -556,11 +556,17 @@ def create_dashboard(
         path = settings.traces_dir / f"{run_id}.jsonl"
         if not path.exists():
             raise HTTPException(404, "no such run")
-        report = verify_file(path)
+        report = rt["runtime"].services.verify_trace(path)
         return {
             "run": rt["runtime"].services.runs.get(run_id),
             "events": read_events(path),
-            "chain": {"ok": report.ok, "events": report.events, "error": report.error},
+            "chain": {
+                "ok": report.ok,
+                "events": report.events,
+                "error": report.error,
+                "seal": report.seal,
+                "anchored": report.anchored,
+            },
         }
 
     @app.get("/api/stream")
@@ -608,7 +614,7 @@ def create_dashboard(
         path = control_path(settings)
         if not path.exists():
             return {"ok": True, "events": []}
-        check = verify_file(path)
+        check = rt["runtime"].services.verify_trace(path)
         events = []
         for e in reversed(read_events(path)[-30:]):
             d = e.get("data", {})

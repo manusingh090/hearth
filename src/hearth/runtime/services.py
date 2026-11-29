@@ -5,11 +5,12 @@ from __future__ import annotations
 import sqlite3
 import tomllib
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from hearth.audit.chain import VerifyReport, audit_key, verify_file
 from hearth.clock import Clock, iso, new_id, utcnow
 from hearth.config import Settings
 from hearth.policy.approvals import ApprovalStore
@@ -26,6 +27,12 @@ from hearth.runtime.redact import SecretVault
 from hearth.runtime.run import RunContext, RunStore
 from hearth.runtime.tripwires import TripwireConfig, Tripwires
 from hearth.tools.base import ToolSpec
+
+AUDIT_HEADS = """
+CREATE TABLE IF NOT EXISTS audit_heads (
+    name TEXT PRIMARY KEY, events INTEGER NOT NULL, head TEXT NOT NULL
+);
+"""
 
 
 def active_rules(conn: sqlite3.Connection) -> list[str]:
@@ -68,6 +75,7 @@ class Services:
     tripwires: Tripwires | None = None
     autonomy: Autonomy | None = None
     process_id: str | None = None
+    audit_key: bytes | None = None  # seals every trail line (audit/chain.py)
 
     @classmethod
     def build(
@@ -109,6 +117,8 @@ class Services:
         payments = PaymentGuard(conn, limits)
         policy = PolicyEngine(approvals, payments, now=now)
         process_id = liveness.new_process_id()
+        key = audit_key(settings.approval_secret)
+        conn.executescript(AUDIT_HEADS)
         kill = KillSwitch(settings.home)
         kill.on_trip(lambda info: approvals.void_open(f"kill switch: {info.get('reason', '')}"))
         kill.on_trip(lambda info: suspend_rules(conn, f"kill:{info.get('by', 'unknown')}", now()))
@@ -126,8 +136,11 @@ class Services:
             runs=RunStore(conn, now=now, process_id=process_id),
             executor=Executor(tools, policy),
             now=now,
-            control=ControlLog(control_path(settings), settings.traces_dir),
             process_id=process_id,
+            audit_key=key,
+        )
+        svc.control = ControlLog(
+            control_path(settings), settings.traces_dir, key=key, anchor=svc.anchor
         )
         svc.tripwires = Tripwires(wires, conn, svc.stop)
         svc.autonomy = Autonomy.load(settings.config_dir / "autonomy.toml")
@@ -167,8 +180,52 @@ class Services:
     def sweep(self) -> list[dict[str, Any]]:
         """Close the runs of Hearth processes that died mid-run (runtime/liveness.py)."""
         return liveness.sweep(
-            self.conn, self.settings.traces_dir, self.process_id, self.limits.max_seconds
+            self.conn,
+            self.settings.traces_dir,
+            self.process_id,
+            self.limits.max_seconds,
+            key=self.audit_key,
+            anchor=self.anchor,
         )
+
+    # --- the audit trail's anchors, and checking a trail ------------------------------
+
+    def anchor(self, name: str, events: int, head: str) -> None:
+        """Record a trail's event count and last hash (called after every line)."""
+        self.conn.execute(
+            "INSERT INTO audit_heads (name, events, head) VALUES (?, ?, ?)"
+            " ON CONFLICT(name) DO UPDATE SET events = excluded.events, head = excluded.head",
+            (name, events, head),
+        )
+
+    def expected_head(self, name: str) -> tuple[int, str] | None:
+        row = self.conn.execute(
+            "SELECT events, head FROM audit_heads WHERE name = ?", (name,)
+        ).fetchone()
+        return (int(row[0]), str(row[1])) if row else None
+
+    def verify_trace(self, path: Path) -> VerifyReport:
+        """Check a trail as fully as this Hearth can: chain, seal, anchor and ending for
+        its own trails; chain and ending for anyone else's (the seal key is theirs)."""
+        path = Path(path)
+        is_run = path.name.startswith("run_")
+        own_dirs = {
+            self.settings.traces_dir.resolve(),
+            control_path(self.settings).parent.resolve(),
+        }
+        if path.resolve().parent not in own_dirs:
+            return verify_file(path, require_end=is_run)
+        require_end = False
+        if is_run:
+            row = self.runs.get(path.stem)
+            require_end = row is None or row["status"] != "running"
+        expected = self.expected_head(path.name)
+        report = verify_file(path, key=self.audit_key, expected=expected, require_end=require_end)
+        if report.ok and report.seal == "verified" and expected is None:
+            return replace(
+                report, ok=False, error="sealed by this Hearth, but missing from its database"
+            )
+        return report
 
     def resume(self, reason: str, by: str) -> bool:
         """Clear the kill switch. Only a person does this, and must say why."""
@@ -213,6 +270,8 @@ class Services:
             budget=RunBudget(self.limits),
             scope=frozenset(scope),
             now=self.now,
+            audit_key=self.audit_key,
+            anchor=self.anchor,
         )
         ctx.emit(
             "run_started",

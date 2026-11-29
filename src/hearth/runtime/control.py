@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from hearth.audit.chain import AuditWriter, read_events
+from hearth.audit.chain import Anchor, AuditWriter, read_events
 from hearth.clock import iso, utcnow
 
 CONTROL_FILE = "control.jsonl"
@@ -53,14 +53,22 @@ def last_actions(traces_dir: Path, limit: int = 10) -> list[dict[str, Any]]:
 
 
 class ControlLog:
-    def __init__(self, path: Path, traces_dir: Path):
+    def __init__(
+        self,
+        path: Path,
+        traces_dir: Path,
+        key: bytes | None = None,
+        anchor: Anchor | None = None,
+    ):
         self.path = Path(path)
         self.traces_dir = Path(traces_dir)
+        self.key = key
+        self.anchor = anchor
 
     def append(self, type: str, by: str, reason: str, **data: Any) -> dict[str, Any]:
         # A fresh writer each time: another process (the CLI, the dashboard) may have
         # added to the chain since, and the writer picks up its last hash.
-        writer = AuditWriter(self.path)
+        writer = AuditWriter(self.path, key=self.key, anchor=self.anchor)
         return writer.append(
             {
                 "ts": iso(utcnow()),

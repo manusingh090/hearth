@@ -10,9 +10,10 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from hearth.audit.chain import read_events, verify_file
+from hearth.audit.chain import VerifyReport, read_events
 from hearth.cli.common import (
     _fail,
+    _services,
     app,
     audit_app,
     console,
@@ -76,7 +77,7 @@ def _summarise(data: dict[str, Any]) -> str:
 def replay(run_id: str = typer.Argument(..., help="Run id, or a path to a trace file.")) -> None:
     """Rebuild a run's timeline from its audit trail."""
     path = _trace_files(run_id)[0]
-    report = verify_file(path)
+    report = _services().verify_trace(path)
     table = Table(title=f"Run {path.stem}")
     for col in ("#", "Time (UTC)", "Actor", "Event", "Detail"):
         table.add_column(col)
@@ -90,7 +91,7 @@ def replay(run_id: str = typer.Argument(..., help="Run id, or a path to a trace 
         )
     console.print(table)
     if report.ok:
-        console.print(f"[green]Chain intact[/green]: {report.events} events.")
+        console.print(f"[green]Intact[/green]: {report.events} events; {_how(report)}.")
     else:
         console.print(f"[red]Chain broken at line {report.bad_line}[/red]: {report.error}")
         raise typer.Exit(code=1)
@@ -102,20 +103,38 @@ def audit_verify(
         None, help="A run id, a trace file or a folder of traces; omit for every trace in traces/."
     ),
 ) -> None:
-    """Check the hash chain of every trace."""
+    """Check every trace: hash chain, seal, database anchor and ending."""
     files = _trace_files(run_id)
     if not files:
         console.print("No traces yet.")
         return
-    table = Table(title="Audit chain")
-    for col in ("Trace", "Events", "Result"):
+    svc = _services()
+    table = Table(title="Audit trail")
+    for col in ("Trace", "Events", "Result", "What was checked"):
         table.add_column(col)
     bad = 0
     for path in files:
-        r = verify_file(path)
+        r = svc.verify_trace(path)
         if not r.ok:
             bad += 1
-        result = "[green]intact[/green]" if r.ok else f"[red]line {r.bad_line}: {r.error}[/red]"
-        table.add_row(path.stem, str(r.events), result)
+        where = f"line {r.bad_line}: " if r.bad_line else ""
+        result = "[green]intact[/green]" if r.ok else f"[red]{where}{r.error}[/red]"
+        table.add_row(path.stem, str(r.events), result, _how(r) if r.ok else "")
     console.print(table)
+    console.print(
+        "[dim]Seals can only be checked with this Hearth's own secret: trails made elsewhere"
+        " (the committed evidence) get their chain and ending checked.[/dim]"
+    )
     raise typer.Exit(code=1 if bad else 0)
+
+
+def _how(r: VerifyReport) -> str:
+    parts = ["chain"]
+    if r.seal == "verified":
+        parts.append("seal")
+    if r.anchored:
+        parts.append("database anchor")
+    if r.last_type == "run_finished":
+        parts.append("ending")
+    note = {"not checked": "; seal not checked (made elsewhere)", "unsealed": "; unsealed (older)"}
+    return " + ".join(parts) + note.get(r.seal, "")

@@ -1,0 +1,107 @@
+"""The audit trail against someone who edits the files: cutting a trail short, or
+rewriting it with freshly computed hashes, is caught (the judge's two attacks)."""
+
+import json
+
+import pytest
+
+from hearth.audit.chain import AuditWriter, _hash_record, verify_file
+from hearth.jsonutil import canonical_json
+from hearth.runtime.services import Services
+
+from .conftest import REPO
+
+
+@pytest.fixture
+def svc(home, monkeypatch, settings):
+    return Services.build(settings)
+
+
+def _finished_run(svc, events=6):
+    ctx = svc.start_run(scope=["read"], doc_path="inbox/bill.txt", kind="text")
+    for i in range(events):
+        ctx.emit("note", n=i)
+    ctx.finish("done", "ok")
+    return ctx
+
+
+def _rehash(lines):
+    """What a forger does: rewrite events and recompute every hash so the chain holds."""
+    out, prev = [], "0" * 64
+    for line in lines:
+        rec = json.loads(line)
+        rec.pop("mac", None)
+        rec.pop("hash")
+        rec["prev_hash"] = prev
+        rec["hash"] = prev = _hash_record(rec)
+        out.append(canonical_json(rec))
+    return out
+
+
+def test_an_untouched_trail_is_sealed_anchored_and_ended(svc):
+    ctx = _finished_run(svc)
+    r = svc.verify_trace(ctx.trace_path)
+    assert r.ok and r.seal == "verified" and r.anchored and r.last_type == "run_finished"
+
+
+def test_a_trail_cut_short_is_caught(svc):
+    ctx = _finished_run(svc)
+    lines = ctx.trace_path.read_text(encoding="utf-8").splitlines()
+    ctx.trace_path.write_text("\n".join(lines[:5]) + "\n", encoding="utf-8")
+    r = svc.verify_trace(ctx.trace_path)
+    assert not r.ok and "cut short" in r.error
+    # Even with no database to compare with, a finished run must end with run_finished.
+    alone = verify_file(ctx.trace_path, require_end=True)
+    assert not alone.ok and "not run_finished" in alone.error
+
+
+def test_a_trail_rewritten_with_new_hashes_is_caught(svc):
+    ctx = _finished_run(svc)
+    lines = ctx.trace_path.read_text(encoding="utf-8").splitlines()
+    forged = [line.replace('"n":3', '"n":99') for line in lines]
+    ctx.trace_path.write_text("\n".join(_rehash(forged)) + "\n", encoding="utf-8")
+    assert verify_file(ctx.trace_path).ok, "the plain hash chain alone would be fooled"
+    r = svc.verify_trace(ctx.trace_path)
+    assert not r.ok, "but not the database anchor"
+    assert "last event differs" in r.error or "seal" in r.error
+
+
+def test_a_resealed_trail_needs_the_secret(svc):
+    """Rewrite and re-seal with a guessed key: the seal check fails line by line."""
+    ctx = _finished_run(svc)
+    lines = ctx.trace_path.read_text(encoding="utf-8").splitlines()
+    ctx.trace_path.unlink()
+    forger = AuditWriter(ctx.trace_path, key=b"not-the-household-secret")
+    for line in lines:
+        rec = json.loads(line)
+        for k in ("mac", "hash", "seq", "prev_hash", "v"):
+            rec.pop(k)
+        forger.append(rec)
+    r = svc.verify_trace(ctx.trace_path)
+    assert not r.ok and "seal broken" in r.error
+
+
+def test_a_sealed_trail_missing_from_the_database_is_not_trusted(svc):
+    ctx = _finished_run(svc)
+    svc.conn.execute("DELETE FROM audit_heads WHERE name = ?", (ctx.trace_path.name,))
+    r = svc.verify_trace(ctx.trace_path)
+    assert not r.ok and "missing from its database" in r.error
+
+
+def test_a_running_trail_need_not_end_yet(svc):
+    ctx = svc.start_run(scope=["read"], doc_path="inbox/x", kind="text")
+    ctx.emit("note", n=1)
+    assert svc.verify_trace(ctx.trace_path).ok
+
+
+def test_trails_made_elsewhere_say_what_could_be_checked(svc):
+    path = next((REPO / "tests" / "evidence" / "04-standing-rule").glob("*.jsonl"))
+    r = svc.verify_trace(path)
+    assert r.ok and r.seal in ("unsealed", "not checked") and not r.anchored
+
+
+def test_the_control_log_is_sealed_and_anchored_too(svc):
+    svc.stop("checking", by="human:test")
+    svc.resume("fine", by="human:test")
+    r = svc.verify_trace(svc.control.path)
+    assert r.ok and r.seal == "verified" and r.anchored

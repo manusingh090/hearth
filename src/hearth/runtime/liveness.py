@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from hearth.audit.chain import AuditError, AuditWriter
+from hearth.audit.chain import Anchor, AuditError, AuditWriter
 from hearth.clock import iso, new_id, parse_iso, utcnow
 
 BEAT_EVERY_S = 20
@@ -73,6 +73,8 @@ def sweep(
     own_process: str | None,
     max_run_seconds: float,
     now: datetime | None = None,
+    key: bytes | None = None,
+    anchor: Anchor | None = None,
 ) -> list[dict[str, Any]]:
     """Mark the runs of processes that died as interrupted. Returns the swept runs."""
     ensure(conn)
@@ -101,16 +103,23 @@ def sweep(
         )
         if cur.rowcount != 1:
             continue  # someone else swept it a moment ago
-        _close_trace(Path(traces_dir) / f"{run_id}.jsonl", run_id, owner, now)
+        _close_trace(Path(traces_dir) / f"{run_id}.jsonl", run_id, owner, now, key, anchor)
         swept.append({"run_id": run_id, "doc_path": doc_path, "kind": kind})
     return swept
 
 
-def _close_trace(path: Path, run_id: str, owner: str | None, now: datetime) -> None:
+def _close_trace(
+    path: Path,
+    run_id: str,
+    owner: str | None,
+    now: datetime,
+    key: bytes | None = None,
+    anchor: Anchor | None = None,
+) -> None:
     if not path.exists():
         return
     try:
-        writer = AuditWriter(path)
+        writer = AuditWriter(path, key=key, anchor=anchor)
     except AuditError:  # the crash cut the last line short; the database row says it
         return
     base = {"ts": iso(now), "run_id": run_id, "actor": "code"}

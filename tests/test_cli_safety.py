@@ -80,7 +80,7 @@ def test_replay_and_verify(cli_home):
     trace = ctx.trace_path
     trace.write_text(trace.read_text(encoding="utf-8").replace("hello", "jello"), encoding="utf-8")
     result = _run("audit", "verify", ctx.run_id)
-    assert result.exit_code == 1 and "hash mismatch" in result.output
+    assert result.exit_code == 1 and "seal broken" in result.output
 
 
 def test_inspect(cli_home, tmp_path):

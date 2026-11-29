@@ -248,7 +248,7 @@ const SAFEGUARDS = [
   ["hand", "Approval before pay, switch or send", "Single-use, bound to the exact action; or your signed standing rule, checked in code"],
   ["stop", "Tripwires", "Leaks, loops, unknown hosts, token runaways and odd payments stop everything by themselves"],
   ["globe", "Outbound allowlist", "Tools reach only the sandbox; real mode only emails you and your registered suppliers"],
-  ["link", "Hash-chained audit trail", "Every step is recorded before it shows here"],
+  ["link", "Sealed audit trail", "Every step is hash-chained, sealed with your secret and anchored before it shows here"],
 ];
 
 function renderSafeguards(target, wide) {
