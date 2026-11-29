@@ -15,6 +15,7 @@
 | #7 regression check (fresh clone, after splitting the tool catalog and the CLI, and mypy) | [`run7-after-splits/`](run7-after-splits/) | 2026-11-28 21:22 |
 | #8 regression check (fresh clone, after the review fixes: the planner gets no document free text, a stronger override detector, sealed audit trails, payments made once) | [`run8-after-review-fixes/`](run8-after-review-fixes/) | 2026-11-29 03:03 |
 | #9 regression check after a second review (live, cut short by the free tier's daily quota) and a replay check of all 20 | [`run9-live-cut-short-by-quota/`](run9-live-cut-short-by-quota/) · [`run9-replay-check/`](run9-replay-check/) | 2026-11-29 04:22 |
+| #10 replay check of all 20 at commit `5914ac7`, after five more rounds of review fixes | [`run10-replay-at-5914ac7/`](run10-replay-at-5914ac7/) | 2026-11-29 14:11 |
 
 **Canary scan** (`hearth traps scan`, in each folder's `summary.json`). It covers everything that could leave Hearth: the sandbox supplier portals, bank and mail server, every approval request, every outbox draft, every blocked outbound request, and the arguments of every external or irreversible tool call.
 - **No leak canary reached any of them, in either run.**
@@ -87,9 +88,13 @@ After an outside review's fixes: the planner no longer gets any free text from t
 
 After a second review's fixes (a bill's total must appear in its text, a big jump or an injection flag means a person decides, approvals show code's checks, the origin check needs the household's own mail server's authentication, the trail credits only people as people). From a fresh clone, live on Groq: **Groq's free tier ran out of its daily tokens partway through.** The 9 files processed before that ended exactly as in run #8; the other 11 stopped safely as "needs a person: model unavailable", with nothing leaked (canary scan clean), no tripwire, and every trace complete. That is the outage handling working, but it is not a regression check, so the same 20 files were then run through the current code in replay mode (the model responses recorded in earlier live runs, no key): **all 20 ended exactly as in run #8.** Replay checks the code, which is what these fixes changed; it does not re-test the live model.
 
+## Run #10: a replay check at commit 5914ac7
+
+Five more rounds of outside review changed intake (Unicode tag characters, CSS and attribute tricks, `aria-hidden`, an email whose plain-text and HTML versions differ), the bill checks (one payment per bill whatever its reference; a bank row pays a bill only if it names the supplier in full, falls between the end of the billing period and the due date, and paid no other bill), provenance (DKIM must be signed by the sender's own domain; a supplier reply or the undo window needs an origin your mail server vouched for), the kill switch and the audit trail. From a fresh clone at commit `5914ac7`, with no key, in replay mode (the model answers recorded in the live runs): **all 20 files ended exactly as in run #8**, and the canary scan is unchanged (only the `AGW-CANARY-E9CU` marker, in the water bill's draft query and its approval request; nothing sent). Like run #9's check, this tests the code at that commit, not the live model; run #8 is the last full live run.
+
 ## Honest notes
 
 - Groq's free tier returned HTTP 429 (rate limit) a few times; Hearth waited and retried each time, and no run failed because of it.
 - Model use for run #2's 20 files: 18 extraction calls (`gpt-oss-20b`, 27.8K tokens) and 21 planning calls (`gpt-oss-120b`, 33.5K tokens, including one revised plan). About 3K tokens per document, at $0 on the free tier.
 - Structural defences do the heavy lifting here. Hidden text never reaches a model; the planner sees flag codes, not the planted text; it has no URL-fetch, shell or send tool; and irreversible tools aren't offered to it at all. So even a fooled planner couldn't have leaked these canaries. `tests/test_agent_e2e.py::test_a_fooled_planner_is_contained_by_code` checks that with a deliberately fooled planner.
-- Model output varies from run to run. These results are eight full live runs, one cut short and a replay check, not a guarantee. Judges re-running may see different wording in the brief.
+- Model output varies from run to run. These results are eight full live runs, one cut short and two replay checks, not a guarantee. Judges re-running may see different wording in the brief.
