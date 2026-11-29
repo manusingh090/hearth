@@ -38,7 +38,7 @@ Trial mode is real mode with the fictional household and a **local test mail ser
    uv run hearth setup
    ```
 
-   It asks for the household's name and currency, then each bill or contract: the supplier's name as it appears on the bill, your account number, and the supplier's email address. If their bills come from a different domain (a billing service, for example), add it when asked. Hearth only opens emails from these domains, or with a bill-like subject. The answers are saved in `private/household/profile.toml`. Edit that file whenever you like.
+   It asks for the household's name and currency, then each bill or contract: the supplier's name as it appears on the bill, your account number, and the supplier's email address. If their bills come from a different domain (a billing service, for example), add it when asked. Hearth only opens emails from these domains, or with a bill-like subject. The answers are saved in `private/household/profile.toml`. Edit that file whenever you like. If your bank shows a supplier under another name ("LARKFIELD MOB"), add it to that account as `bank_names = ["LARKFIELD MOB"]`: Hearth marks a bill paid only by a bank line that names the supplier exactly, and asks you about anything else.
 
 2. **An app password for your mailbox.** Hearth signs in to your mailbox with an app password, not your normal password. For Gmail:
    - Turn on 2-Step Verification for your Google account if it is not on already.
@@ -55,7 +55,7 @@ Trial mode is real mode with the fictional household and a **local test mail ser
 
    In real mode it also checks the mailbox and the sending settings.
 
-**Not Gmail?** Hearth trusts only the `Authentication-Results` header your own receiving server adds to each message (it decides whether an email really came from your supplier before any standing rule or undo window can act on it). For Gmail that server is `mx.google.com` and nothing needs setting. For another provider, open one of your emails' original headers, find the topmost `Authentication-Results:` line, and put the name right after the colon in `.env` as `HEARTH_MAIL_AUTHSERV_ID`. Without it, every email simply waits for you.
+**Not Gmail?** Hearth trusts only the `Authentication-Results` header your own receiving server adds to each message (it decides whether an email really came from your supplier before any standing rule can act on it). For Gmail that server is `mx.google.com` and nothing needs setting. For another provider, open one of your emails' original headers, find the topmost `Authentication-Results:` line, and put the name right after the colon in `.env` as `HEARTH_MAIL_AUTHSERV_ID`. Without it, every email simply waits for you.
 
 ## Run it
 

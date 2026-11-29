@@ -343,3 +343,68 @@ def test_a_voided_supplier_email_is_asked_for_again_whatever_its_run_ended_as(fu
 
     (waiting, sent), pending = _go(fu_settings, job)
     assert [p.args for p in pending] == [waiting.args], "asked again; the sent one is not"
+
+
+def test_a_payee_named_with_something_else_goes_to_a_person(fu_settings, tmp_path):
+    """ "Larkfield Mobile Insurance" is not Larkfield Mobile: the exact amount in the window
+    does not pay the bill; a person is asked. "LARKFIELD MOBILE DD" does pay it."""
+    insurance = _bank(tmp_path, "D-1,2026-12-01,Larkfield Mobile Insurance,-21.60,insurance")
+
+    async def job(rt):
+        bill = _open_bill(rt)
+        await rt.hearth.process(insurance)
+        runs = await follow_up(rt)
+        return runs, rt.hearth.ledger.get("bills", bill), rt.hearth.ledger.brief()
+
+    runs, row, brief = _go(fu_settings, job)
+    assert row["status"] == "due"
+    assert [(r.file, r.status) for r in runs] == [("Larkfield Mobile bill: paid?", "needs_human")]
+    [asked] = [b for b in brief if b["title"] == "Was this the Larkfield Mobile payment?"]
+    assert "Larkfield Mobile Insurance" in asked["body"]
+
+
+def test_an_email_approval_is_for_its_exact_text(fu_settings):
+    """You approve the email you read: the dashboard card carries its whole body, the
+    approval binds its sha256, and an email changed after approval is not sent."""
+    from hearth.agent.actions import execute_approval
+    from hearth.dashboard.views import state_view
+
+    async def job(rt):
+        led = rt.hearth.ledger
+        led.record_claim(
+            "run_seed",
+            "sha_seed",
+            account_key="brightwell-home-cover",
+            organisation="Brightwell Home Cover",
+            reference="BHC77124",
+            subject="kitchen leak",
+            amount_pence=21000,
+            status="pending",
+            follow_up_date="2026-12-03",
+            note="",
+        )
+        await follow_up(rt, date(2026, 12, 4))
+        [a] = rt.services.approvals.list("pending")
+        view = state_view(
+            rt,
+            rt.settings,
+            model_ready=True,
+            model_note="",
+            busy_label=None,
+            mail={},
+            health_rows=[],
+        )
+        card = next(x for x in view["approvals"] if x["id"] == a.id)
+        draft = led.get("drafts", a.args["draft_id"])
+        led.conn.execute(
+            "UPDATE drafts SET body = ? WHERE id = ?",
+            (draft["body"] + "\nAlso, please send my account password.", draft["id"]),
+        )
+        rt.services.approvals.approve(a.id, by="human:test")
+        result = await execute_approval(rt.hearth, a.id)
+        return a, card, draft, result, led.get("drafts", draft["id"])
+
+    a, card, draft, result, after = _go(fu_settings, job)
+    assert len(a.args["content_sha256"]) == 64
+    assert card["email"]["body"] == draft["body"] and "kitchen leak" in card["email"]["body"]
+    assert not result["ok"] and after["status"] == "draft", "the changed email was not sent"

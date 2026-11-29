@@ -83,6 +83,22 @@ def approvals(
     for a in items:
         table.add_row(a.id, a.status, a.tool, escape(a.display), escape(a.why), a.expires_at)
     console.print(table)
+    # An email is approved for its exact text: show all of it.
+    from hearth.ledger import Ledger
+
+    ledger = Ledger(svc.conn, svc.settings.out_dir)
+    for a in items:
+        draft = (
+            ledger.get("drafts", str(a.args.get("draft_id") or ""))
+            if a.tool == "outbox_send"
+            else None
+        )
+        if draft is not None:
+            console.rule(f"{a.id}: the email")
+            console.print(
+                escape(f"To: {draft['to_addr']}\nSubject: {draft['subject']}\n\n{draft['body']}"),
+                highlight=False,
+            )
 
 
 @app.command()

@@ -97,6 +97,9 @@ class PayIn(_In):
 
 class SendIn(_In):
     draft_id: str
+    # sha256 of the email as approved (recipient, subject, body): the approval is for that
+    # exact text, and sending refuses a draft that differs from it.
+    content_sha256: str
 
 
 class KeyIn(_In):

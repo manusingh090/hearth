@@ -141,6 +141,10 @@ def state_view(
     for a in approvals:
         a.pop("args_json", None)
         a["sends_at"] = sends.get(a["id"])
+        if a["tool"] == "outbox_send":  # the whole email, as it will be sent
+            draft = hearth.ledger.get("drafts", str(a["args"].get("draft_id") or ""))
+            if draft is not None:
+                a["email"] = {k: draft[k] for k in ("to_addr", "subject", "body")}
     return {
         "household": hearth.household.name,
         "provider": cur.llm_provider,

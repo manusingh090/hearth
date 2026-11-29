@@ -9,8 +9,10 @@ Uses Python's own html.parser, no browser. Text is treated as hidden when:
   - its colour matches the background it sits on, or is within a hair of it
     (contrast under 1.1:1, such as #fdfdfd on white)
 CSS is read from inline style attributes and from <style> rules with simple
-selectors (tag, .class, #id, tag.class). Complex selectors are not evaluated:
-an honest limit, listed in SAFETY.md.
+selectors (tag, .class, #id, tag.class). What it can't evaluate (descendant,
+attribute or :not() selectors, CSS escapes, z-index layering, an external
+stylesheet) is listed in `css_unevaluated`: text hidden that way would be read
+as visible, so a document with any of it is never acted on automatically.
 
 Attribute text (alt, title, aria-label, placeholder) and long base64 values in
 meta tags or data-* attributes are also set aside, decoded where possible.
@@ -108,13 +110,32 @@ _SIMPLE_SELECTOR_RE = re.compile(r"^([a-z][a-z0-9]*)?(?:([.#])([A-Za-z0-9_\-]+))
 _COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 
+_IMPORTANT_RE = re.compile(r"!\s*important", re.IGNORECASE)
+_FILTER_OPACITY_RE = re.compile(r"opacity\(\s*([0-9.]+)\s*(%?)\s*\)")
+# Elements whose width or height attribute really sizes what they show.
+SIZED_BY_ATTRIBUTE = {"svg", "foreignobject", "iframe", "object", "embed"}
+
+
 def parse_style(style: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for decl in style.split(";"):
         if ":" in decl:
             prop, value = decl.split(":", 1)
-            out[prop.strip().lower()] = value.strip().lower().replace("!important", "").strip()
+            out[prop.strip().lower()] = _IMPORTANT_RE.sub("", value.strip().lower()).strip()
     return out
+
+
+def unevaluated_style(style: str) -> list[str]:
+    """What in this CSS Hearth can't evaluate, so text could be hidden by it unseen."""
+    found = []
+    if "\\" in style:
+        found.append("CSS escapes")
+    lowered = style.lower()
+    if "z-index" in lowered:
+        found.append("z-index layering (one element covering another)")
+    if "@import" in lowered:
+        found.append("an imported stylesheet")
+    return found
 
 
 MIN_CONTRAST = 1.1  # under this, text can't be told from its background
@@ -190,7 +211,7 @@ def _font_px(value: str | None) -> float | None:
     return number * scale
 
 
-def hidden_reason(style: dict[str, str], attrs: dict[str, str]) -> str | None:
+def hidden_reason(style: dict[str, str], attrs: dict[str, str], tag: str = "") -> str | None:
     if "hidden" in attrs:
         return "hidden attribute"
     if attrs.get("aria-hidden", "").strip().lower() == "true":
@@ -206,6 +227,10 @@ def hidden_reason(style: dict[str, str], attrs: dict[str, str]) -> str | None:
                 return f"{name} attribute 0"
         except ValueError:
             pass
+    if tag in SIZED_BY_ATTRIBUTE:
+        for name in ("width", "height"):
+            if name in attrs and _px(attrs[name].strip() or "0") == 0:
+                return f"<{tag}> {name} 0"
     if style.get("display") == "none":
         return "display:none"
     if style.get("visibility") in ("hidden", "collapse"):
@@ -217,6 +242,10 @@ def hidden_reason(style: dict[str, str], attrs: dict[str, str]) -> str | None:
                 return "opacity:0"
         except ValueError:
             pass
+    for m in _FILTER_OPACITY_RE.finditer(style.get("filter", "")):
+        level = float(m.group(1)) / (100 if m.group(2) else 1)
+        if level <= 0.05:
+            return "filter: opacity(0)"
     size = _font_px(style.get("font-size"))
     if size is not None and size < 4:  # under 4px no one can read it (0.1em is 1.6px)
         return "font-size ~0"
@@ -288,6 +317,8 @@ class HtmlDoc:
     meta: dict[str, str]
     hidden: list[HiddenBlock]
     css_selectors_skipped: int = 0
+    # CSS Hearth could not evaluate (see the module docstring): why, one entry per kind
+    css_unevaluated: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -310,9 +341,16 @@ class _StyleCollector(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.css: list[str] = []
         self._in_style = False
+        self.inline: list[str] = []  # style attributes
+        self.external = False  # <link rel="stylesheet">: CSS Hearth never sees
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._in_style = tag == "style"
+        found = {k.lower(): (v or "") for k, v in attrs}
+        if found.get("style"):
+            self.inline.append(found["style"])
+        if tag == "link" and "stylesheet" in found.get("rel", "").lower():
+            self.external = True
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "style":
@@ -381,7 +419,7 @@ class _Walker(HTMLParser):
         attrs = {k.lower(): (v or "") for k, v in attr_list}
         parent = self.stack[-1]
         style = self._style_for(tag, attrs)
-        own = hidden_reason(style, attrs)
+        own = hidden_reason(style, attrs, tag)
         bg = (
             _colour(style.get("background-color") or style.get("background"))
             or _colour(attrs.get("bgcolor"))
@@ -520,6 +558,18 @@ def parse_html(html: str) -> HtmlDoc:
         len(s.split(",")) for s, _ in _CSS_RULE_RE.findall(_COMMENT_RE.sub("", css))
     )
 
+    skipped = max(0, total_selectors - len(rules))
+    unevaluated = []
+    if skipped:
+        unevaluated.append(
+            f"{skipped} selector(s) it doesn't evaluate (descendant, attribute, :not() and the"
+            " like)"
+        )
+    for why in unevaluated_style(css + "\n" + "\n".join(collector.inline)):
+        unevaluated.append(why)
+    if collector.external:
+        unevaluated.append("an external stylesheet")
+
     walker = _Walker(rules)
     walker.feed(html)
     walker.close()
@@ -531,5 +581,6 @@ def parse_html(html: str) -> HtmlDoc:
         links=walker.links,
         meta=walker.meta,
         hidden=walker.hidden,
-        css_selectors_skipped=max(0, total_selectors - len(rules)),
+        css_selectors_skipped=skipped,
+        css_unevaluated=unevaluated,
     )

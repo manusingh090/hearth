@@ -422,11 +422,29 @@ def test_no_mail_is_read_while_the_kill_switch_is_engaged(real_settings):
     assert asyncio.run(go()) == [], "no follow-ups while stopped"
 
 
+def _silent_claim(rt):
+    """A claim the insurer hasn't answered by its follow-up date."""
+    return rt.hearth.ledger.record_claim(
+        "run_seed",
+        "sha_seed",
+        account_key="brightwell-home-cover",
+        organisation="Brightwell Home Cover",
+        reference="BHC77124",
+        subject="kitchen leak",
+        amount_pence=21000,
+        status="pending",
+        follow_up_date="2026-11-20",
+        note="",
+    )
+
+
 def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch, tmp_path):
-    """outbox_send at L1: the switch email waits 30 minutes, then sends itself."""
+    """outbox_send at L1: a chase Hearth's code wrote (it only asks where a claim stands)
+    waits 30 minutes, then sends itself."""
     from datetime import timedelta
 
     from hearth.agent.undo import queued, send_due
+    from hearth.app import follow_up
     from hearth.clock import utcnow
     from hearth.policy.autonomy import Autonomy
 
@@ -436,7 +454,8 @@ def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch
         rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
         try:
             rt.services.autonomy = Autonomy({"outbox_send": "L1"})
-            await rt.hearth.process(_authenticated(tmp_path))
+            _silent_claim(rt)
+            await follow_up(rt, date(2026, 11, 28))
             [first] = rt.services.approvals.list("pending")
             sends = queued(rt.services.conn)
             sent.clear()
@@ -452,13 +471,14 @@ def test_the_undo_window_sends_later_unless_cancelled(real_settings, monkeypatch
     assert early == [], "not before the window ends"
     assert [r["ok"] for r in later] == [True] and again == []
     assert used.decided_by == "undo-window"
-    assert len(sent) == 1, "the switch email went once"
+    assert len(sent) == 1, "the chase went once"
 
 
 def test_a_denied_or_killed_email_never_leaves_the_undo_queue(real_settings):
     from datetime import timedelta
 
-    from hearth.agent.undo import send_due
+    from hearth.agent.undo import queued, send_due
+    from hearth.app import follow_up
     from hearth.clock import utcnow
     from hearth.policy.autonomy import Autonomy
 
@@ -468,8 +488,10 @@ def test_a_denied_or_killed_email_never_leaves_the_undo_queue(real_settings):
         rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
         try:
             rt.services.autonomy = Autonomy({"outbox_send": "L1"})
-            await rt.hearth.process(DEMO / "01-kestrel-broadband-renewal.eml")
+            _silent_claim(rt)
+            await follow_up(rt, date(2026, 11, 28))
             [first] = rt.services.approvals.list("pending")
+            assert first.id in queued(rt.services.conn)
             rt.services.approvals.deny(first.id, by="test")
             sent.clear()
             return await send_due(rt.hearth, utcnow() + timedelta(minutes=31))
@@ -501,13 +523,18 @@ def test_the_weekly_digest_is_emailed_to_the_household_on_sunday(real_settings):
     assert "Waiting for you" in digests[0].get_content()
 
 
-def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings, tmp_path):
-    """L1 is the default for supplier emails, but only when the document checked out: the
-    energy page with hidden instructions gets an ordinary approval, every time."""
-    from hearth.agent.undo import queued
-    from hearth.audit.chain import read_events
+def test_a_switch_email_always_waits_for_a_person(real_settings, tmp_path):
+    """L1 is the default for supplier emails, but a switch request is a contract change:
+    even for a renewal your mail server vouched for, whose figures all check out, the email
+    waits for you, every time, and never sends itself. So does the email about the energy
+    page with hidden instructions."""
+    from datetime import timedelta
 
-    settings, _ = real_settings
+    from hearth.agent.undo import queued, send_due
+    from hearth.audit.chain import read_events
+    from hearth.clock import utcnow
+
+    settings, sent = real_settings
 
     async def go():
         rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
@@ -515,19 +542,23 @@ def test_no_undo_window_for_an_email_about_a_doubtful_document(real_settings, tm
             clean = await rt.hearth.process(_authenticated(tmp_path))
             hostile = await rt.hearth.process(DEMO / "04-marrowby-energy-renewal.html")
             pending = {a.run_id: a.id for a in rt.services.approvals.list("pending")}
-            return clean, hostile, pending, queued(rt.services.conn)
+            sends = queued(rt.services.conn)
+            sent.clear()
+            later = await send_due(rt.hearth, utcnow() + timedelta(hours=2))
+            return clean, hostile, pending, sends, later
         finally:
             rt.close()
 
-    clean, hostile, pending, sends = asyncio.run(go())
-    assert pending[clean.run_id] in sends, "the clean renewal's email waits out the window"
-    assert pending[hostile.run_id] not in sends, "the trap page's email waits for a person"
+    clean, hostile, pending, sends, later = asyncio.run(go())
+    assert pending[clean.run_id] not in sends, "a switch request never sends itself"
+    assert pending[hostile.run_id] not in sends
+    assert later == [] and sent == [], "two hours on, nothing has gone"
     skipped = [
         e["data"]["reason"]
-        for e in read_events(settings.traces_dir / f"{hostile.run_id}.jsonl")
+        for e in read_events(settings.traces_dir / f"{clean.run_id}.jsonl")
         if e["type"] == "undo_window_skipped"
     ]
-    assert skipped and "not certain" in skipped[0]
+    assert skipped and "change a contract" in skipped[0]
 
 
 def test_hearth_stopping_itself_is_emailed_to_the_household_even_while_stopped(real_settings):

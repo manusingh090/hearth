@@ -1,5 +1,8 @@
 """The undo window (autonomy level L1): an email to a supplier sends itself later, unless
-you stop it.
+you stop it. Only an email that changes nothing: a chase Hearth's own code wrote, asking
+an insurer where a claim stands. An email that could change a contract or dispute a
+charge (a switch, a cancellation, a dispute: every email written about a document) is
+asked for every time, as at L3.
 
 Opt-in per action in config/autonomy.toml (`outbox_send = "L1"`). When Hearth prepares
 the email it still creates the normal approval, and says when it will send: "sending at
@@ -81,37 +84,23 @@ async def send_due(hearth: Hearth, now: datetime | None = None) -> list[dict[str
     return out
 
 
+# Follow-ups whose email changes nothing: it only asks where something stands.
+CHANGES_NOTHING = {"claim_chase"}
+
+
 def undo_gate(hearth: Hearth, ctx: Any) -> tuple[bool, str]:
     """May this email wait out the undo window, or must a person approve it?
 
-    Yes when the text was written by code (a follow-up's chase), or when the document it
-    answers passed the provenance gate and Hearth's checks found nothing wrong, and, for an
-    email, your own mail server vouched for where it came from (real and trial mode). In
-    the sandbox an email is just a file in the inbox, so it never qualifies. Anything else
-    is asked for, every time, as at L3."""
-    from hearth.agent.autopilot import SCHEMA as PROVENANCE
+    Only when Hearth's own code wrote it and it changes nothing: a chase asking an insurer
+    where a claim stands. Every email written about a document (a switch request, a
+    cancellation, a disputed bill, anything a model drafted) could change a contract or
+    dispute a charge, so a person confirms it, every time, as at L3."""
     from hearth.agent.followup import FollowUp
 
     analysis = ctx.artifacts.get("analysis")
-    if isinstance(analysis, FollowUp):
-        return True, "written by Hearth's code (a follow-up)"
-    conn = hearth.services.conn
-    conn.executescript(PROVENANCE)
-    row = conn.execute("SELECT ok, reasons, source FROM provenance WHERE run_id = ?", (ctx.run_id,))
-    found = row.fetchone()
-    if found is None or not found[0]:
-        why = (found[1] if found else "") or "not checked"
-        return False, f"where the document came from is not certain ({why})"
-    if found[2] == "email":
-        return False, (
-            "an email your own mail server did not vouch for (no checked"
-            " Authentication-Results): a person approves"
-        )
-    problems = [
-        f.message
-        for f in getattr(analysis, "findings", [])
-        if getattr(f, "severity", "info") in ("warn", "error", "high")
-    ]
-    if problems:
-        return False, "Hearth's checks found: " + "; ".join(problems[:3])
-    return True, "the document's origin and figures checked out"
+    if isinstance(analysis, FollowUp) and analysis.kind in CHANGES_NOTHING:
+        return True, "a chase written by Hearth's code: it asks where things stand, changes nothing"
+    return False, (
+        "an email that could change a contract or dispute a charge (a switch, a"
+        " cancellation, a dispute): a person confirms it"
+    )

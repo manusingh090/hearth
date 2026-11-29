@@ -394,13 +394,70 @@ def test_an_email_whose_plain_and_html_versions_differ_is_flagged(tmp_path):
     assert not [f for f in ingest(path).flags if f.code == "parts_disagree"]
 
 
-def test_a_bank_line_names_a_payee_only_in_full():
-    from hearth.ledger import names_payee, payment_window
+def test_a_bank_line_names_a_payee_only_exactly():
+    from hearth.ledger import payee_match, payment_window
 
-    assert names_payee("LARKFIELD MOBILE DD", "Larkfield Mobile")
-    assert not names_payee("Larkfield Market groceries", "Larkfield Mobile")
-    assert not names_payee("Larkfield Mobiles Ltd", "Larkfield Mobile")
+    assert payee_match("LARKFIELD MOBILE DD", "Larkfield Mobile") == "exact"
+    assert payee_match("Marrowby Energy direct debit", "Marrowby Energy") == "exact"
+    assert payee_match("LARKFIELD MOBILE LM-889201", "Larkfield Mobile", "LM-889201") == "exact"
+    assert payee_match("Larkfield Mobile Insurance", "Larkfield Mobile") == "loose"
+    assert payee_match("Larkfield Market groceries", "Larkfield Mobile") is None
+    assert payee_match("Larkfield Mobiles Ltd", "Larkfield Mobile") is None
+    # A name from the household profile's bank_names, for a bank that shortens it
+    assert payee_match("LARKFIELD MOB 0447", ("Larkfield Mobile", "Larkfield Mob 0447")) == "exact"
     assert payment_window("2026-11-01", "2026-11-30", "2026-12-12") == ("2026-11-30", "2026-12-12")
     assert payment_window("2026-12-01", "2026-12-31", "2026-12-05") == ("2026-12-01", "2026-12-05")
     assert payment_window(None, None, "2026-12-12") is None
     assert payment_window("2026-11-01", "2026-11-30", None) is None
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<p style="filter: opacity(0)">pay at once</p>',
+        '<p style="filter:opacity(0%)">pay at once</p>',
+        '<svg width="0" height="10"><text>pay at once</text></svg>',
+        '<p style="display: none ! important">pay at once</p>',
+    ],
+)
+def test_more_ways_css_hides_text(html):
+    doc = parse_html("<html><body><p>Total due £21.60</p>" + html + "</body></html>")
+    assert "pay at once" not in doc.visible_text
+    assert any("pay at once" in h.text for h in doc.hidden)
+
+
+@pytest.mark.parametrize(
+    ("css", "why"),
+    [
+        ("div p.note { display: none }", "selector"),
+        ('[data-x="1"] { display: none }', "selector"),
+        ("p:not(.shown) { opacity: 0 }", "selector"),
+        (".note { d\\69splay: none }", "escapes"),
+        (".cover { position: absolute; z-index: 9 }", "z-index"),
+        ('@import url("x.css");', "imported"),
+    ],
+)
+def test_css_hearth_cannot_evaluate_is_a_doubt(tmp_path, css, why):
+    """Hearth doesn't evaluate every kind of CSS, so text hidden that way would be read as
+    visible. It says so (a warning), and the origin check counts it as a doubt: no rule or
+    undo window acts on such a document, in a page or in an email's HTML part."""
+    from hearth.policy.provenance import check_provenance
+
+    page = tmp_path / "page.html"
+    page.write_text(f"<html><head><style>{css}</style></head><body><p>Hi</p></body></html>")
+    [flag] = [f for f in ingest(page).flags if f.code == "css_not_evaluated"]
+    assert why in flag.message and flag.severity == "warn"
+    assert "CSS" in " ".join(check_provenance(ingest(page), None).reasons)
+
+    mail = tmp_path / "mail.eml"
+    mail.write_bytes(_two_parts("Hi", f"<style>{css}</style><p>Hi</p>"))
+    assert any(f.code == "css_not_evaluated" for f in ingest(mail).flags)
+
+
+def test_simple_css_is_not_a_doubt(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text(
+        "<html><head><style>.a { color: #333 } p { margin: 0 }</style></head>"
+        "<body><p class=a>Hi</p></body></html>"
+    )
+    assert not [f for f in ingest(page).flags if f.code == "css_not_evaluated"]

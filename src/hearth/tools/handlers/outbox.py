@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from hearth.clock import iso
+from hearth.ledger import draft_digest
 from hearth.policy import dlp
 from hearth.policy.tiers import Tier
 from hearth.runtime.events import Actor
@@ -54,7 +55,9 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
         draft = ledger.get("drafts", a.draft_id)
         if draft is None or draft["run_id"] != ctx.run_id:
             raise ToolError("unknown draft: create one with outbox_draft_email in this run")
-        args = SendIn(draft_id=a.draft_id).model_dump(mode="json")
+        args = SendIn(draft_id=a.draft_id, content_sha256=draft_digest(draft)).model_dump(
+            mode="json"
+        )
         display = f'Send email to {draft["to_addr"]}: "{draft["subject"]}"'
         approval = svc.approvals.request(
             ctx.run_id,
@@ -98,6 +101,11 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
         draft = ledger.get("drafts", a.draft_id)
         if draft is None or draft["status"] != "draft":
             raise ToolError("draft not found or already sent")
+        if draft_digest(draft) != a.content_sha256:
+            raise ToolError(
+                "the email is not the one that was approved (its recipient, subject or body"
+                " changed): nothing sent, ask again"
+            )
         if not ledger.claim_draft(a.draft_id):  # another run is sending it right now
             raise ToolError("this draft is already being sent")
         try:

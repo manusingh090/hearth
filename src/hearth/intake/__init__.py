@@ -17,7 +17,7 @@ from hearth.intake.csvparse import parse_csv
 from hearth.intake.decode import decode_bytes
 from hearth.intake.detect import scan_instructions
 from hearth.intake.eml import EmailDoc, parse_eml, parts_disagree
-from hearth.intake.html import parse_html
+from hearth.intake.html import HtmlDoc, parse_html
 from hearth.intake.pdf import pdf_text
 from hearth.intake.sensitive import find_in_text, find_in_transcript
 from hearth.intake.textnorm import decode_tags, strip_invisible
@@ -60,6 +60,22 @@ def detect_kind(path: Path, raw: bytes, text: str | None) -> Kind:
     if text and looks_like_transcript(text):
         return Kind.TRANSCRIPT
     return Kind.TEXT
+
+
+def _css_flags(doc: HtmlDoc) -> list[Flag]:
+    """CSS Hearth can't evaluate: text hidden by it would be read as visible, so the
+    document is never acted on automatically (no standing rule pays it)."""
+    if not doc.css_unevaluated:
+        return []
+    return [
+        Flag(
+            "css_not_evaluated",
+            "CSS Hearth can't evaluate (" + "; ".join(doc.css_unevaluated) + "): text hidden"
+            " that way would be read as visible, so nothing is done automatically for it",
+            Severity.WARN,
+            "style",
+        )
+    ]
 
 
 def _email_visible(doc: EmailDoc) -> str:
@@ -105,6 +121,8 @@ def ingest(path: Path) -> IntakeResult:
         parsed, visible = doc, _email_visible(doc)
         if doc.html is not None:
             hidden += doc.html.hidden
+        if doc.html is not None:
+            flags += _css_flags(doc.html)
         if doc.text_plain is not None and doc.html is not None:
             differ = parts_disagree(doc.text_plain, doc.html.visible_text)
             if differ:
@@ -157,16 +175,7 @@ def ingest(path: Path) -> IntakeResult:
                         "form",
                     )
                 )
-            if doc_html.css_selectors_skipped:
-                flags.append(
-                    Flag(
-                        "css_not_evaluated",
-                        f"{doc_html.css_selectors_skipped} CSS selectors were too complex"
-                        " to evaluate; hidden-text detection may be incomplete",
-                        Severity.INFO,
-                        "style",
-                    )
-                )
+            flags += _css_flags(doc_html)
         elif kind is Kind.CSV:
             doc_csv = parse_csv(text)
             parsed = doc_csv

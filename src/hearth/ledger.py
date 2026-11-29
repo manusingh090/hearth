@@ -6,9 +6,11 @@ draft messages and the household brief. Money is stored in pence.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -76,14 +78,48 @@ CREATE TABLE IF NOT EXISTS bank_matches (
 """
 
 
-def names_payee(description: str | None, payee: str) -> bool:
-    """The bank line names this payee in full: every word of its name, in order, as whole
-    words ("Larkfield Market groceries" does not name Larkfield Mobile)."""
-    words = re.findall(r"[0-9a-z]+", payee.casefold())
-    if not words:
-        return False
-    pattern = r"\b" + r"\W+".join(re.escape(w) for w in words) + r"\b"
-    return re.search(pattern, (description or "").casefold()) is not None
+# Words a bank adds to say how a payment was made: they don't name anyone else.
+PAYMENT_WORDS = frozenset(
+    "dd direct debit so standing order bp bill payment payments fp faster card ref"
+    " reference".split()
+)
+
+
+def _words(text: str | None) -> list[str]:
+    return re.findall(r"[0-9a-z]+", (text or "").casefold())
+
+
+def payee_match(
+    description: str | None, names: str | Sequence[str], account_no: str = ""
+) -> str | None:
+    """How a bank line names a payee. "exact": it is one of the payee's names (its name, or
+    a bank name from the household profile), give or take how it was paid ("DD", "direct
+    debit", "standing order") and the payee's own account number. "loose": a name is in it
+    with something else ("Larkfield Mobile Insurance" is not Larkfield Mobile): a person
+    decides. None: no name in it ("Larkfield Market groceries")."""
+    tokens = _words(description)
+    allowed = PAYMENT_WORDS | set(_words(account_no))
+    found = None
+    for name in (names,) if isinstance(names, str) else names:
+        words = _words(name)
+        for i in range(len(tokens) - len(words) + 1) if words else ():
+            if tokens[i : i + len(words)] == words:
+                rest = tokens[:i] + tokens[i + len(words) :]
+                if all(t in allowed for t in rest):
+                    return "exact"
+                found = "loose"
+    return found
+
+
+def names_payee(description: str | None, payee: str | Sequence[str], account_no: str = "") -> bool:
+    """The bank line is this payee, exactly (see payee_match)."""
+    return payee_match(description, payee, account_no) == "exact"
+
+
+def draft_digest(draft: dict[str, Any]) -> str:
+    """What an approval to send an email is for: its recipient, subject and body."""
+    text = f"{draft['to_addr']}\n{draft['subject']}\n{draft['body']}"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def payment_window(
@@ -425,13 +461,15 @@ class Ledger:
     def find_payment(
         self,
         amount_pence: int,
-        payee: str,
+        payee: str | Sequence[str],
         window: tuple[str, str] | None,
         bill_id: str | None = None,
+        account_no: str = "",
     ) -> list[dict[str, Any]]:
-        """Bank debits for exactly this amount, naming the payee in full, dated within the
-        bill's window (`window=None`: any date), oldest first. A transaction counts once
-        however many exports carry it, and never if another bill already used it."""
+        """Bank debits for exactly this amount that name the payee, dated within the bill's
+        window (`window=None`: any date), oldest first, each with "match": "exact" or
+        "loose" (see payee_match). A transaction counts once however many exports carry it,
+        and never if another bill already used it."""
         rows = self.rows("transactions", "amount_pence = ?", (-abs(amount_pence),))
         used = {
             (r["txn_id"], r["date"], r["amount_pence"]): r["bill_id"]
@@ -440,13 +478,14 @@ class Ledger:
         hits: dict[tuple[Any, ...], dict[str, Any]] = {}
         for r in sorted(rows, key=lambda r: (r["date"] or "", r["txn_id"])):
             key = (r["txn_id"], r["date"], r["amount_pence"])
-            if key in hits or not names_payee(r["description"], payee):
+            match = payee_match(r["description"], payee, account_no)
+            if key in hits or match is None:
                 continue
             if key in used and used[key] != bill_id:
                 continue
             if window and not (window[0] <= (r["date"] or "") <= window[1]):
                 continue
-            hits[key] = r
+            hits[key] = {**r, "match": match}
         return list(hits.values())
 
     def use_payment(self, txn: dict[str, Any], bill_id: str) -> bool:

@@ -36,6 +36,7 @@ from hearth.ledger import payment_window
 from hearth.runtime.events import Actor
 from hearth.runtime.killswitch import Killed
 from hearth.runtime.run import RunContext, RunStatus, Stage
+from hearth.validate.bill import unsure_why
 from hearth.validate.common import cash, money
 
 if TYPE_CHECKING:
@@ -98,6 +99,20 @@ def _payee(hearth: Hearth, row: dict[str, Any]) -> str:
     return account.display if account else (row.get("supplier") or "")
 
 
+def _find(
+    hearth: Hearth, bill: dict[str, Any], window: tuple[str, str] | None
+) -> list[dict[str, Any]]:
+    account = hearth.household.get(bill.get("account_key") or "")
+    names = account.payee_names if account else (bill.get("supplier") or "",)
+    return hearth.ledger.find_payment(
+        bill["printed_total_pence"],
+        names,
+        window,
+        bill_id=bill["id"],
+        account_no=account.account if account else "",
+    )
+
+
 def _window(bill: dict[str, Any]) -> tuple[str, str] | None:
     def iso_or_none(raw: str | None) -> str | None:
         day = _date(raw)
@@ -123,10 +138,11 @@ def bank_payment(
     window = _window(bill)
     if bill.get("printed_total_pence") is None or not _payee(hearth, bill) or window is None:
         return None
-    hits = hearth.ledger.find_payment(
-        bill["printed_total_pence"], _payee(hearth, bill), window, bill_id=bill["id"]
-    )
-    hits = [h for h in hits if _txn(h) not in (skip or set())]
+    hits = [
+        h
+        for h in _find(hearth, bill, window)
+        if h["match"] == "exact" and _txn(h) not in (skip or set())
+    ]
     return hits[0] if hits else None
 
 
@@ -134,14 +150,20 @@ def bank_payment_maybe(
     hearth: Hearth, bill: dict[str, Any], skip: set[tuple[Any, ...]] | None = None
 ) -> dict[str, Any] | None:
     """A debit that might be this bill's payment but that code can't call it: the bill has
-    no dates to tell, or the debit came after the due date. A person decides."""
+    no dates to tell, the debit came after the due date, or the bank line names the payee
+    with something else ("Larkfield Mobile Insurance"). A person decides."""
     if bill.get("printed_total_pence") is None or not _payee(hearth, bill):
         return None
     window = _window(bill)
-    for r in hearth.ledger.find_payment(
-        bill["printed_total_pence"], _payee(hearth, bill), None, bill_id=bill["id"]
-    ):
-        if _txn(r) not in (skip or set()) and (window is None or (r["date"] or "") > window[1]):
+    for r in _find(hearth, bill, None):
+        exact_in_window = (
+            r["match"] == "exact"
+            and window is not None
+            and window[0] <= (r["date"] or "") <= window[1]
+        )
+        if _txn(r) in (skip or set()) or exact_in_window:
+            continue
+        if window is None or (r["date"] or "") >= window[0]:
             return r
     return None
 
@@ -303,13 +325,9 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                             "action_needed",
                             "warn",
                             f"Was this the {name} payment?",
-                            f"{amount} left the bank to {name} on {maybe['date']}, but Hearth"
-                            " can't tell it is this bill's payment ("
-                            + (
-                                "it came after the due date"
-                                if _window(bill)
-                                else "the bill gives no billing period or due date"
-                            )
+                            f"{amount} left the bank on {maybe['date']}, but Hearth can't tell"
+                            " it is this bill's payment ("
+                            + unsure_why(maybe, _window(bill), name)
                             + "). The bill stays open: if it was, mark it paid yourself.",
                         ),
                         _finish("needs_human", f"{name} bill may be paid: a person checks"),

@@ -443,6 +443,7 @@ function renderApprovals() {
     return el("section", { class: "panel approval" },
       el("span", { class: "a-tool" }, icon(ic), what),
       el("p", { class: "a-what" }, a.display),
+      a.email ? el("pre", { class: "a-email" }, `To: ${a.email.to_addr}\nSubject: ${a.email.subject}\n\n${a.email.body}`) : null,
       a.why ? el("p", { class: "a-why" }, "Why: " + a.why) : null,
       a.sends_at ? el("p", { class: "a-undo" }, icon("clock"), `Sends by itself at ${time(a.sends_at)} unless you cancel it.`) : null,
       a.args && a.args.amount != null && Number(a.args.amount) >= Number(state.confirm_above) ? el("p", { class: "a-undo" }, icon("shield"), "A big payment: you'll retype the amount to approve it.") : null,

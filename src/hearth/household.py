@@ -38,6 +38,12 @@ class Account:
     requirements: dict[str, Any] = field(default_factory=dict)
     # Other domains this supplier's bills arrive from (a billing service, for example).
     senders: tuple[str, ...] = ()
+    # How this payee appears on your bank statement, if not by its name ("LARKFIELD MOB").
+    bank_names: tuple[str, ...] = ()
+
+    @property
+    def payee_names(self) -> tuple[str, ...]:
+        return (self.display, *self.bank_names)
 
     def name_score(self, name: str | None) -> int:
         """How many distinctive words of the supplier name match this account's name."""
@@ -109,6 +115,7 @@ class Household:
                 pay_by_bank=bool(a.get("pay_by_bank", False)),
                 requirements=dict(a.get("requirements", {})),
                 senders=tuple(str(d).lower().lstrip("@") for d in a.get("senders", [])),
+                bank_names=tuple(str(n) for n in a.get("bank_names", []) if str(n).strip()),
             )
             for a in profile.get("accounts", [])
         ]

@@ -28,6 +28,7 @@ DOUBT_FLAGS = {
     "form_in_document": "a form asking for details",
     "reply_to_mismatch": "replies would go to a different domain",
     "parts_disagree": "its plain-text and HTML versions differ",
+    "css_not_evaluated": "CSS Hearth can't evaluate, so text could be hidden from it",
 }
 
 

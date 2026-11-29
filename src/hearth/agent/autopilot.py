@@ -35,9 +35,11 @@ from typing import TYPE_CHECKING, Any
 
 from hearth.agent.payments import open_bill
 from hearth.clock import iso, utcnow
+from hearth.ledger import names_payee
 from hearth.policy.approvals import Approval
 from hearth.policy.provenance import Provenance
 from hearth.runtime.events import Actor
+from hearth.validate.bill import same_bill_dates
 from hearth.validate.common import parse_date
 
 if TYPE_CHECKING:
@@ -87,22 +89,21 @@ def paid_by_hearth(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | Non
     if not key:
         return None
     ref = (bill.get("bill_reference") or "").strip()
-    period = (parse_date(bill.get("period_start")), parse_date(bill.get("period_end")))
+    dates = (
+        parse_date(bill.get("period_start")),
+        parse_date(bill.get("period_end")),
+        parse_date(bill.get("due_date")),
+    )
     for row in hearth.ledger.rows("bills", "account_key = ? AND status = 'paid'", (key,)):
         if row["id"] == bill.get("id"):
             continue
         if ref and (row.get("bill_reference") or "").strip() == ref:
             same = True
-        elif row.get("printed_total_pence") != bill.get("printed_total_pence"):
-            same = False
-        elif any(period):
-            same = (
-                parse_date(row.get("period_start")),
-                parse_date(row.get("period_end")),
-            ) == period
         else:
-            due = parse_date(bill.get("due_date"))
-            same = due is not None and parse_date(row.get("due_date")) == due
+            # The same amount with nearly the same dates (a reissue may move them a day)
+            same = row.get("printed_total_pence") == bill.get(
+                "printed_total_pence"
+            ) and same_bill_dates(row, *dates)
         if same:
             return {"at": row.get("updated_at") or "", "by": "ledger"}
     if ref:
@@ -164,12 +165,12 @@ def past_payments(hearth: Hearth, payee: str, before: date) -> list[Decimal]:
     account = hearth.household.get(payee)
     if account is None:
         return []
-    name = account.display.casefold()
     since = (before - timedelta(days=HISTORY_DAYS)).isoformat()
     rows = [
         r
         for r in hearth.ledger.rows("transactions", "amount_pence < 0 AND date >= ?", (since,))
-        if name in (r["description"] or "").casefold() and (r["date"] or "") <= before.isoformat()
+        if names_payee(r["description"], account.payee_names, account.account)
+        and (r["date"] or "") <= before.isoformat()
     ]
     rows.sort(key=lambda r: r["date"] or "")
     return [Decimal(-r["amount_pence"]) / 100 for r in rows[-3:]]

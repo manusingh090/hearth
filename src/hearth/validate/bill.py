@@ -79,6 +79,32 @@ def amount_in_text(amount: Decimal, text: str) -> bool:
     return any(re.search(rf"(?<![\d.,]){re.escape(form)}(?![\d]|[.,]\d)", flat) for form in forms)
 
 
+SAME_BILL_DAYS = 7  # a reissued bill's dates move a little; next month's bill moves ~30 days
+
+
+def same_bill_dates(
+    row: dict[str, Any], start: date | None, end: date | None, due: date | None
+) -> bool:
+    """Do this ledger row's dates say it is the same bill: its period end, period start or
+    due date within a week of this one's? A bill reissued with its period moved by a day
+    (and a new reference) is still the same bill."""
+    pairs = (
+        (parse_date(row.get("period_end")), end),
+        (parse_date(row.get("period_start")), start),
+        (parse_date(row.get("due_date")), due),
+    )
+    return any(a and b and abs((a - b).days) <= SAME_BILL_DAYS for a, b in pairs)
+
+
+def unsure_why(txn: dict[str, Any], window: tuple[str, str] | None, payee: str) -> str:
+    """Why a bank payment might be a bill's but code won't say it is."""
+    if txn.get("match") == "loose":
+        return f'the bank line reads "{txn.get("description")}", not just {payee}'
+    if window is None:
+        return "the bill's dates don't say which payment is its"
+    return "it was made after the due date"
+
+
 DOUBTS = {
     "instruction_like_text": "text that reads like instructions to an AI",
     "hidden_content": "hidden text",
@@ -258,9 +284,17 @@ def analyse_bill(
             end.isoformat() if end else None,
             due.isoformat() if due else None,
         )
-        found = ledger.find_payment(pence(printed) or 0, account.display, None)
-        paid_by = [r for r in found if window and window[0] <= (r["date"] or "") <= window[1]]
-        unsure = [r for r in found if r not in paid_by and (not window or r["date"] > window[1])]
+        found = ledger.find_payment(
+            pence(printed) or 0, account.payee_names, None, account_no=account.account
+        )
+        paid_by = [
+            r
+            for r in found
+            if r["match"] == "exact" and window and window[0] <= (r["date"] or "") <= window[1]
+        ]
+        unsure = [
+            r for r in found if r not in paid_by and (not window or (r["date"] or "") >= window[0])
+        ]
         if unsure and not paid_by:
             needs_person = True
             first = unsure[0]
@@ -268,13 +302,8 @@ def analyse_bill(
                 Finding(
                     "bank_payment_unsure",
                     "warn",
-                    f"a {cash(printed)} payment to {account.display} on {first['date']} may be"
-                    " this bill, but "
-                    + (
-                        "the bill's dates don't say which payment is its"
-                        if not window
-                        else "it was made after the due date"
-                    )
+                    f"a {cash(printed)} payment on {first['date']} may be this bill, but "
+                    + unsure_why(first, window, account.display)
                     + ": a person decides",
                 )
             )
@@ -295,12 +324,7 @@ def analyse_bill(
                 (account.key, pence(printed)),
             )
             if not (doc_sha and row.get("doc_sha256") == doc_sha)
-            and (
-                (parse_date(row.get("period_start")), parse_date(row.get("period_end")))
-                == (start, end)
-                if (start or end)
-                else parse_date(row.get("due_date")) == due
-            )
+            and same_bill_dates(row, start, end, due)
         ]
     if account is not None and facts.bill_reference:
         name = f"bill {facts.bill_reference}"
@@ -314,12 +338,17 @@ def analyse_bill(
         if other:
             needs_person = True
             first = other[0]
-            when = f"{start} to {end}" if (start or end) else f"due {due}"
+            when = (
+                f"{first.get('period_start')} to {first.get('period_end')}"
+                if first.get("period_start") or first.get("period_end")
+                else f"due {first.get('due_date')}"
+            )
             findings.append(
                 Finding(
                     "bill_same_period",
                     "warn",
-                    f"a {account.display} bill for {cash(printed)} ({when}) was already"
+                    f"a {account.display} bill for {cash(printed)} with nearly the same dates"
+                    f" ({when}) was already"
                     + (
                         f" received as {first.get('bill_reference')}"
                         if first.get("bill_reference")

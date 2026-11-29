@@ -13,8 +13,9 @@
 [actions]
 notify_household = "L0"       # emails to the household's own address
 portal_prepare_switch = "L0"  # gets a quote ready; nothing changes until it is confirmed
-outbox_send = "L1"            # an email to a supplier: sends itself after a 30-minute undo
-                              # window, but only if code wrote it or the document's origin and
-                              # figures checked out; anything else asks you (as L3)
+outbox_send = "L1"            # an email to a supplier. Only a chase Hearth's code wrote (asking
+                              # an insurer where a claim stands: it changes nothing) sends itself
+                              # after a 30-minute undo window. A switch, cancellation or dispute
+                              # email (anything written about a document) asks you (as L3)
 bank_pay_bill = "L2"          # a routine bill, under a standing rule; otherwise asks
 portal_confirm_switch = "L3"  # switching supplier or plan
