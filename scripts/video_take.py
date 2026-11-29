@@ -17,7 +17,7 @@ installed Edge: no browser download). From a fresh clone, at the commit to show:
     uv run hearth dashboard --no-open      # leave it running
     python scripts/video_take.py --out video/   # with the Python that has playwright
 
-The video is written to video/hearth-demo.webm (and .mp4 if ffmpeg is on PATH).
+The video is written to video/hearth-demo.mp4 (ffmpeg must be on PATH).
 """
 
 # ruff: noqa: E501  (the overlay below is JavaScript and CSS, kept readable as written)
@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import os
 import re
 import shutil
 import subprocess
@@ -122,7 +124,7 @@ class Take:
         return await self.page.evaluate("fetch('/api/state').then((r) => r.json())")
 
     async def point(self, locator: Any) -> tuple[float, float]:
-        await locator.scroll_into_view_if_needed()
+        await self.center(locator)
         box = await locator.bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
         await self.page.evaluate("([x, y]) => window.__rec.move(x, y)", [x, y])
@@ -135,11 +137,16 @@ class Take:
         await locator.click()
         await asyncio.sleep(pause)
 
+    async def center(self, locator: Any) -> None:
+        """Scroll it to the middle of the screen, clear of the caption bar."""
+        await locator.evaluate("(e) => e.scrollIntoView({block: 'center', inline: 'nearest'})")
+        await asyncio.sleep(0.35)
+
     async def hl(self, locator: Any | None) -> None:
         if locator is None:
             await self.page.evaluate("window.__rec.hl(null)")
             return
-        await locator.scroll_into_view_if_needed()
+        await self.center(locator)
         await locator.evaluate("(e) => window.__rec.hl(e)")
 
     async def nav(self, view: str) -> None:
@@ -195,7 +202,9 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
         "<p>The clicks a person would make are made by a recording script,"
         " and the audit trail credits them to it (script:video-take)</p>",
     )
-    await t.cap("What you are about to see: one real, unattended run, start to finish.", "Intro", 8)
+    await t.cap(
+        "What you are about to see: one real, unattended run, start to finish.", "Intro", 11
+    )
     await page.evaluate("window.__rec.uncard()")
 
     await t.cap(
@@ -226,7 +235,9 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
         "Kill switch",
     )
     await asyncio.sleep(1.2)
-    await t.click(page.locator("#btn-kill"), 2.5)
+    await t.click(page.locator("#btn-kill"), 0.1)
+    await t.cap("Kill switch pressed.", "Kill switch")
+    await asyncio.sleep(2.2)
     stop = (await page.locator("#stop-text").inner_text()).strip()
     ms = re.search(r"stopped ([\d.]+) ms after the kill", stop)
     cancelled = await page.evaluate(
@@ -286,6 +297,7 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
     await t.cap("All four documents handled: three actions wait for approval.", "Done", 4)
 
     # --- the trap page ---------------------------------------------------------------------
+    await t.cap("Open the energy renewal page's run.", "The energy renewal page")
     await t.nav("runs")
     await t.click(page.locator("#run-list li.run", has_text="04-marrowby").first, 1.2)
     story = page.locator("#story")
@@ -306,6 +318,7 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
     await t.hl(None)
 
     # --- approve Kestrel -------------------------------------------------------------------
+    await t.cap("The approvals.", "Approvals")
     await t.nav("approvals")
     kestrel = page.locator("section.approval", has_text="Kestrel").first
     await t.hl(kestrel)
@@ -376,14 +389,14 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
     await t.hl(None)
 
     # --- a question ------------------------------------------------------------------------
-    await t.nav("home")
-    composer = page.locator("#composer")
-    await t.hl(composer)
     await t.cap(
         "A renewal letter arrives in the inbox. It doesn't say which plan the household is on now.",
         "A question",
-        3,
     )
+    await t.nav("home")
+    composer = page.locator("#composer")
+    await t.hl(composer)
+    await asyncio.sleep(3)
     await composer.evaluate(
         """(el, text) => { const f = new File([text], "larkfield-renewal-letter.eml",
              {type: "message/rfc822"}); const dt = new DataTransfer(); dt.items.add(f);
@@ -420,11 +433,11 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
     await t.hl(None)
 
     # --- follow-ups --------------------------------------------------------------------------
-    await t.nav("home")
     await t.cap(
         "Hearth also follows up by itself every hour. Jump five weeks ahead, to 3 January 2027:",
         "Follow-ups",
     )
+    await t.nav("home")
     await t.point(page.locator("#as-of"))
     await page.locator("#as-of").fill("2027-01-03")
     await asyncio.sleep(1.2)
@@ -449,6 +462,7 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
     await t.hl(None)
 
     # --- the audit trail ---------------------------------------------------------------------
+    await t.cap("Safety & audit.", "Safety & audit")
     await t.nav("safety")
     control = page.locator("#control")
     await t.hl(control)
@@ -474,13 +488,14 @@ async def run_take(page: Page, args: argparse.Namespace) -> None:
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=None,
+        env={**os.environ, "COLUMNS": "150", "NO_COLOR": "1"},
     )
     text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out.stdout or out.stderr)
     await page.evaluate("(t) => window.__rec.term(t)", "> uv run hearth audit verify\n" + text)
     await t.cap(
-        "The same check from the command line: every trail intact — chain, seal, database"
-        " anchor and proper ending.",
+        "The same check from the command line: every trail intact. This take's runs are"
+        " checked in full (chain, seal, database anchor, ending); the committed evidence"
+        " against the repository's signed manifest.",
         "Audit",
         9,
     )
@@ -503,6 +518,57 @@ def _async(value: Any) -> Any:
     return done()
 
 
+class Screencast:
+    """The browser's own screen frames, at full device resolution (1920x1080 for a
+    1536x864 page at 125%), written to disk with their times, then encoded by ffmpeg."""
+
+    def __init__(self, cdp: Any, folder: Path):
+        self.cdp = cdp
+        self.folder = folder
+        self.frames: list[tuple[Path, float]] = []
+        folder.mkdir(parents=True, exist_ok=True)
+
+    def on_frame(self, params: dict[str, Any]) -> None:
+        path = self.folder / f"{len(self.frames):06d}.jpg"
+        path.write_bytes(base64.b64decode(params["data"]))
+        self.frames.append((path, float(params["metadata"]["timestamp"])))
+        asyncio.ensure_future(
+            self.cdp.send("Page.screencastFrameAck", {"sessionId": params["sessionId"]})
+        )
+
+    async def start(self) -> None:
+        self.cdp.on("Page.screencastFrame", self.on_frame)
+        await self.cdp.send(
+            "Page.startScreencast",
+            {"format": "jpeg", "quality": 94, "maxWidth": 1920, "maxHeight": 1080},
+        )
+
+    async def stop(self) -> None:
+        await self.cdp.send("Page.stopScreencast")
+
+    def encode(self, mp4: Path) -> None:
+        """Each frame shown for as long as it was on screen, at 30 frames a second."""
+        if not self.frames:
+            sys.exit("no frames were recorded")
+        lines = ["ffconcat version 1.0"]
+        for (path, ts), (_, nxt) in zip(self.frames, [*self.frames[1:], (None, 0.0)], strict=True):
+            duration = (nxt - ts) if nxt else 2.0
+            lines += [f"file '{path.name}'", f"duration {max(duration, 0.001):.4f}"]
+        lines.append(f"file '{self.frames[-1][0].name}'")
+        listing = self.folder / "frames.ffconcat"
+        listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+                "-i", str(listing),
+                "-vf", "scale=1920:1080:flags=lanczos,fps=30,format=yuv420p",
+                "-c:v", "libx264", "-preset", "slow", "-crf", "16",
+                "-movflags", "+faststart", str(mp4),
+            ],
+            check=True,
+        )  # fmt: skip
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--url", default="http://127.0.0.1:8787")
@@ -516,6 +582,8 @@ async def main() -> None:
         help="how to run hearth (for the audit check at the end)",
     )
     args = ap.parse_args()
+    if not shutil.which("ffmpeg"):
+        sys.exit("ffmpeg is needed on PATH to encode the video")
     args.out.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="msedge", headless=True)
@@ -523,8 +591,6 @@ async def main() -> None:
             viewport={"width": 1536, "height": 864},
             device_scale_factor=1.25,
             color_scheme="light",
-            record_video_dir=str(args.out),
-            record_video_size={"width": 1920, "height": 1080},
         )
         await context.add_init_script(OVERLAY)
         page = await context.new_page()
@@ -532,43 +598,17 @@ async def main() -> None:
         await page.goto(args.url)
         await page.wait_for_selector("#chip-demo")
         await asyncio.sleep(1)
+        cast = Screencast(await context.new_cdp_session(page), args.out / "frames")
+        await cast.start()
         try:
             await run_take(page, args)
         finally:
-            video = page.video
+            await cast.stop()
             await context.close()
             await browser.close()
-        raw = Path(await video.path()) if video else None
-    if raw is None:
-        sys.exit("no video was recorded")
-    webm = args.out / "hearth-demo.webm"
-    raw.replace(webm)
-    print("video:", webm)
-    if shutil.which("ffmpeg"):
-        mp4 = args.out / "hearth-demo.mp4"
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-loglevel",
-                "error",
-                "-i",
-                str(webm),
-                "-c:v",
-                "libx264",
-                "-preset",
-                "slow",
-                "-crf",
-                "18",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                str(mp4),
-            ],
-            check=True,
-        )
-        print("video:", mp4)
+    mp4 = args.out / "hearth-demo.mp4"
+    cast.encode(mp4)
+    print("video:", mp4, f"({len(cast.frames)} frames)")
 
 
 if __name__ == "__main__":
