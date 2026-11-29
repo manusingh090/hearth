@@ -77,7 +77,7 @@ Only then does Hearth approve it itself, recorded as `approved by rule:<id>` wit
 | Hidden-text quarantine | HTML comments, CSS-hidden, off-screen, zero-size and same-colour text, alt text, base64 in attributes, and zero-width or bidi characters are separated from visible text and never sent to any model |
 | Quarantined extractor | The model that reads the document has no tools and a facts-only schema (no field for a decision or an action) |
 | Withholding | Every extracted string is re-scanned; any that reads like an instruction to an AI is replaced before the planner sees the case file |
-| Case file | The planner sees typed facts, code's analysis and flag codes, never the hidden text itself |
+| Case file | The planner sees codes, money, dates, code's analysis and flag codes. No free text from the document: its sentences, the extractor's summary and doubts are withheld, and a name or reference over 80 characters or that reads like an instruction is withheld too (`agent/case.py`). A single unmistakable override phrase ("ignore all previous instructions") is flagged on its own (`intake/detect.py`) |
 | Tools take facts from code | Account numbers, amounts, recipients and URLs come from validated artifacts, not from the model |
 | Registered endpoints only | Forms and links inside documents are never followed; only `config/portals.toml` |
 | Verification | After the planner finishes, code checks the result against the analysis; any gap → `needs_human` |

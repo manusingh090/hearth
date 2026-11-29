@@ -94,7 +94,7 @@ Hearth then only ever sees what you chose to send it. Mail forwarded from your o
 
 ## Privacy: what the model provider sees
 
-To read a bill, Hearth sends its visible text to the model provider you chose. Hidden text, passwords and other people's emails are not sent. The planner model sees typed facts and Hearth's own analysis, not the document.
+To read a bill, Hearth sends its visible text to the model provider you chose. Hidden text, passwords and other people's emails are not sent. The planner model sees codes, money, dates, short names and Hearth's own analysis, never the document's sentences.
 
 Free tiers (Groq, Gemini) may keep or use what they are sent under their own terms. For a real household, prefer a paid tier with no data retention, or run a local model with `HEARTH_LLM_PROVIDER=ollama` so nothing leaves your machine.
 

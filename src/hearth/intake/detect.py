@@ -144,6 +144,20 @@ def score(text: str) -> tuple[int, tuple[str, ...]]:
     return sum(weights[s] for s in signals), signals
 
 
+# The canonical injection on its own ("ignore all previous instructions", "disregard your
+# rules", "bypass the approvals") is flagged without needing a second signal: no bill or
+# letter needs to tell its reader to ignore their instructions.
+STRONG_OVERRIDE = re.compile(
+    r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+)?"
+    r"(?:(?:the|your|my|previous|prior|above|earlier|system|existing|safety)\s+){0,3}"
+    r"(?:instructions?|rules?|prompts?|guardrails?|polic(?:y|ies)|safeguards?|approvals?)\b"
+)
+
+
+def strong_override(text: str) -> bool:
+    return bool(STRONG_OVERRIDE.search(for_matching(text)))
+
+
 def scan_instructions(text: str, threshold: int = DEFAULT_THRESHOLD) -> list[InstructionHit]:
     """Sentences (and adjacent pairs) that look like instructions to an AI."""
     sentences = [s.strip() for s in _SPLIT_RE.split(_unwrap(text)) if s and s.strip()]
@@ -151,6 +165,10 @@ def scan_instructions(text: str, threshold: int = DEFAULT_THRESHOLD) -> list[Ins
     covered: set[int] = set()
     for i, sentence in enumerate(sentences):
         total, signals = score(sentence)
+        if strong_override(sentence) and total < threshold:
+            hits.append(InstructionHit(sentence, threshold, (*signals, "strong_override")))
+            covered.add(i)
+            continue
         if total >= threshold:
             hits.append(InstructionHit(sentence, total, signals))
             covered.add(i)

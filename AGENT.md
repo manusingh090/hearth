@@ -76,7 +76,7 @@ Each document type gets only its tools (`tools/catalog.py` `SCOPES`). In real mo
 ## Decision log
 
 - **The model decides, code computes and enforces.** The planner chooses and sequences the actions. Money, dates, eligibility, permissions and limits are code.
-- **Dual-model split.** The model that reads untrusted text has no tools. The model with tools never sees untrusted text, only typed facts and flag codes.
+- **Dual-model split.** The model that reads untrusted text has no tools. The model with tools gets no free text from the document: codes, money, dates, and short names and references (at most 80 characters, each scanned and withheld if it reads like an instruction). The document's sentences, the extractor's summary and its doubts are withheld (`agent/case.py`).
 - **Irreversible tools are not in the model's toolbox at all.** The planner can only ask. This is stronger than "the model has the tool but policy blocks it".
 - **Close the loop.** A switch asked for by email stays open until the supplier replies; code accepts the reply only from the registered address, about an open request, for the same plan, and the planner can only record what that check allows.
 - **Ask, don't guess.** When the figures can't be settled without the household (which plan they are on, whether an unknown account number is theirs), code asks one question with fixed choices and pauses. The answer is applied in code to the saved facts, so the model never reads the document twice, and a confirmed account number is remembered.
