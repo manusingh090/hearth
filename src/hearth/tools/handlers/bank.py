@@ -75,9 +75,10 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
                     "payee": a.payee,
                     "amount": str(a.amount),
                     "reference": a.reference,
-                    # The approval's id: if this call is cut off and anything repeats it,
-                    # the bank recognises it and does not pay twice.
-                    "key": ctx.artifacts.get("approval_id"),
+                    # The first approval's id, kept across retries (agent/payments.py): if
+                    # this call is cut off and anything repeats it, the bank does not pay
+                    # twice.
+                    "key": ctx.artifacts.get("payment_key"),
                 },
             )
 

@@ -25,6 +25,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+from hearth.agent.payments import carry_key, payment_key, settle
 from hearth.agent.planner import substitute
 from hearth.clock import parse_iso, utcnow
 from hearth.household import Account
@@ -714,7 +715,8 @@ async def _check_payment(hearth: Hearth, ctx: RunContext, item: FollowUp) -> Non
     svc = hearth.services
     used = svc.approvals.get(item.check["approval_id"])
     title = item.title.replace("Check the ", "").replace(" payment with the bank", "")
-    found = await svc.executor.call(ctx, "bank_find_payment", {"key": used.id})
+    key = payment_key(svc.conn, used)
+    found = await svc.executor.call(ctx, "bank_find_payment", {"key": key})
     again = [
         a for a in svc.approvals.list("pending") if a.tool == used.tool and a.args == used.args
     ]
@@ -732,7 +734,7 @@ async def _check_payment(hearth: Hearth, ctx: RunContext, item: FollowUp) -> Non
             _finish("needs_human", "bank not reachable; will check again"),
         ]
     elif found.data.get("found"):
-        hearth.ledger.update("bills", item.check["bill_id"], status="paid")
+        settle(hearth, ctx.run_id, used.tool, used.args, utcnow())
         for a in again:
             svc.approvals.lapse(a.id, by="code:payment-check")
         paid = found.data["payment"]
@@ -767,6 +769,7 @@ async def _check_payment(hearth: Hearth, ctx: RunContext, item: FollowUp) -> Non
             "the payment was cut off and the bank confirms it was not made; approve again to pay",
             used.display,
         )
+        carry_key(svc.conn, new.id, key)
         ctx.emit(
             "approval_requested",
             Actor.POLICY,

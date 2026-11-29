@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from hearth.agent.payments import bank_has, carry_key, open_bill, payment_key, settle
 from hearth.agent.runner import Hearth
+from hearth.clock import utcnow
 from hearth.policy.approvals import ApprovalError
 from hearth.runtime.events import Actor
 from hearth.runtime.killswitch import Killed
@@ -50,7 +52,8 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
     elif not await is_up(hearth.endpoints):
         ctx.finish(RunStatus.FAILED, "the sandbox is not reachable; the approval was not used")
         return {"ok": False, "run_id": ctx.run_id, "error": "sandbox not reachable"}
-    ctx.artifacts["approval_id"] = approval.id  # the bank's idempotency key
+    key = payment_key(svc.conn, approval)  # the bank's idempotency key, kept across retries
+    ctx.artifacts["payment_key"] = key
     try:
         result = await svc.executor.call(ctx, approval.tool, approval.args)
     except Killed as exc:
@@ -63,8 +66,10 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
             for row in ledger.rows("renewals", "quote_id = ?", (approval.args.get("quote_id"),)):
                 ledger.update("renewals", row["id"], status="switched")
         elif approval.tool == "bank_pay_bill":
-            for row in ledger.rows("bills", "run_id = ? AND status = 'due'", (approval.run_id,)):
-                ledger.update("bills", row["id"], status="paid")
+            # Found by what was paid, not by run: a retry approved later settles it too.
+            bill = open_bill(ledger, approval.args)
+            if bill is not None:
+                ledger.update("bills", bill["id"], status="paid")
         ledger.add_brief_item(ctx.run_id, "done", "info", "Approved action done", approval.display)
         if approval.tool == "bank_pay_bill" and not by_rule:
             _offer_rule(hearth, ctx.run_id, str(approval.args.get("payee")))
@@ -76,15 +81,37 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
         )
     else:
         # The approval stays used: if the action half-happened (a payment that went through
-        # before a timeout), retrying it automatically could do it twice. Instead the
-        # household gets a fresh request for the identical action and decides.
+        # before a timeout), retrying it automatically could do it twice. A payment is first
+        # looked up at the bank by its key; only if the bank did not take it does the
+        # household get a fresh request, which keeps the same key.
         retry = None
+        bank_said: dict[str, Any] | None = None
+        if approval.tool == "bank_pay_bill" and not svc.kill.engaged():
+            bank_said = await bank_has(hearth, ctx, key)
+            if bank_said:
+                settle(hearth, ctx.run_id, approval.tool, approval.args, utcnow())
+                ctx.emit("payment_confirmed_by_bank", Actor.CODE, key=key, payment=bank_said)
+                ledger.add_brief_item(
+                    ctx.run_id,
+                    "done",
+                    "info",
+                    "Paid (the bank confirmed it)",
+                    f"{approval.display} The call failed ({str(result.error)[:80]}), but the"
+                    " bank shows the payment was made, so the bill is marked paid and"
+                    " nothing is retried.",
+                )
+                ctx.finish(RunStatus.DONE, "paid: the bank confirmed it after the call failed")
+                ledger.write_brief_markdown(hearth.household.name)
+                return {"ok": True, "run_id": ctx.run_id, "result": bank_said, "error": None}
         if not svc.kill.engaged():
-            caution = (
-                " Check your bank first: the first attempt may have gone through."
-                if approval.tool == "bank_pay_bill"
-                else ""
-            )
+            caution = ""
+            if approval.tool == "bank_pay_bill":
+                caution = (
+                    " The bank confirms the first attempt was not paid."
+                    if bank_said == {}
+                    else " Hearth could not check with the bank, but a retry carries the same"
+                    " payment key, so the bank will not pay twice."
+                )
             retry = svc.approvals.request(
                 ctx.run_id,
                 approval.tool,
@@ -93,6 +120,8 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
                 f" retry.{caution}",
                 approval.display,
             )
+            if approval.tool == "bank_pay_bill":
+                carry_key(svc.conn, retry.id, key)
             ctx.emit(
                 "approval_requested",
                 Actor.POLICY,

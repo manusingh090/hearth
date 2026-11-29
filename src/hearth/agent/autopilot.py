@@ -28,6 +28,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+from hearth.agent.payments import open_bill
 from hearth.clock import utcnow
 from hearth.policy.approvals import Approval
 from hearth.policy.provenance import Provenance
@@ -174,12 +175,7 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
 
     amount = Decimal(str(args.get("amount", "0")))
     pence = int((amount * 100).to_integral_value())
-    bills = hearth.ledger.rows(
-        "bills",
-        "run_id = ? AND status = 'due' AND account_key = ? AND printed_total_pence = ?",
-        (approval.run_id, payee, pence),
-    )
-    bill = bills[0] if bills else None
+    bill = open_bill(hearth.ledger, args)
     result.add(
         "matches an open bill",
         bill is not None and (bill["bill_reference"] or "") in (str(args.get("reference", "")), ""),

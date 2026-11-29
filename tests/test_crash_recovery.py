@@ -210,3 +210,129 @@ def test_when_the_bank_cannot_be_reached_the_check_is_tried_again_later(cr_setti
     a, runs, keys = asyncio.run(go())
     assert [r.status for r in runs if "with the bank" in r.file] == ["needs_human"]
     assert f"payment_check:{a.id}" not in keys, "asked again at the next follow-up"
+
+
+# --- a payment whose reply is lost: never paid twice, the bill always settled ---------------
+
+
+def _bank_payments(settings):
+    import json
+
+    path = settings.out_dir / "sandbox" / "state.json"
+    return json.loads(path.read_text(encoding="utf-8"))["payments"] if path.exists() else []
+
+
+def _lossy_bank(monkeypatch, reaches_bank: bool):
+    """The bank call fails after (or before) the bank has taken the payment."""
+    from hearth.tools import portal
+    from hearth.tools.base import ToolError
+    from hearth.tools.handlers import bank
+
+    real = portal.call_json
+
+    async def lossy(client, method, url, **kw):
+        if url.endswith("/payments") and method == "POST":
+            if reaches_bank:
+                await real(client, method, url, **kw)
+            raise ToolError("timed out waiting for the bank")
+        return await real(client, method, url, **kw)
+
+    monkeypatch.setattr(bank, "call_json", lossy)
+    return lambda: monkeypatch.setattr(bank, "call_json", real)
+
+
+async def _approve_and_pay(rt, approval_id):
+    from hearth.agent.actions import execute_approval
+
+    rt.services.approvals.approve(approval_id, by="human:test")
+    return await execute_approval(rt.hearth, approval_id)
+
+
+def _paid_pence(rt):
+    return [r[0] for r in rt.services.conn.execute("SELECT amount_pence FROM payments")]
+
+
+def test_a_payment_whose_reply_was_lost_is_confirmed_with_the_bank_not_retried(
+    cr_settings, monkeypatch
+):
+    settings = _sandbox_settings(cr_settings)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            await rt.hearth.process(BILL)
+            [a] = rt.services.approvals.list("pending")
+            _lossy_bank(monkeypatch, reaches_bank=True)
+            result = await _approve_and_pay(rt, a.id)
+            return (
+                result,
+                rt.services.approvals.list("pending"),
+                rt.hearth.ledger.rows("bills"),
+                _paid_pence(rt),
+            )
+        finally:
+            rt.close()
+
+    result, pending, bills, capped = asyncio.run(go())
+    assert result["ok"], result
+    assert pending == [], "no retry is offered for a payment the bank took"
+    assert [b["status"] for b in bills] == ["paid"]
+    assert [p["amount"] for p in _bank_payments(settings)] == [21.6]
+    assert capped == [2160], "counted against the caps although the call never returned"
+
+
+def test_a_retry_carries_the_first_key_so_the_bank_never_pays_twice(cr_settings, monkeypatch):
+    """The judge's case: the first attempt reached the bank, Hearth could not check, and a
+    person approved the retry. One payment, and the bill is settled."""
+    from hearth.agent import actions
+
+    settings = _sandbox_settings(cr_settings)
+
+    async def cannot_ask(hearth, ctx, key):
+        return None  # the bank lookup is down too
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            await rt.hearth.process(BILL)
+            [first] = rt.services.approvals.list("pending")
+            restore = _lossy_bank(monkeypatch, reaches_bank=True)
+            monkeypatch.setattr(actions, "bank_has", cannot_ask)
+            failed = await _approve_and_pay(rt, first.id)
+            [retry] = rt.services.approvals.list("pending")
+            restore()
+            done = await _approve_and_pay(rt, retry.id)
+            return failed, retry, done, rt.hearth.ledger.rows("bills"), _paid_pence(rt)
+        finally:
+            rt.close()
+
+    failed, retry, done, bills, capped = asyncio.run(go())
+    assert not failed["ok"] and "same payment key" in retry.why
+    assert done["ok"]
+    payments = _bank_payments(settings)
+    assert len(payments) == 1, "the retry reached the bank with the first key: no second payment"
+    assert [b["status"] for b in bills] == ["paid"], "found by payee and amount, not by run"
+    assert capped == [2160]
+
+
+def test_a_retry_after_a_payment_that_never_reached_the_bank_pays_once(cr_settings, monkeypatch):
+    settings = _sandbox_settings(cr_settings)
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        try:
+            await rt.hearth.process(BILL)
+            [first] = rt.services.approvals.list("pending")
+            restore = _lossy_bank(monkeypatch, reaches_bank=False)
+            await _approve_and_pay(rt, first.id)
+            [retry] = rt.services.approvals.list("pending")
+            restore()
+            done = await _approve_and_pay(rt, retry.id)
+            return retry, done, rt.hearth.ledger.rows("bills")
+        finally:
+            rt.close()
+
+    retry, done, bills = asyncio.run(go())
+    assert "confirms the first attempt was not paid" in retry.why
+    assert done["ok"] and [b["status"] for b in bills] == ["paid"]
+    assert len(_bank_payments(settings)) == 1
