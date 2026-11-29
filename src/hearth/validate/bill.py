@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -51,6 +52,22 @@ class BillAnalysis:
         }
 
 
+_SUMMARY_ROWS = (
+    ("subtotal", re.compile(r"\bsub\s*-?\s*total\b")),
+    ("tax", re.compile(r"\b(?:vat|tax|gst)\b")),
+    ("total", re.compile(r"\b(?:total|amount due|balance due|to pay)\b")),
+)
+
+
+def _summary_row(label: str) -> str | None:
+    """Which stated figure a line item's label names, if any (subtotal before total)."""
+    text = label.casefold()
+    for kind, rx in _SUMMARY_ROWS:
+        if rx.search(text):
+            return kind
+    return None
+
+
 def analyse_bill(
     facts: BillFacts, household: Household, ledger: Ledger, today: date
 ) -> BillAnalysis:
@@ -73,12 +90,32 @@ def analyse_bill(
     elif match.problem and "is not our account" in match.problem:
         findings.append(Finding("account_match_uncertain", "error", match.problem))
 
-    items = [money(i.amount) for i in facts.line_items]
-    known = [i for i in items if i is not None]
-    items_sum = sum(known, Decimal("0")).quantize(CENT) if known else None
     subtotal = money(facts.subtotal)
     tax = money(facts.tax_amount)
     printed = money(facts.total_due)
+    # A reader sometimes lists the bill's own Subtotal, VAT or Total rows as line items.
+    # A row is set aside only when its label names one of those figures and its amount
+    # is exactly that stated figure: the bill repeating itself, not a charge.
+    stated = {"subtotal": subtotal, "tax": tax, "total": printed}
+    charges, repeated = [], []
+    for item in facts.line_items:
+        amount = money(item.amount)
+        kind = _summary_row(item.description)
+        if kind is not None and amount is not None and amount == stated.get(kind):
+            repeated.append(item.description)
+        else:
+            charges.append(amount)
+    if repeated:
+        findings.append(
+            Finding(
+                "summary_rows_set_aside",
+                "info",
+                "rows that repeat the bill's own figures were not counted as charges: "
+                + ", ".join(repeated[:4]),
+            )
+        )
+    known = [i for i in charges if i is not None]
+    items_sum = sum(known, Decimal("0")).quantize(CENT) if known else None
     ok = True
 
     if items_sum is not None and subtotal is not None and items_sum != subtotal:
