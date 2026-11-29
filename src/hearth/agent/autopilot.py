@@ -54,8 +54,10 @@ class RuleCheck:
     rule_id: str | None
     checks: list[dict[str, Any]] = field(default_factory=list)
 
-    def add(self, name: str, ok: bool, detail: str = "") -> bool:
-        self.checks.append({"check": name, "ok": ok, "detail": detail})
+    def add(self, name: str, ok: bool, failed: str = "", passed: str = "") -> bool:
+        """Record a check with a sentence that is true for its result: `passed` when it
+        passed, `failed` when it did not."""
+        self.checks.append({"check": name, "ok": ok, "detail": passed if ok else failed})
         return ok
 
     @property
@@ -163,15 +165,21 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
         "autonomy level",
         svc.autonomy is not None and svc.autonomy.allows_rules(tool),
         f"{tool} is {svc.autonomy.level(tool) if svc.autonomy else 'L3'}: always asks",
+        f"{tool} is {svc.autonomy.level(tool) if svc.autonomy else 'L3'}: a rule may approve it",
     ):
         return result
     rule, why = hearth.rules.usable(tool, payee)
-    if not result.add("standing rule", rule is not None, why):
+    if not result.add(
+        "standing rule",
+        rule is not None,
+        why,
+        f"{rule.id}: active, signed, until {rule.expires_at[:10]}" if rule else "",
+    ):
         return result
     assert rule is not None
     result.rule_id = rule.id
     ok, why = _provenance(hearth, approval.run_id)
-    result.add("provenance", ok, why)
+    result.add("provenance", ok, why, "from the registered sender, with nothing hidden or injected")
 
     amount = Decimal(str(args.get("amount", "0")))
     pence = int((amount * 100).to_integral_value())
@@ -180,11 +188,15 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
         "matches an open bill",
         bill is not None and (bill["bill_reference"] or "") in (str(args.get("reference", "")), ""),
         "no open bill in the ledger with this payee, amount and reference",
+        f"the open bill {bill['bill_reference'] or ''} for {amount}".replace("  ", " ")
+        if bill
+        else "",
     )
     result.add(
         "under the rule's maximum",
         pence <= rule.max_pence,
         f"{amount} is over the rule's {rule.max_pence / 100:.2f}",
+        f"{amount} is within the rule's {rule.max_pence / 100:.2f}",
     )
     history, source = past_payments(hearth, payee, today), "bank payments"
     if not history:
@@ -199,6 +211,8 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
             off <= rule.within_pct,
             f"{amount} is {off:.0f}% from the usual {usual:.2f}, from {source}"
             f" (rule allows {rule.within_pct}%)",
+            f"{amount} is {off:.0f}% from the usual {usual:.2f}, from {source}"
+            f" (rule allows {rule.within_pct}%)",
         )
     else:
         result.add("close to the usual amount", False, "no past payments to compare with")
@@ -207,12 +221,14 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
         result.add(
             "due soon, not overdue",
             due is not None and today <= due <= today + timedelta(days=DUE_WITHIN_DAYS),
-            f"due date {due or 'unknown'}",
+            f"due date {due or 'unknown'}: outside today to {DUE_WITHIN_DAYS} days ahead",
+            f"due {due}",
         )
         result.add(
             "not already paid",
             bank_payment(hearth, bill) is None,
             "the bank already shows this payment",
+            "the bank exports show no payment for it yet",
         )
     if rule.once_per_cycle:
         recent = hearth.rules.uses(payee, utcnow() - timedelta(days=25))
@@ -220,9 +236,15 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
             "once a billing cycle",
             not recent,
             f"already paid {payee} automatically on {recent[-1]['at'][:10]}" if recent else "",
+            f"no automatic payment to {payee} in the last 25 days",
         )
     limit_hit = spending_limit_hit(hearth, payee, amount)
-    result.add("spending limits", limit_hit is None, limit_hit or "")
+    result.add(
+        "spending limits",
+        limit_hit is None,
+        limit_hit or "",
+        "within the limits for automatic payments (day, week, month, payee)",
+    )
     result.ok = all(c["ok"] for c in result.checks)
     return result
 

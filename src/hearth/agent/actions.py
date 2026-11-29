@@ -15,7 +15,7 @@ from hearth.agent.payments import bank_has, carry_key, open_bill, payment_key, s
 from hearth.agent.runner import Hearth
 from hearth.clock import utcnow
 from hearth.policy.approvals import ApprovalError
-from hearth.runtime.events import Actor
+from hearth.runtime.events import Actor, actor_for
 from hearth.runtime.killswitch import Killed
 from hearth.runtime.run import RunStatus
 from hearth.tools.portal import is_up
@@ -32,7 +32,7 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
     )
     ctx.emit(
         "approved_action_started",
-        Actor.POLICY if by_rule else Actor.HUMAN,  # a standing rule, not a person, said yes
+        actor_for(approval.decided_by),  # a person, a standing rule, or a script
         approval_id=approval.id,
         tool=approval.tool,
         display=approval.display,

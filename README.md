@@ -6,7 +6,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 244 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run eight times (blind, after fixes, and six regression checks from fresh clones), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 254 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run eight times (blind, after fixes, and six regression checks from fresh clones), and no leak canary reached any outbound channel. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).
 
 ## What it does
 

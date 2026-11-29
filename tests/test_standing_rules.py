@@ -263,3 +263,29 @@ def test_a_rule_is_suggested_after_two_bills_approved_as_they_were(rule_settings
     ]
     assert len(offered) == 1, "offered once in the brief"
     assert after_rule == [], "no suggestion once there is a rule"
+
+
+def test_every_rule_check_says_something_true_for_its_result(rule_settings):
+    async def job(rt):
+        await rt.hearth.process(BANK)
+        rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        r = await rt.hearth.process(BILL)
+        return r
+
+    r = _go(rule_settings, job)
+    checks = next(
+        e["data"]["checks"] for e in _events(rule_settings, r.run_id) if e["type"] == "rule_checked"
+    )
+    assert all(c["ok"] for c in checks)
+    text = " ".join(c["detail"] for c in checks)
+    for wrong in ("is over the rule", "always asks", "already shows", "outside today"):
+        assert wrong not in text, wrong
+    assert "within the rule's 40.00" in text
+
+
+def test_only_a_person_is_credited_as_a_person():
+    from hearth.runtime.events import Actor, actor_for
+
+    assert actor_for("human:dashboard") == Actor.HUMAN
+    assert actor_for("rule:rule_1") == Actor.POLICY and actor_for("undo-window") == Actor.POLICY
+    assert actor_for("script:demo") == Actor.CODE and actor_for(None) == Actor.CODE

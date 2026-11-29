@@ -103,7 +103,7 @@ def test_an_unclear_current_plan_is_asked_then_the_switch_finishes_by_itself(q_s
         calls_before = list(model.purposes)
         with pytest.raises(QuestionError, match="answer with one of"):
             rt.hearth.record_answer(asked[0]["id"], "Fibre 900", by="test")
-        done = await rt.hearth.answer(asked[0]["id"], "fibre 150 flex", by="test")
+        done = await rt.hearth.answer(asked[0]["id"], "fibre 150 flex", by="human:test")
         with pytest.raises(QuestionError, match="not waiting"):
             rt.hearth.record_answer(asked[0]["id"], "Fibre 150 Flex", by="test")
         pending = rt.services.approvals.list("pending")

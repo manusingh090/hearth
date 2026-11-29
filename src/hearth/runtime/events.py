@@ -74,3 +74,15 @@ class EventBus:
                 fn(event)
             except Exception:
                 log.exception("event subscriber failed on %s", event.type)
+
+
+def actor_for(decided_by: str | None) -> str:
+    """Who a decision is credited to in the trail. Only "human:..." is a person; a standing
+    rule or the undo window is the policy; anything else (a script standing in for a
+    person's clicks, as in a recorded demo) is code."""
+    by = decided_by or ""
+    if by.startswith("human"):
+        return Actor.HUMAN
+    if by.startswith("rule:") or by == "undo-window":
+        return Actor.POLICY
+    return Actor.CODE

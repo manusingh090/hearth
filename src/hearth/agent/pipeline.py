@@ -33,7 +33,7 @@ from hearth.intake.transcript import Transcript
 from hearth.ledger import Ledger
 from hearth.llm import LLMRequest, LLMResult, Provider, Session
 from hearth.policy.provenance import check_provenance
-from hearth.runtime.events import Actor
+from hearth.runtime.events import Actor, actor_for
 from hearth.runtime.run import RunContext, RunStatus, Stage
 from hearth.runtime.services import Services
 from hearth.tools.catalog import scope_for
@@ -149,7 +149,7 @@ class DocumentPipeline:
             self.ledger.resolve_brief([resume["run_id"]], f"You answered: {resume['answer']}.")
             ctx.emit(
                 "resumed_with_answer",
-                Actor.HUMAN,
+                actor_for(resume["answered_by"]),
                 question_id=resume["id"],
                 question=resume["prompt"],
                 answer=resume["answer"],
