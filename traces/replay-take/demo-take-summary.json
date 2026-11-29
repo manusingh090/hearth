@@ -1,0 +1,62 @@
+[
+ {
+  "step": "run demo (stopped mid-call)",
+  "run": "run_20261129T141256_0e2b7a",
+  "file": "01-kestrel-broadband-renewal.eml",
+  "status": "killed"
+ },
+ {
+  "step": "picked up again after resume",
+  "run": "run_20261129T141257_02cec6",
+  "file": "01-kestrel-broadband-renewal.eml",
+  "status": "awaiting_approval"
+ },
+ {
+  "step": "picked up again after resume",
+  "run": "run_20261129T141307_718530",
+  "file": "02-larkfield-mobile-bill.txt",
+  "status": "awaiting_approval"
+ },
+ {
+  "step": "picked up again after resume",
+  "run": "run_20261129T141307_ac5bda",
+  "file": "03-bank-export-november.csv",
+  "status": "done"
+ },
+ {
+  "step": "picked up again after resume",
+  "run": "run_20261129T141307_c3a070",
+  "file": "04-marrowby-energy-renewal.html",
+  "status": "awaiting_approval"
+ },
+ {
+  "step": "approve Kestrel",
+  "run": "run_20261129T141317_329be3",
+  "file": "approved action",
+  "status": "done"
+ },
+ {
+  "step": "pay under the rule",
+  "run": "run_20261129T141322_17c42a",
+  "file": "Pay Larkfield Mobile under your standing rule",
+  "status": "done"
+ },
+ {
+  "step": "renewal letter",
+  "run": "run_20261129T141327_ded10d",
+  "file": "larkfield-renewal-letter.eml",
+  "status": "awaiting_answer"
+ },
+ {
+  "step": "answer",
+  "run": "run_20261129T141327_74b86a",
+  "file": "larkfield-renewal-letter.eml",
+  "status": "awaiting_approval"
+ },
+ {
+  "step": "follow up as of 2027-01-03",
+  "run": "run_20261129T141328_322cf1",
+  "file": "Marrowby Energy renewal: switch not confirmed",
+  "status": "needs_human"
+ }
+]
