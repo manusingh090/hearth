@@ -204,6 +204,16 @@ class Services:
         ).fetchone()
         return (int(row[0]), str(row[1])) if row else None
 
+    def missing_trails(self) -> list[tuple[str, int]]:
+        """Trails the database recorded whose file is gone: (name, events recorded)."""
+        control = control_path(self.settings)
+        out = []
+        for name, events in self.conn.execute("SELECT name, events FROM audit_heads"):
+            where = control if name == control.name else self.settings.traces_dir / name
+            if not where.exists():
+                out.append((str(name), int(events)))
+        return sorted(out)
+
     def verify_trace(self, path: Path) -> VerifyReport:
         """Check a trail as fully as this Hearth can.
 

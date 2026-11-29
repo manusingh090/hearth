@@ -134,3 +134,20 @@ def test_a_log_from_another_clone_in_traces_is_checked_as_made_elsewhere(svc):
     )
     r = svc.verify_trace(other.path)
     assert r.ok and r.seal == "not checked" and not r.anchored
+
+
+def test_a_deleted_trail_is_reported(svc, home, monkeypatch):
+    from typer.testing import CliRunner
+
+    from hearth.cli import app
+
+    from .conftest import TEST_SECRET
+
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    monkeypatch.setenv("HEARTH_APPROVAL_SECRET", TEST_SECRET)
+    monkeypatch.setenv("HEARTH_LLM_MODE", "replay")
+    ctx = _finished_run(svc)
+    ctx.trace_path.unlink()
+    assert svc.missing_trails() == [(ctx.trace_path.name, 8)]
+    result = CliRunner().invoke(app, ["audit", "verify"])
+    assert result.exit_code == 1 and "deleted" in result.output

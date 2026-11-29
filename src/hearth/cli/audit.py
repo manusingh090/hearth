@@ -105,10 +105,10 @@ def audit_verify(
 ) -> None:
     """Check every trace: hash chain, seal, database anchor and ending."""
     files = _trace_files(run_id)
-    if not files:
+    svc = _services()
+    if not files and not (not run_id and svc.missing_trails()):
         console.print("No traces yet.")
         return
-    svc = _services()
     table = Table(title="Audit trail")
     for col in ("Trace", "Events", "Result", "What was checked"):
         table.add_column(col)
@@ -120,6 +120,16 @@ def audit_verify(
         where = f"line {r.bad_line}: " if r.bad_line else ""
         result = "[green]intact[/green]" if r.ok else f"[red]{where}{r.error}[/red]"
         table.add_row(path.stem, str(r.events), result, _how(r) if r.ok else "")
+    if not run_id:
+        # A trail deleted outright leaves no file to check: the database still remembers it.
+        for name, events in svc.missing_trails():
+            bad += 1
+            table.add_row(
+                name.removesuffix(".jsonl"),
+                str(events),
+                "[red]deleted: the database recorded this trail, the file is gone[/red]",
+                "",
+            )
     console.print(table)
     console.print(
         "[dim]Seals can only be checked with this Hearth's own secret: trails made elsewhere"
