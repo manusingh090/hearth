@@ -44,7 +44,7 @@ from hearth.validate.common import Finding
 from hearth.validate.filed import analyse_filed
 from hearth.validate.receipt import analyse_receipt
 from hearth.validate.renewal import analyse_renewal
-from hearth.validate.reply import analyse_reply
+from hearth.validate.reply import ReplyAnalysis, analyse_reply
 from hearth.validate.travel import analyse_travel
 
 if TYPE_CHECKING:
@@ -291,6 +291,20 @@ class DocumentPipeline:
             )
             save_provenance(cast("Hearth", self), ctx.run_id, origin)
             ctx.emit("provenance_checked", Actor.CODE, **origin.to_dict())
+            # A supplier's reply settles a switch (and stops its renewal reminder) only if
+            # its origin checked out: in real and trial mode that includes your mail
+            # server's authentication, so a spoofed From: can't close the matter.
+            if isinstance(analysis, ReplyAnalysis) and not origin.ok:
+                analysis.action = "review"
+                analysis.findings.append(
+                    Finding(
+                        "origin_not_certain",
+                        "error",
+                        "where this reply came from is not certain ("
+                        + "; ".join(origin.reasons)
+                        + "): a person checks it",
+                    )
+                )
         if hasattr(analysis, "findings"):
             for kind, given in answers.items():
                 analysis.findings.append(

@@ -394,6 +394,17 @@ class Services:
                     return replace(
                         mine, ok=False, error="sealed by this Hearth, but missing from its database"
                     )
+                if not self._listed(path):
+                    # In this Hearth's own folder a trail is its own (its seal checks out with
+                    # this Hearth's key) or a committed one the signed manifest vouches for.
+                    # Anything else was put there: fresh hashes and junk seals included.
+                    why = mine.error if not mine.ok else "no seals"
+                    return replace(
+                        mine,
+                        ok=False,
+                        error=f"not written by this Hearth ({why}) and not a committed,"
+                        " signed trail",
+                    )
             report = verify_file(path, require_end=is_run)
             if report.ok and in_own_dir and report.seal == "unsealed" and not self._listed(path):
                 # Hearth seals every line it writes now. An unsealed trail in its own folder

@@ -41,6 +41,7 @@ DUE_SOON_DAYS = 3
 RENEWAL_WARNING_DAYS = 7
 MAX_CHASES = 2
 REASKED = "asked again: nobody decided within 24 hours"
+REASKED_AFTER_KILL = "asked again: the kill switch voided the earlier request"
 
 
 @dataclass
@@ -540,6 +541,37 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
                     "awaiting_approval",
                 )
             )
+
+    # 4b. approvals the kill switch voided, for documents still waiting on them: otherwise
+    # the run says "waiting for approval" while there is nothing left to approve.
+    live = {a.digest for a in approvals.list() if a.status in ("pending", "approved", "used")}
+    for approval in approvals.list("void"):
+        if not (approval.decided_by or "").startswith("kill switch") or approval.digest in live:
+            continue
+        run = hearth.services.runs.get(approval.run_id)
+        if run is None or run["status"] != "awaiting_approval":
+            continue
+        live.add(approval.digest)
+        add(
+            FollowUp(
+                f"approval_after_kill:{approval.id}",
+                "approval_after_kill",
+                "Asked again after the kill switch",
+                None,
+                [
+                    _step("approvals_reask", approval_id=approval.id),
+                    _brief(
+                        "action_needed",
+                        "warn",
+                        "Asked again after the kill switch",
+                        "The kill switch voided this request and nothing was done. It is"
+                        f" waiting for your decision again: {approval.display}",
+                    ),
+                    _finish("awaiting_approval", "approval asked for again after the kill"),
+                ],
+                "awaiting_approval",
+            )
+        )
 
     # 5. the weekly digest, on Sundays (real and trial mode; `hearth digest` shows it anywhere)
     if today.weekday() == 6 and hearth.digest_enabled:

@@ -282,14 +282,10 @@ def analyse_bill(
         same = ledger.rows(
             "bills", "account_key = ? AND bill_reference = ?", (account.key, facts.bill_reference)
         )
-        # The same bill re-issued under a new reference: same supplier, amount and period.
-        # It could be a second, separate charge, so code doesn't call it paid: a person
-        # decides, and the approval card says why.
-        other = [
-            r
-            for r in same_period
-            if (r.get("bill_reference") or "") not in ("", facts.bill_reference)
-        ]
+        # The same bill again under another reference, or recorded earlier with none: same
+        # supplier, amount and period. It could be a second, separate charge, so code doesn't
+        # call it paid: a person decides, and the approval card says why.
+        other = [r for r in same_period if (r.get("bill_reference") or "") != facts.bill_reference]
         if other:
             needs_person = True
             first = other[0]
@@ -299,8 +295,12 @@ def analyse_bill(
                     "bill_same_period",
                     "warn",
                     f"a {account.display} bill for {cash(printed)} ({when}) was already"
-                    f" received as {first.get('bill_reference')}"
-                    f" ({'paid' if first.get('status') == 'paid' else 'not paid yet'}):"
+                    + (
+                        f" received as {first.get('bill_reference')}"
+                        if first.get("bill_reference")
+                        else " received without a reference"
+                    )
+                    + f" ({'paid' if first.get('status') == 'paid' else 'not paid yet'}):"
                     " the same bill again? A person decides",
                 )
             )

@@ -80,8 +80,9 @@ def payments_by_hearth(
 
 def paid_by_hearth(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | None:
     """This same bill, already paid by Hearth (whoever approved it): another record of it
-    in the ledger marked paid (same supplier and bill reference; with no reference, the
-    same amount and billing period, or due date), or a used payment with its reference."""
+    in the ledger marked paid, with the same supplier and bill reference, or the same
+    amount and billing period (or due date) whatever its reference (a bill first recorded
+    with no reference, then again with one); or a used payment with its reference."""
     key = bill.get("account_key")
     if not key:
         return None
@@ -90,8 +91,8 @@ def paid_by_hearth(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | Non
     for row in hearth.ledger.rows("bills", "account_key = ? AND status = 'paid'", (key,)):
         if row["id"] == bill.get("id"):
             continue
-        if ref:
-            same = (row.get("bill_reference") or "").strip() == ref
+        if ref and (row.get("bill_reference") or "").strip() == ref:
+            same = True
         elif row.get("printed_total_pence") != bill.get("printed_total_pence"):
             same = False
         elif any(period):

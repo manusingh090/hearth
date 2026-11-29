@@ -83,3 +83,26 @@ def test_the_readme_states_the_exact_test_count(request):
     claimed = int(re.search(r"with (\d+) tests", (REPO / "README.md").read_text("utf-8"))[1])
     found = request.session.testscollected
     assert claimed == found, f"README says {claimed} tests, there are {found}: update README.md"
+
+
+def test_a_busy_sandbox_port_is_a_clean_message_not_a_traceback(settings):
+    """Something else holds the sandbox's port: Hearth says so and stops cleanly."""
+    import asyncio
+    import dataclasses
+    import shutil
+    import socket
+
+    import pytest
+
+    from hearth.app import SetupNeeded, open_runtime
+
+    from .conftest import REPO
+
+    shutil.copytree(REPO / "fixtures", settings.home / "fixtures")
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        s = dataclasses.replace(settings, sandbox_port=port)
+        with pytest.raises(SetupNeeded, match="another program is using port"):
+            asyncio.run(open_runtime(s))

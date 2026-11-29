@@ -225,3 +225,27 @@ def test_the_weekly_digest_goes_out_on_sunday_once(fu_settings):
     text = (fu_settings.out_dir / "digest-2026-W48.md").read_text(encoding="utf-8")
     assert "Waiting for you" in text and "Larkfield Mobile" in text
     assert "Coming up" in text and "2026-12-12" in text
+
+
+def test_a_request_the_kill_switch_voided_is_asked_for_again(fu_settings):
+    """A bill waits for approval; the kill switch voids the request; a person resumes. The
+    bill must not be left saying "waiting for approval" with nothing to approve: the next
+    follow-up asks again, once."""
+    from hearth.agent.followup import REASKED_AFTER_KILL
+
+    async def job(rt):
+        r = await rt.hearth.process(DEMO / "02-larkfield-mobile-bill.txt")
+        [old] = rt.services.approvals.list("pending")
+        rt.services.stop("checking something", by="human:test")
+        rt.services.resume("all fine", by="human:test")
+        voided = rt.services.approvals.get(old.id)
+        first = await follow_up(rt)
+        second = await follow_up(rt)
+        return r, old, voided, first, second, rt.services.approvals.list("pending")
+
+    r, old, voided, first, second, pending = _go(fu_settings, job)
+    assert r.status == "awaiting_approval" and voided.status == "void"
+    assert [f.status for f in first if "kill switch" in f.file] == ["awaiting_approval"]
+    assert not [f for f in second if "kill switch" in f.file], "asked once"
+    [new] = pending
+    assert new.id != old.id and new.args == old.args and new.why == REASKED_AFTER_KILL

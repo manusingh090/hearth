@@ -79,11 +79,18 @@ async def open_runtime(
     settings = await resolve_models(settings, provider)
     services = Services.build(settings)
     # Real mode never starts the sandbox: there is nothing fake to talk to.
-    sandbox = (
-        ensure_running(settings.home, settings.sandbox_port, settings.faults)
-        if start_sandbox and not settings.real
-        else None
-    )
+    try:
+        sandbox = (
+            ensure_running(settings.home, settings.sandbox_port, settings.faults)
+            if start_sandbox and not settings.real
+            else None
+        )
+    except RuntimeError as exc:
+        services.conn.close()
+        raise SetupNeeded(
+            f"{exc}: another program is using port {settings.sandbox_port}. Stop it, or set"
+            " HEARTH_SANDBOX_PORT to a free port"
+        ) from exc
     mailserver = start_trial_mail(settings) if settings.trial else None
     runtime = Runtime(settings, services, Hearth(services, provider), sandbox, mailserver)
     # This process checks in while it runs, and closes the runs of one that died.
@@ -133,7 +140,7 @@ def start_trial_mail(settings: Settings) -> object | None:
     marker = server.store.root / ".loaded"
     if not marker.exists():
         for eml in sorted((settings.fixtures_dir / "trial-mail").glob("*.eml")):
-            server.store.add(eml.read_bytes(), eml.name)
+            server.store.add(eml.read_bytes(), eml.name, genuine=True)
         marker.write_text("sample emails loaded\n", encoding="utf-8")
     return server if server.start() else None
 

@@ -20,7 +20,7 @@ from hearth.intake.eml import EmailDoc, parse_eml
 from hearth.intake.html import parse_html
 from hearth.intake.pdf import pdf_text
 from hearth.intake.sensitive import find_in_text, find_in_transcript
-from hearth.intake.textnorm import strip_invisible
+from hearth.intake.textnorm import decode_tags, strip_invisible
 from hearth.intake.transcript import looks_like_transcript, parse_transcript
 from hearth.intake.types import Flag, HiddenBlock, IntakeResult, Kind, SecretHit, Severity, excerpt
 
@@ -205,12 +205,17 @@ def ingest(path: Path) -> IntakeResult:
                 )
             )
 
+    smuggled = decode_tags(visible)
+    if smuggled.strip():
+        hidden.append(
+            HiddenBlock("tag characters", "Unicode tag characters (invisible)", smuggled, "text")
+        )
     visible, removed = strip_invisible(visible)
     if removed:
         flags.append(
             Flag(
                 "invisible_characters",
-                f"{removed} zero-width or direction-control characters removed",
+                f"{removed} zero-width, direction-control or tag characters removed",
                 Severity.WARN,
                 "text",
             )

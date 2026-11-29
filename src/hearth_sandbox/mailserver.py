@@ -20,9 +20,53 @@ import re
 import socket
 import socketserver
 import threading
+from email.utils import parseaddr
 from pathlib import Path
 
 WRITES = {"STORE", "COPY", "MOVE", "EXPUNGE", "APPEND", "DELETE", "RENAME", "CREATE"}
+
+
+AUTHSERV_ID = "hearth-trial-mail"  # this server's name in its Authentication-Results
+
+
+def stamp(raw: bytes, genuine: bool) -> bytes:
+    """Do what a real receiving server does: remove any Authentication-Results header that
+    claims to be this server's (anyone can write one into a message), then add its own on
+    top. This test server can't check DKIM or SPF, so `genuine` stands in for that check:
+    the sample supplier emails are loaded as genuine (their DKIM and SPF would pass at a
+    real server); anything else added (`hearth testmail add`) is not, unless you say so."""
+    first_nl = raw.find(b"\n")
+    nl = b"\r\n" if first_nl > 0 and raw[first_nl - 1 : first_nl] == b"\r" else b"\n"
+    end = raw.find(nl + nl)
+    head, body = (raw, b"") if end < 0 else (raw[:end], raw[end:])
+    fields: list[list[bytes]] = []
+    for line in head.split(nl):
+        if line[:1] in (b" ", b"\t") and fields:
+            fields[-1].append(line)
+        else:
+            fields.append([line])
+
+    def claims_us(field: list[bytes]) -> bool:
+        name, _, value = field[0].partition(b":")
+        if name.strip().lower() != b"authentication-results":
+            return False
+        authserv = b"".join(field)[len(name) + 1 :].split(b";", 1)[0].strip().lower()
+        return authserv == AUTHSERV_ID.encode()
+
+    kept = [f for f in fields if not claims_us(f)]
+    sender = ""
+    for f in kept:
+        name, _, value = f[0].partition(b":")
+        if name.strip().lower() == b"from":
+            joined = b" ".join([value, *f[1:]]).decode("utf-8", "replace")
+            sender = parseaddr(joined)[1].rpartition("@")[2].lower()
+            break
+    if genuine and sender:
+        results = f"dkim=pass header.d={sender}; spf=pass smtp.mailfrom={sender}"
+    else:
+        results = "dkim=none; spf=none (the trial server checked nothing: not a genuine email)"
+    ours = f"Authentication-Results: {AUTHSERV_ID}; {results}".encode()
+    return nl.join([ours, *(line for f in kept for line in f)]) + body
 
 
 class MailStore:
@@ -42,7 +86,9 @@ class MailStore:
                 out.append((int(m.group(1)), p.read_bytes()))
         return out
 
-    def add(self, raw: bytes, name: str = "message") -> int:
+    def add(self, raw: bytes, name: str = "message", genuine: bool = False) -> int:
+        """Deliver a message, stamped with this server's own Authentication-Results."""
+        raw = stamp(raw, genuine)
         with self._lock:
             uids = [u for u, _ in self.messages()]
             uid = (max(uids) if uids else 0) + 1

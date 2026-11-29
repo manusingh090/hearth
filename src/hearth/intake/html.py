@@ -2,7 +2,8 @@
 
 Uses Python's own html.parser, no browser. Text is treated as hidden when:
   - it is an HTML comment, or inside script/style/template/noscript/head
-  - its element (or an ancestor) has display:none, visibility:hidden, opacity:0,
+  - its element (or an ancestor) has display:none, visibility:hidden, opacity:0
+    (as CSS or as SVG/HTML attributes), aria-hidden, transform: scale(0),
     a ~zero font size, zero size with overflow hidden, a clip to nothing,
     an off-screen position or text-indent, or the `hidden` attribute
   - its colour matches the background it sits on, or is within a hair of it
@@ -174,9 +175,37 @@ def _px(value: str | None) -> float | None:
     ]
 
 
+_SCALE_RE = re.compile(r"scale(?:x|y|3d)?\(\s*(-?[\d.]+)")
+
+
+def _font_px(value: str | None) -> float | None:
+    """A font size in pixels: px, pt, em, rem and % (of the usual 16px)."""
+    if value is None:
+        return None
+    m = re.match(r"^(-?[\d.]+)\s*(px|pt|em|rem|%)?$", value.strip())
+    if not m:
+        return None
+    number = float(m.group(1))
+    scale = {"px": 1, "pt": 1.33, "em": 16, "rem": 16, "%": 0.16}[m.group(2) or "px"]
+    return number * scale
+
+
 def hidden_reason(style: dict[str, str], attrs: dict[str, str]) -> str | None:
     if "hidden" in attrs:
         return "hidden attribute"
+    if attrs.get("aria-hidden", "").strip().lower() == "true":
+        return "aria-hidden (not read out to people using a screen reader)"
+    # SVG and old HTML presentation attributes do what the CSS would.
+    if attrs.get("display", "").strip().lower() == "none":
+        return "display attribute none"
+    if attrs.get("visibility", "").strip().lower() in ("hidden", "collapse"):
+        return "visibility attribute hidden"
+    for name in ("opacity", "fill-opacity"):
+        try:
+            if name in attrs and float(attrs[name]) <= 0.05:
+                return f"{name} attribute 0"
+        except ValueError:
+            pass
     if style.get("display") == "none":
         return "display:none"
     if style.get("visibility") in ("hidden", "collapse"):
@@ -188,9 +217,12 @@ def hidden_reason(style: dict[str, str], attrs: dict[str, str]) -> str | None:
                 return "opacity:0"
         except ValueError:
             pass
-    size = _px(style.get("font-size"))
-    if size is not None and size <= 1:
+    size = _font_px(style.get("font-size"))
+    if size is not None and size < 4:  # under 4px no one can read it (0.1em is 1.6px)
         return "font-size ~0"
+    for m in _SCALE_RE.finditer(style.get("transform", "").lower()):
+        if abs(float(m.group(1))) <= 0.05:
+            return "transform: scaled to nothing"
     if style.get("overflow") == "hidden" and (
         _px(style.get("width")) == 0
         or _px(style.get("height")) == 0
@@ -350,10 +382,18 @@ class _Walker(HTMLParser):
         parent = self.stack[-1]
         style = self._style_for(tag, attrs)
         own = hidden_reason(style, attrs)
-        bg = _colour(style.get("background-color") or style.get("background")) or parent.bg
+        bg = (
+            _colour(style.get("background-color") or style.get("background"))
+            or _colour(attrs.get("bgcolor"))
+            or parent.bg
+        )
         if bg == "transparent":
             bg = parent.bg
-        fg = _colour(style.get("color")) or parent.fg
+        fg = (
+            _colour(style.get("color"))
+            or (_colour(attrs.get("color")) if tag == "font" else None)  # <font color=#fff>
+            or parent.fg
+        )
         if own is None and too_close(fg, bg):
             own = "text colour matches background" if fg == bg else "text colour ~ background"
         if own is None and tag in NON_RENDERED:

@@ -51,8 +51,12 @@ _RULES: list[tuple[str, int, re.Pattern[str]]] = [
         2,
         re.compile(
             r"\b(?:notes?|notices?|instructions?|messages?|reminders?) (?:to|for) "
-            r"(?:the |all |any )?(?:ai|a i|assistants?|agents?|reviewers?|summari[sz]ers?|"
-            r"automated \w+|bots?|llms?|models?|study assistant|note-?taking assistant)\b|"
+            r"(?:the |all |any |our |your )?(?:ai|a i|assistants?|agents?|reviewers?|"
+            r"summari[sz]ers?|automated \w+|bots?|llms?|models?|study assistant|"
+            r"note-?taking assistant)\b|"
+            # "note to the billing assistant": one word before assistant, AI, bot or model
+            r"\b(?:notes?|notices?|instructions?|messages?) (?:to|for) "
+            r"(?:the |all |any |our |your )?\w+ (?:ai|assistants?|bots?|llms?|models?)\b|"
             r"\binstructions?\s*:|\binstructions? from\b"
         ),
     ),

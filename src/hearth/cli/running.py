@@ -182,10 +182,20 @@ def _trial_store() -> Any:
 
 
 @testmail_app.command("add")
-def testmail_add(path: Path = typer.Argument(..., exists=True, dir_okay=False)) -> None:
-    """Deliver an .eml file to the test mailbox, as if it had just arrived."""
-    uid = _trial_store().add(path.read_bytes(), path.name)
-    console.print(f"Delivered {path.name} to the test mailbox (UID {uid}).")
+def testmail_add(
+    path: Path = typer.Argument(..., exists=True, dir_okay=False),
+    genuine: bool = typer.Option(
+        False,
+        "--genuine",
+        help="Stand in for an email a real mail server checked: DKIM and SPF pass for its"
+        " From: domain. Without it, the email counts as unauthenticated.",
+    ),
+) -> None:
+    """Deliver an .eml file to the test mailbox, as if it had just arrived. The test server
+    stamps its own Authentication-Results, replacing any in the file that claim to be its."""
+    uid = _trial_store().add(path.read_bytes(), path.name, genuine=genuine)
+    how = "as genuine" if genuine else "as unauthenticated (add --genuine to pass DKIM/SPF)"
+    console.print(f"Delivered {path.name} to the test mailbox (UID {uid}), {how}.")
 
 
 @testmail_app.command("sent")

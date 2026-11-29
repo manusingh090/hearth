@@ -62,13 +62,16 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
         return {"claim_id": a.claim_id, "follow_up_date": nxt.isoformat()}
 
     async def approvals_reask(ctx: RunContext, a: ApprovalIdIn) -> dict[str, Any]:
-        from hearth.agent.followup import REASKED
+        from hearth.agent.followup import REASKED, REASKED_AFTER_KILL
 
         old = svc.approvals.get(a.approval_id)
-        if old.status != "pending":
+        voided = old.status == "void" and (old.decided_by or "").startswith("kill switch")
+        if old.status != "pending" and not voided:
             raise ToolError(f"{a.approval_id} is {old.status}")
-        svc.approvals.lapse(old.id)
-        new = svc.approvals.request(ctx.run_id, old.tool, old.args, REASKED, old.display)
+        if not voided:
+            svc.approvals.lapse(old.id)
+        why = REASKED_AFTER_KILL if voided else REASKED
+        new = svc.approvals.request(ctx.run_id, old.tool, old.args, why, old.display)
         ctx.emit(
             "approval_requested",
             Actor.POLICY,

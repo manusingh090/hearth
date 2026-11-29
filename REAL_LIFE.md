@@ -26,7 +26,7 @@ Trial mode is real mode with the fictional household and a **local test mail ser
 
 - The dashboard shows a **TRIAL** badge; the mailbox is checked every minute.
 - `uv run hearth testmail sent` lists everything Hearth sent (notifications to the household with calendar invites, and supplier emails you approved). The files are in `private/trial/test-mail/sent/`.
-- `uv run hearth testmail add some-email.eml` delivers another email, as if it had just arrived.
+- `uv run hearth testmail add some-email.eml` delivers another email, as if it had just arrived. Like a real receiving server, the test server stamps its own `Authentication-Results` (any header in the file claiming to be the test server's is removed): it counts as unauthenticated, so Hearth does nothing by itself with it, unless you add `--genuine` to stand in for an email whose DKIM and SPF a real server checked. The sample emails are loaded as genuine.
 - `private/trial/test-mail/commands.log` records every command Hearth sent to the server: you will find EXAMINE and BODY.PEEK, and never STORE, COPY, MOVE or EXPUNGE.
 - Your own real-mode settings and household are not touched. `uv run hearth mode sandbox` (or `real`) switches back.
 

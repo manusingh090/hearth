@@ -149,3 +149,29 @@ def test_code_refuses_a_settlement_the_reply_does_not_support(r_settings, tmp_pa
     [r], row, _ = _run(r_settings, model, doc)
     assert row["status"] == "switch_requested", "a forged confirmation changes nothing"
     assert r.status == "needs_human", r.reason
+
+
+def test_a_reply_whose_origin_is_not_certain_settles_nothing(r_settings, tmp_path):
+    """The From: domain is the supplier's, but replies would go elsewhere: the origin
+    check fails, so the switch is not marked done and its renewal reminder stays. (In real
+    and trial mode the same check also needs your mail server's authentication.)"""
+    doc = tmp_path / "reply-spoofed.eml"
+    crlf = b"\r\n"
+    doc.write_bytes(
+        crlf.join(
+            [
+                b"From: Kestrel Broadband <customer@kestrel-broadband.test>",
+                b"Reply-To: help@kestrel-support.example",
+                b"To: me@example.test",
+                b"Subject: Re: Please move my account to Fibre 150 Loyalty 12",
+                b"",
+                b"Thank you. Your account KB-300417 moves to Fibre 150 Loyalty 12 on 8 January"
+                b" 2027.",
+                b"",
+            ]
+        )
+    )
+    model = FakeModel({**EXTRACTIONS, doc.name: _reply()})
+    [r], row, _ = _run(r_settings, model, doc)
+    assert r.status == "needs_human", r.reason
+    assert row["status"] == "switch_requested", "nothing settled"

@@ -258,7 +258,13 @@ class SandboxServer:
         self.server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
         )
-        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        try:
+            self.server.run()
+        except (SystemExit, OSError):  # could not bind: start() reports it
+            pass
 
     def start(self, timeout: float = 10.0) -> None:
         self.thread.start()
@@ -281,6 +287,17 @@ def is_running(port: int) -> bool:
         return False
 
 
+def _port_free(port: int) -> bool:
+    import socket
+
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def ensure_running(
     home: Path, port: int, faults: frozenset[str] = frozenset()
 ) -> SandboxServer | None:
@@ -294,5 +311,16 @@ def ensure_running(
         faults,
     )
     server = SandboxServer(app, port)
-    server.start()
+    try:
+        if not _port_free(port):
+            raise RuntimeError(f"sandbox did not start on port {port}")
+        server.start()
+    except RuntimeError:
+        # Another Hearth may have started it a moment ago (two runs at once): use that one.
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if is_running(port):
+                return None
+            time.sleep(0.1)
+        raise
     return server

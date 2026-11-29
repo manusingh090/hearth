@@ -85,8 +85,10 @@ def undo_gate(hearth: Hearth, ctx: Any) -> tuple[bool, str]:
     """May this email wait out the undo window, or must a person approve it?
 
     Yes when the text was written by code (a follow-up's chase), or when the document it
-    answers passed the provenance gate and Hearth's checks found nothing wrong. Anything
-    else is asked for, every time, as at L3."""
+    answers passed the provenance gate and Hearth's checks found nothing wrong, and, for an
+    email, your own mail server vouched for where it came from (real and trial mode). In
+    the sandbox an email is just a file in the inbox, so it never qualifies. Anything else
+    is asked for, every time, as at L3."""
     from hearth.agent.autopilot import SCHEMA as PROVENANCE
     from hearth.agent.followup import FollowUp
 
@@ -95,11 +97,16 @@ def undo_gate(hearth: Hearth, ctx: Any) -> tuple[bool, str]:
         return True, "written by Hearth's code (a follow-up)"
     conn = hearth.services.conn
     conn.executescript(PROVENANCE)
-    row = conn.execute("SELECT ok, reasons FROM provenance WHERE run_id = ?", (ctx.run_id,))
+    row = conn.execute("SELECT ok, reasons, source FROM provenance WHERE run_id = ?", (ctx.run_id,))
     found = row.fetchone()
     if found is None or not found[0]:
         why = (found[1] if found else "") or "not checked"
         return False, f"where the document came from is not certain ({why})"
+    if found[2] == "email":
+        return False, (
+            "an email your own mail server did not vouch for (no checked"
+            " Authentication-Results): a person approves"
+        )
     problems = [
         f.message
         for f in getattr(analysis, "findings", [])

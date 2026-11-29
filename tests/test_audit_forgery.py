@@ -109,7 +109,12 @@ def test_the_control_log_is_sealed_and_anchored_too(svc):
 
 def test_a_log_from_another_clone_in_traces_is_checked_as_made_elsewhere(svc):
     """Committed run logs in traces/ were sealed by another Hearth's secret: on this
-    machine they get their chain and ending checked, not failed for a foreign seal."""
+    machine they get their chain and ending checked, and the signed manifest vouches for
+    them. The same file, not committed and signed, is not this Hearth's: it fails."""
+    import subprocess
+
+    from hearth.audit import manifest
+
     other = AuditWriter(
         svc.settings.traces_dir / "run_20261129T000000_abcdef.jsonl",
         key=b"another-clones-secret-key",
@@ -133,7 +138,26 @@ def test_a_log_from_another_clone_in_traces_is_checked_as_made_elsewhere(svc):
         }
     )
     r = svc.verify_trace(other.path)
-    assert r.ok and r.seal == "not checked" and not r.anchored
+    assert not r.ok and "not a committed, signed trail" in r.error
+
+    home = svc.settings.home
+    subprocess.run(["git", "-C", str(home), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(home), "add", "traces"], check=True)
+    manifest.sign(home, key_path=home / "private" / "signing.key", new_key=True)
+    r = svc.verify_trace(other.path)
+    assert r.ok and r.seal == "not checked" and r.signed and not r.anchored
+
+
+def test_a_forged_trail_with_junk_seals_is_caught(svc):
+    """Fresh hashes and made-up seals: the chain holds, but the seals are not this
+    Hearth's, and the trail is not a committed, signed one."""
+    forged = AuditWriter(
+        svc.settings.traces_dir / "run_20261129T000000_0f0f0f.jsonl", key=b"made-up"
+    )
+    for t in ("run_started", "run_finished"):
+        forged.append({"ts": "2026-11-29T00:00:00Z", "run_id": "r", "type": t, "actor": "code"})
+    r = svc.verify_trace(forged.path)
+    assert not r.ok and "seal broken" in r.error
 
 
 def test_a_deleted_trail_is_reported(svc, home, monkeypatch):
@@ -180,4 +204,4 @@ def test_an_unsealed_trail_this_hearth_never_wrote_is_caught(svc):
     for t in ("run_started", "run_finished"):
         forged.append({"ts": "2026-11-29T00:00:00Z", "run_id": "r", "type": t, "actor": "code"})
     r = svc.verify_trace(forged.path)
-    assert not r.ok and "not written by it" in r.error
+    assert not r.ok and "not written by this Hearth" in r.error

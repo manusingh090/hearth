@@ -52,7 +52,7 @@ def test_hearths_mail_code_works_against_a_real_imap_and_smtp_server(tmp_path):
     imap, smtp = _port(), _port()
     server = TestMailServer(tmp_path / "mail", imap, smtp, TRIAL_ADDRESS, TRIAL_PASSWORD)
     for eml in sorted((REPO / "fixtures" / "trial-mail").glob("*.eml")):
-        server.store.add(eml.read_bytes(), eml.name)
+        server.store.add(eml.read_bytes(), eml.name, genuine=True)
     assert server.start()
     try:
         settings = SimpleNamespace(
@@ -167,3 +167,20 @@ def test_trial_mode_end_to_end_with_no_account(home, monkeypatch):
     )
     assert (settings.home / "private" / "trial" / "traces").is_dir()
     assert not any((settings.home / "traces").glob("*.jsonl")), "trial runs stay private"
+
+
+def test_the_trial_server_stamps_its_own_authentication_results():
+    """Like a real receiving server: a header in the file that claims to be the trial
+    server's is removed, and the server adds its own. Only the sample emails (or a file
+    added with --genuine) pass; a spoofed one does not, whatever it says about itself."""
+    from hearth.config import TRIAL_AUTH_SERVER
+    from hearth.intake.eml import parse_eml
+    from hearth_sandbox.mailserver import AUTHSERV_ID, stamp
+
+    assert AUTHSERV_ID == TRIAL_AUTH_SERVER
+    sample = (REPO / "fixtures" / "trial-mail" / "02-larkfield-bill.eml").read_bytes()
+    assert stamp(sample, genuine=True) == sample, "the sample emails keep their exact bytes"
+    forged = parse_eml(stamp(sample, genuine=False))
+    assert forged.auth_server == AUTHSERV_ID and forged.auth.get("dkim") == "none"
+    assert sample.count(b"Authentication-Results") == 1
+    assert stamp(sample, genuine=False).count(b"Authentication-Results") == 1
