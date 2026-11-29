@@ -223,3 +223,27 @@ def test_live_monitoring_and_the_guards_around_it(settings, home):
 
         days = client.get("/api/trends?days=14").json()["days"]
         assert len(days) == 14 and set(days[0]) >= {"runs", "human", "failed", "tokens"}
+
+
+def test_a_script_driving_the_dashboard_is_credited_as_a_script(settings, home, monkeypatch):
+    """HEARTH_DASHBOARD_ACTOR=script:<name> (a recording script clicking for a person): the
+    kill, the resume and every decision are credited to that script, never to a person."""
+    from hearth.config import load_settings
+    from hearth.runtime.control import ControlLog, control_path
+
+    monkeypatch.setenv("HEARTH_DASHBOARD_ACTOR", "script:video-take")
+    assert load_settings(home).dashboard_actor == "script:video-take"
+    monkeypatch.setenv("HEARTH_DASHBOARD_ACTOR", "a person, honest")
+    assert load_settings(home).dashboard_actor == "human:dashboard", "anything else: the default"
+
+    client, s = _client(dataclasses.replace(settings, dashboard_actor="script:video-take"), home)
+    with client:
+        token = {"X-Hearth-Token": _token(client)}
+        client.post("/api/kill", json={"reason": "recording"}, headers=token)
+        client.post("/api/resume", json={"reason": "carry on"}, headers=token)
+    records = ControlLog(control_path(s), s.traces_dir).records()
+    assert [(r["type"], r["data"]["by"]) for r in records] == [
+        ("kill_engaged", "script:video-take"),
+        ("kill_cleared", "script:video-take"),
+    ]
+    assert all(r["actor"] != "human" for r in records)

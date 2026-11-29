@@ -14,6 +14,7 @@ HEARTH_LLM_MODE=replay plays back recorded responses instead and needs no key at
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -137,6 +138,10 @@ class Settings:
     # Your receiving mail server's name in the Authentication-Results header it adds
     # (Gmail: mx.google.com). Empty: known from the IMAP host where possible.
     mail_authserv_id: str | None = None
+    # Who the dashboard's clicks are credited to. A person: "human:dashboard". A script
+    # driving the dashboard (to record a video, say) says so: "script:<name>", so the trail
+    # never credits a person who wasn't there.
+    dashboard_actor: str = "human:dashboard"
     imap_password: str | None = field(default=None, repr=False)
     smtp_password: str | None = field(default=None, repr=False)
 
@@ -269,6 +274,14 @@ def _path(root: Path, raw: str | None) -> Path | None:
     return (p if p.is_absolute() else root / p).resolve()
 
 
+def _actor(raw: str | None) -> str:
+    """HEARTH_DASHBOARD_ACTOR: "human:<name>" or "script:<name>" (letters, digits, - _ .)."""
+    value = (raw or "").strip()
+    if re.fullmatch(r"(human|script):[A-Za-z0-9._-]{1,40}", value):
+        return value
+    return "human:dashboard"
+
+
 def load_settings(home: Path | None = None) -> Settings:
     root = resolve_home(home)
     load_dotenv(root / ".env", override=False)
@@ -321,6 +334,7 @@ def load_settings(home: Path | None = None) -> Settings:
         smtp_password=env("HEARTH_SMTP_PASSWORD") or env("HEARTH_IMAP_PASSWORD") or None,
         imap_port=_port("HEARTH_IMAP_PORT", 993),
         mail_authserv_id=env("HEARTH_MAIL_AUTHSERV_ID") or None,
+        dashboard_actor=_actor(env("HEARTH_DASHBOARD_ACTOR")),
     )
     if hearth_mode == "trial":
         settings = replace(

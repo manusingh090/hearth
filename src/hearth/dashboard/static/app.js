@@ -703,7 +703,7 @@ function renderStory(run) {
   const acted = find("approved_action_started");
   if (acted) {
     const by = acted.data.decided_by || "";
-    lines.push(["Approved", (by.startsWith("rule:") ? `By your standing rule ${by.slice(5)}` : by === "undo-window" ? "By the undo window: nobody cancelled it" : "By you") + `: ${acted.data.display}`]);
+    lines.push(["Approved", (by.startsWith("rule:") ? `By your standing rule ${by.slice(5)}` : by === "undo-window" ? "By the undo window: nobody cancelled it" : by.startsWith("script:") ? `By ${by}, a script standing in for you` : "By you") + `: ${acted.data.display}`]);
   }
   const ruled = find("approved_by_rule");
   if (ruled) lines.push(["Approved", `By your standing rule ${ruled.data.rule_id}: ${ruled.data.rule}.`]);

@@ -354,13 +354,17 @@ def create_dashboard(
     def kill(body: KillIn, request: Request) -> dict[str, Any]:
         guard(request)
         svc = rt["runtime"].services
-        return {"kill": svc.stop(body.reason[:200], by="human:dashboard")}
+        return {"kill": svc.stop(body.reason[:200], by=rt["runtime"].settings.dashboard_actor)}
 
     @app.post("/api/resume")
     def resume(body: ResumeIn, request: Request) -> dict[str, Any]:
         guard(request)
         try:
-            return {"cleared": rt["runtime"].services.resume(body.reason, by="human:dashboard")}
+            return {
+                "cleared": rt["runtime"].services.resume(
+                    body.reason, by=rt["runtime"].settings.dashboard_actor
+                )
+            }
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -380,7 +384,7 @@ def create_dashboard(
         if expected is not None and not retyped_ok(expected, body.amount if body else None):
             raise HTTPException(428, f"this pays {expected}: retype the amount to approve it")
         try:
-            svc.approvals.approve(approval_id, by="human:dashboard")
+            svc.approvals.approve(approval_id, by=rt["runtime"].settings.dashboard_actor)
         except ApprovalError as exc:
             raise HTTPException(409, str(exc)) from exc
         asyncio.create_task(execute_approval(rt["runtime"].hearth, approval_id))
@@ -399,7 +403,7 @@ def create_dashboard(
                 if retype_needed(svc.approvals.get(aid).args, svc.limits) is not None:
                     failed[aid] = "a big payment: approve it on its own, retyping the amount"
                     continue
-                svc.approvals.approve(aid, by="human:dashboard")
+                svc.approvals.approve(aid, by=rt["runtime"].settings.dashboard_actor)
                 done.append(aid)
             except ApprovalError as exc:
                 failed[aid] = str(exc)
@@ -439,7 +443,7 @@ def create_dashboard(
                 Decimal(str(most or "0")),
                 within_pct=body.within,
                 days=body.days,
-                by="human:dashboard",
+                by=rt["runtime"].settings.dashboard_actor,
                 basis=Decimal(basis) if basis else None,
             )
         except (RuleError, ArithmeticError) as exc:
@@ -469,7 +473,7 @@ def create_dashboard(
         if verb not in ("revoke", "enable"):
             raise HTTPException(404, "revoke or enable")
         try:
-            rule = getattr(rules, verb)(rule_id, by="human:dashboard")
+            rule = getattr(rules, verb)(rule_id, by=rt["runtime"].settings.dashboard_actor)
         except RuleError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"rule": rule.to_dict()}
@@ -478,7 +482,9 @@ def create_dashboard(
     def deny(approval_id: str, request: Request) -> dict[str, Any]:
         guard(request)
         try:
-            rt["runtime"].services.approvals.deny(approval_id, by="human:dashboard")
+            rt["runtime"].services.approvals.deny(
+                approval_id, by=rt["runtime"].settings.dashboard_actor
+            )
         except ApprovalError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"denied": approval_id}
@@ -514,7 +520,9 @@ def create_dashboard(
         if busy["label"]:
             raise HTTPException(409, f"busy: {busy['label']}; try again in a moment")
         try:
-            q = runtime.hearth.record_answer(question_id, body.answer, by="human:dashboard")
+            q = runtime.hearth.record_answer(
+                question_id, body.answer, by=rt["runtime"].settings.dashboard_actor
+            )
         except QuestionError as exc:
             raise HTTPException(409, str(exc)) from exc
 
