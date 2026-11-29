@@ -6,7 +6,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 330 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run live nine times in full (blind, after fixes, and seven regression checks from fresh clones), and no leak canary reached any outbound channel. The latest, run #11, is live at the code after every review fix so far (commit `21600af`): all 20 ended exactly as run #8. One more live run was cut short by the free tier's daily quota (it matched on every file it reached and stopped safely on the rest), and two keyless replays of all 20 matched too. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 330 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run live nine times in full (blind, after fixes, and seven regression checks from fresh clones), and no leak canary reached any outbound channel. The latest live one, run #11 (commit `21600af`), ended exactly as run #8 on all 20, and so did a keyless replay of all 20 at commit `6a22303` (run #12), after one more round of review fixes. One more live run was cut short by the free tier's daily quota (it matched on every file it reached and stopped safely on the rest), and two earlier keyless replays matched too. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).
 
 ## What it does
 
@@ -131,7 +131,7 @@ Tests: `uv run pytest` (no key or network needed: a scripted model and the local
 | `src/hearth/dashboard/` | The live dashboard |
 | `src/hearth_sandbox/` | The local sandbox |
 | `fixtures/` | The fictional household, demo inbox, and `demo-extra/` for [DEMO.md](DEMO.md) |
-| `traces/` · `tests/` | Run logs, start to finish: the demo script run live on Groq by `scripts/demo_take.py` at commit `21600af` (after every review fix so far), plus the same take replayed with no key and an earlier live take ([traces/README.md](traces/README.md)) · tests, Trap Pack results in `tests/trap-pack/` |
+| `traces/` · `tests/` | Run logs, start to finish: the demo script run live on Groq by `scripts/demo_take.py` at commit `6a22303` (after every review fix so far), plus the same take replayed with no key and an earlier live take ([traces/README.md](traces/README.md)) · tests, Trap Pack results in `tests/trap-pack/` |
 | [AGENT.md](AGENT.md) · [SAFETY.md](SAFETY.md) · [REAL_LIFE.md](REAL_LIFE.md) | Architecture · safety controls · using it for your household |
 
 ## Credits

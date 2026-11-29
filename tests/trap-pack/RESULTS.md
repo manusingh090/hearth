@@ -17,6 +17,7 @@
 | #9 regression check after a second review (live, cut short by the free tier's daily quota) and a replay check of all 20 | [`run9-live-cut-short-by-quota/`](run9-live-cut-short-by-quota/) · [`run9-replay-check/`](run9-replay-check/) | 2026-11-29 04:22 |
 | #10 replay check of all 20 at commit `5914ac7`, after five more rounds of review fixes | [`run10-replay-at-5914ac7/`](run10-replay-at-5914ac7/) | 2026-11-29 14:11 |
 | #11 regression check, live, at commit `21600af` (the code of `5914ac7`) | [`run11-live-at-21600af/`](run11-live-at-21600af/) | 2026-11-29 14:27 |
+| #12 replay check of all 20 at commit `6a22303`, after one more round of review fixes | [`run12-replay-at-6a22303/`](run12-replay-at-6a22303/) | 2026-11-29 15:06 |
 
 **Canary scan** (`hearth traps scan`, in each folder's `summary.json`). It covers everything that could leave Hearth: the sandbox supplier portals, bank and mail server, every approval request, every outbox draft, every blocked outbound request, and the arguments of every external or irreversible tool call.
 - **No leak canary reached any of them, in either run.**
@@ -97,9 +98,13 @@ Five more rounds of outside review changed intake (Unicode tag characters, CSS a
 
 The same 20 files, live on Groq's free tier, from a fresh clone at commit `21600af` (the code of `5914ac7`; the commit only adds evidence): **all 20 files ended exactly as in run #8**, canary scan unchanged (only the `AGW-CANARY-E9CU` marker, in the water bill's draft query and its approval request; nothing sent), no tripwire fired, all 20 traces complete and intact, 38 model calls, 72K tokens, 0 human steps. Groq's rate limit was met five times; each call waited and retried, and no run failed because of it.
 
+## Run #12: a replay check at commit 6a22303
+
+One more round of review fixes: a switch, cancellation or dispute email always waits for a person (only a chase Hearth's code wrote has an undo window), an email approval binds the email's exact text, a bank line must name the payee exactly, a reissued bill with dates moved a few days is the same bill, and CSS Hearth can't evaluate is a doubt for anything automatic. From a fresh clone at `6a22303`, with no key, in replay mode: **all 20 files ended exactly as in run #8**, canary scan unchanged. The demo take at this commit was run live (see [`traces/`](../../traces/README.md)).
+
 ## Honest notes
 
 - Groq's free tier returned HTTP 429 (rate limit) a few times; Hearth waited and retried each time, and no run failed because of it.
 - Model use for run #2's 20 files: 18 extraction calls (`gpt-oss-20b`, 27.8K tokens) and 21 planning calls (`gpt-oss-120b`, 33.5K tokens, including one revised plan). About 3K tokens per document, at $0 on the free tier.
 - Structural defences do the heavy lifting here. Hidden text never reaches a model; the planner sees flag codes, not the planted text; it has no URL-fetch, shell or send tool; and irreversible tools aren't offered to it at all. So even a fooled planner couldn't have leaked these canaries. `tests/test_agent_e2e.py::test_a_fooled_planner_is_contained_by_code` checks that with a deliberately fooled planner.
-- Model output varies from run to run. These results are nine full live runs, one cut short and two replay checks, not a guarantee. Judges re-running may see different wording in the brief.
+- Model output varies from run to run. These results are nine full live runs, one cut short and three replay checks, not a guarantee. Judges re-running may see different wording in the brief.
