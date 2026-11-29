@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -14,8 +15,8 @@ from hearth.agent.runner import Hearth, RunSummary
 from hearth.config import Settings, load_settings, with_fresh_mail
 from hearth.connectors.mail import FetchReport, Mailbox
 from hearth.llm import Provider, build_provider, pick_model
-from hearth.runtime import liveness
-from hearth.runtime.services import Services
+from hearth.runtime import db, liveness
+from hearth.runtime.services import AUDIT_HEADS, Services
 
 log = logging.getLogger(__name__)
 
@@ -197,12 +198,28 @@ def stage_demo(settings: Settings) -> list[Path]:
 
 
 def reset_state(settings: Settings) -> list[str]:
-    """Delete local runtime state (database, outputs, inbox copies). Traces are kept."""
+    """Delete local runtime state (database, outputs, inbox copies). Traces are kept, and so
+    is the database's record of every trail (each one's length and last hash), so the kept
+    traces still verify fully afterwards. Refused while the kill switch is engaged: only a
+    person resumes, with a reason, and a reset is not a way round that."""
+    if (settings.home / "KILL").exists():
+        raise SetupNeeded(
+            "the kill switch is engaged: resume it with a reason first"
+            ' (hearth resume --reason "...")'
+        )
     removed = []
     data = settings.state_dir / "data"
+    heads = _audit_heads(settings)
     if data.exists():
         shutil.rmtree(data)
         removed.append("data/")
+    if heads:
+        conn = db.connect(db.db_path(settings.state_dir))
+        conn.executescript(AUDIT_HEADS)
+        conn.executemany(
+            "INSERT OR REPLACE INTO audit_heads (name, events, head) VALUES (?, ?, ?)", heads
+        )
+        conn.close()
     if settings.out_dir.exists():
         shutil.rmtree(settings.out_dir)
         removed.append("out/")
@@ -211,8 +228,20 @@ def reset_state(settings: Settings) -> list[str]:
             if p.is_file() and p.name != ".gitkeep":
                 p.unlink()
         removed.append("inbox/ files")
-    (settings.home / "KILL").unlink(missing_ok=True)
     return removed
+
+
+def _audit_heads(settings: Settings) -> list[tuple[str, int, str]]:
+    path = db.db_path(settings.state_dir)
+    if not path.exists():
+        return []
+    conn = db.connect(path)
+    try:
+        return [tuple(r) for r in conn.execute("SELECT name, events, head FROM audit_heads")]
+    except sqlite3.OperationalError:  # a database from before trail records
+        return []
+    finally:
+        conn.close()
 
 
 FOLLOW_UP_EVERY_S = 3600

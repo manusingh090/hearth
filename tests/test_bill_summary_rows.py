@@ -101,3 +101,84 @@ def test_a_big_jump_on_the_last_bill_needs_a_person():
     text = "Larkfield Mobile. Total due 40.00. Please pay by 12 Dec 2026."
     a = analyse_bill(jump, HH, NoLedger(), date(2026, 11, 28), visible_text=text)
     assert a.action == "review" and "unusual_change" in {f.code for f in a.findings}
+
+
+# --- the same bill again ---------------------------------------------------------------
+
+
+class SeenLedger(NoLedger):
+    def __init__(self, status):
+        self.status = status
+
+    def rows(self, table, where="", params=()):
+        if table == "bills":
+            return [{"doc_sha256": "an-earlier-document", "status": self.status}]
+        return []
+
+
+def test_a_resent_bill_that_was_paid_is_not_paid_again():
+    a = analyse_bill(
+        _bill(ROWS), HH, SeenLedger("paid"), date(2026, 11, 28), visible_text=TEXT, doc_sha="new"
+    )
+    assert a.action == "already_paid" and "bill_already_paid" in {f.code for f in a.findings}
+
+
+def test_a_resent_bill_still_waiting_needs_a_person():
+    a = analyse_bill(
+        _bill(ROWS), HH, SeenLedger("due"), date(2026, 11, 28), visible_text=TEXT, doc_sha="new"
+    )
+    assert a.action == "review" and "bill_seen_before" in {f.code for f in a.findings}
+    # Its own document handled again (a re-run) is not a second copy.
+    same = analyse_bill(
+        _bill(ROWS),
+        HH,
+        SeenLedger("due"),
+        date(2026, 11, 28),
+        visible_text=TEXT,
+        doc_sha="an-earlier-document",
+    )
+    assert same.action == "pay"
+
+
+def test_a_bill_hearth_already_asked_to_pay_is_not_asked_again():
+    used = {("larkfield-mobile", "LM-2611-0447"): "paid"}
+    a = analyse_bill(
+        _bill(ROWS), HH, NoLedger(), date(2026, 11, 28), visible_text=TEXT, payment_requests=used
+    )
+    assert a.action == "already_paid"
+
+
+def test_a_doubted_bill_is_never_recorded_as_due_and_each_bill_once(settings, home):
+    import asyncio
+    import shutil
+
+    from hearth.app import open_runtime
+    from hearth.llm import ScriptedLLM
+
+    from .fake_model import FakeModel
+
+    shutil.copytree(REPO / "fixtures", home / "fixtures")
+
+    async def go():
+        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()), start_sandbox=False)
+        try:
+            svc = rt.services
+            ctx = svc.start_run(scope=["ledger_record_bill"], doc_path="inbox/x", kind="text")
+            doubted = analyse_bill(
+                _bill(ROWS), HH, NoLedger(), date(2026, 11, 28), doubts=["hidden_content"]
+            )
+            ctx.artifacts.update(analysis=doubted, facts=_bill(ROWS), doc={"sha256": "doc-1"})
+            due = await svc.executor.call(ctx, "ledger_record_bill", {"status": "due", "note": "n"})
+            one = await svc.executor.call(
+                ctx, "ledger_record_bill", {"status": "needs_review", "note": "n"}
+            )
+            two = await svc.executor.call(
+                ctx, "ledger_record_bill", {"status": "needs_review", "note": "n"}
+            )
+            return due, one, two, rt.hearth.ledger.rows("bills")
+        finally:
+            rt.close()
+
+    due, one, two, rows = asyncio.run(go())
+    assert not due.ok and "review" in due.error
+    assert one.ok and two.ok and two.data["already_recorded"] and len(rows) == 1

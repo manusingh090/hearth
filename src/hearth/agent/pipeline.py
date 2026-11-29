@@ -94,6 +94,20 @@ class DocumentPipeline:
             self, ctx: RunContext, approvals: list[Any] | None = None
         ) -> list[str]: ...
 
+    def _payment_requests(self) -> dict[tuple[str, str], str]:
+        """Bill payments already asked for: (payee, reference) -> "paid" (an approval was
+        used) or "open" (one is waiting or approved)."""
+        out: dict[tuple[str, str], str] = {}
+        for a in self.services.approvals.list():
+            if a.tool != "bank_pay_bill":
+                continue
+            k = (str(a.args.get("payee")), str(a.args.get("reference")))
+            if a.status == "used":
+                out[k] = "paid"
+            elif a.status in ("pending", "approved") and out.get(k) != "paid":
+                out[k] = "open"
+        return out
+
     async def _run(
         self, ctx: RunContext, intake: IntakeResult, resume: dict[str, Any] | None = None
     ) -> str:
@@ -235,6 +249,8 @@ class DocumentPipeline:
                 today,
                 visible_text=intake.visible_text,
                 doubts=doubts,
+                doc_sha=intake.sha256,
+                payment_requests=self._payment_requests(),
             )
             if any(f.code == "encoding_suspect" for f in intake.flags):
                 analysis.findings.append(

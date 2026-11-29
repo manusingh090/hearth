@@ -237,11 +237,15 @@ def brief() -> None:
 @app.command()
 def reset(yes: bool = typer.Option(False, "--yes", help="Confirm.")) -> None:
     """Delete local state (database, out/, inbox copies) for a fresh start. Traces are kept."""
-    from hearth.app import reset_state
+    from hearth.app import SetupNeeded, reset_state
 
     if not yes:
         _fail("This deletes data/, out/ and the files in inbox/. Run again with --yes.")
-    console.print(f"Cleared: {', '.join(reset_state(load_settings())) or 'nothing'}")
+    try:
+        cleared = reset_state(load_settings())
+    except SetupNeeded as exc:
+        _fail(str(exc))
+    console.print(f"Cleared: {', '.join(cleared) or 'nothing'}")
 
 
 @app.command()

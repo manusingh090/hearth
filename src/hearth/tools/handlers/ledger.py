@@ -63,10 +63,19 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
     async def ledger_record_bill(ctx: RunContext, a: BillRecordIn) -> dict[str, Any]:
         analysis = analysis_of(ctx, BillAnalysis)
         facts = ctx.artifacts["facts"]
-        if a.status in ("due", "paid") and not analysis.arithmetic_ok:
+        # The status follows code's decision: due only for a bill Hearth may pay or remind
+        # about, paid only for one already paid; anything code doubted is not "due".
+        allowed = {"pay": {"due"}, "remind": {"due"}, "already_paid": {"paid"}}
+        if a.status in ("due", "paid") and a.status not in allowed.get(analysis.action, set()):
             raise ToolError(
-                "this bill's figures do not add up; record it as disputed or needs_review"
+                f"code decided '{analysis.action}' for this bill: record it as"
+                " disputed or needs_review"
             )
+        # Once per document and bill reference, however many times the plan is revised.
+        for row in ledger.rows("bills", "doc_sha256 = ?", (doc_sha(ctx),)):
+            if row.get("bill_reference") == facts.bill_reference:
+                ctx.artifacts["bill_record"] = row["id"]
+                return {"bill_id": row["id"], "status": row["status"], "already_recorded": True}
         row_id = ledger.record_bill(
             ctx.run_id,
             doc_sha(ctx),

@@ -1,6 +1,7 @@
 """Standing rules: a routine bill paid with nobody involved, only when every check passes."""
 
 import asyncio
+import copy
 import dataclasses
 import json
 import shutil
@@ -20,7 +21,7 @@ from hearth.policy.rules import AutoLimits, RuleError, RuleStore
 from hearth.runtime import db
 
 from .conftest import REPO, TEST_SECRET
-from .fake_model import FakeModel
+from .fake_model import EXTRACTIONS, FakeModel
 
 DEMO = REPO / "fixtures" / "demo-inbox"
 BILL, BANK = DEMO / "02-larkfield-mobile-bill.txt", DEMO / "03-bank-export-november.csv"
@@ -45,9 +46,9 @@ def rule_settings(settings, home):
     )
 
 
-def _go(settings, job):
+def _go(settings, job, model=None):
     async def main():
-        rt = await open_runtime(settings, provider=ScriptedLLM(FakeModel()))
+        rt = await open_runtime(settings, provider=ScriptedLLM(model or FakeModel()))
         try:
             return await job(rt)
         finally:
@@ -234,9 +235,16 @@ def test_a_rule_is_suggested_after_two_bills_approved_as_they_were(rule_settings
     from hearth.agent.actions import execute_approval
     from hearth.agent.autopilot import rule_suggestions
 
-    second = tmp_path / "next" / BILL.name  # next month's copy: a new document, same facts
+    # Next month's bill: the same amount, its own bill reference.
+    second = tmp_path / "next" / "02-larkfield-mobile-bill-december.txt"
     second.parent.mkdir()
-    second.write_text(BILL.read_text(encoding="utf-8") + "\nThank you.\n", encoding="utf-8")
+    second.write_text(
+        BILL.read_text(encoding="utf-8").replace("LM-2611-0447", "LM-2612-0519"),
+        encoding="utf-8",
+    )
+    december = copy.deepcopy(EXTRACTIONS[BILL.name])
+    december["bill"]["bill_reference"] = "LM-2612-0519"
+    model = FakeModel({**EXTRACTIONS, second.name: december})
 
     async def approve_waiting(rt):
         [a] = rt.services.approvals.list("pending")
@@ -256,7 +264,7 @@ def test_a_rule_is_suggested_after_two_bills_approved_as_they_were(rule_settings
         after_rule = rule_suggestions(rt.hearth)
         return after_one, after_two, offered, after_rule
 
-    after_one, after_two, offered, after_rule = _go(rule_settings, job)
+    after_one, after_two, offered, after_rule = _go(rule_settings, job, model)
     assert after_one == [], "once is not a pattern"
     assert [(s["payee"], s["times"], s["max"]) for s in after_two] == [
         ("larkfield-mobile", 2, "35.00")

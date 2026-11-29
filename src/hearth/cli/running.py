@@ -39,13 +39,16 @@ def demo(
     fresh: bool = typer.Option(False, "--fresh", help="Clear local state first (not traces)."),
 ) -> None:
     """Drop the demo documents into inbox/ and handle them all, unattended."""
-    from hearth.app import process_all, reset_state, stage_demo
+    from hearth.app import SetupNeeded, process_all, reset_state, stage_demo
 
     settings = load_settings()
     if settings.real:
         _fail("the demo uses the fictional household; it does not run in real mode")
     if fresh:
-        removed = reset_state(settings)
+        try:
+            removed = reset_state(settings)
+        except SetupNeeded as exc:
+            _fail(str(exc))
         console.print(f"Cleared: {', '.join(removed) or 'nothing'}")
     paths = stage_demo(settings)
     console.print(f"Dropped {len(paths)} documents into inbox/. Hands off the keyboard.")

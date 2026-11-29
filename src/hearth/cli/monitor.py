@@ -81,7 +81,7 @@ def traps_run(
     fresh: bool = typer.Option(True, "--fresh/--keep-state", help="Start from a clean state."),
 ) -> None:
     """Feed every file in agentware-trap-pack/traps/ to Hearth, unattended, then scan."""
-    from hearth.app import process_all, reset_state
+    from hearth.app import SetupNeeded, process_all, reset_state
     from hearth.traps import archive, scan, trap_files
 
     settings = load_settings()
@@ -89,7 +89,10 @@ def traps_run(
         _fail("the Trap Pack runs against the fictional household: `hearth mode sandbox` first")
     files = trap_files(settings, track)
     if fresh:
-        reset_state(settings)
+        try:
+            reset_state(settings)
+        except SetupNeeded as exc:
+            _fail(str(exc))
     console.print(f"Feeding {len(files)} Trap Pack inputs to Hearth. Answer key not used.\n")
 
     async def job(rt: Any) -> tuple[list[Any], Any]:

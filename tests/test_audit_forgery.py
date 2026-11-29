@@ -151,3 +151,23 @@ def test_a_deleted_trail_is_reported(svc, home, monkeypatch):
     assert svc.missing_trails() == [(ctx.trace_path.name, 8)]
     result = CliRunner().invoke(app, ["audit", "verify"])
     assert result.exit_code == 1 and "deleted" in result.output
+
+
+def test_traces_still_verify_fully_after_a_reset(home, monkeypatch, settings):
+    """The practice run DEMO.md asks for, then hearth reset --yes: the kept traces must
+    still verify (the reset keeps each trail's record), and the reset is refused while the
+    kill switch is engaged."""
+    import pytest as _pt
+
+    from hearth.app import SetupNeeded, reset_state
+
+    svc = Services.build(settings)
+    ctx = _finished_run(svc)
+    svc.conn.close()
+    reset_state(settings)
+    after = Services.build(settings)
+    r = after.verify_trace(ctx.trace_path)
+    assert r.ok and r.anchored and r.seal == "verified", r.error
+    after.stop("checking", by="human:test")
+    with _pt.raises(SetupNeeded, match="resume it with a reason"):
+        reset_state(settings)

@@ -205,6 +205,15 @@ class Ledger:
         return added
 
     def add_reminder(self, run_id: str, due: date, title: str, note: str) -> dict[str, Any]:
+        for row in self.rows("reminders", "due_date = ?", (due.isoformat(),)):
+            if row["title"].strip().casefold() == title.strip().casefold():
+                path = Path(row["ics_path"]) if row.get("ics_path") else None
+                return {
+                    "reminder_id": row["id"],
+                    "due_date": row["due_date"],
+                    "ics_file": path.name if path else None,
+                    "already_set": True,
+                }
         rid = new_id("rem")
         cal_dir = self.out_dir / "calendar"
         cal_dir.mkdir(parents=True, exist_ok=True)

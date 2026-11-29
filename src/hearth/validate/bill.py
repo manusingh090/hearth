@@ -95,6 +95,8 @@ def analyse_bill(
     today: date,
     visible_text: str | None = None,
     doubts: Sequence[str] = (),
+    doc_sha: str | None = None,
+    payment_requests: dict[tuple[str, str], str] | None = None,
 ) -> BillAnalysis:
     """`visible_text` is what a person sees in the document: the total must be in it.
     `doubts` are intake's flag codes: any of them means a person decides."""
@@ -252,11 +254,41 @@ def analyse_bill(
         since = facts.period_end or facts.period_start
         paid_by = ledger.find_payment(pence(printed) or 0, words, since=since)
 
+    # The same bill again (a reminder copy, a re-sent email): look it up by supplier and
+    # bill reference, in the ledger (from another document) and in payment approvals.
+    seen_before = None  # "paid" | "open"
+    if account is not None and facts.bill_reference:
+        ref = facts.bill_reference
+        for row in ledger.rows(
+            "bills", "account_key = ? AND bill_reference = ?", (account.key, ref)
+        ):
+            if doc_sha and row.get("doc_sha256") == doc_sha:
+                continue  # this same document, handled again
+            seen_before = "paid" if row.get("status") == "paid" else (seen_before or "open")
+        asked = (payment_requests or {}).get((account.key, ref))
+        if asked == "paid":
+            seen_before = "paid"
+        elif asked == "open" and seen_before is None:
+            seen_before = "open"
+        if seen_before == "paid":
+            findings.append(
+                Finding("bill_already_paid", "warn", f"bill {ref} was already paid by Hearth")
+            )
+        elif seen_before == "open":
+            needs_person = True
+            findings.append(
+                Finding(
+                    "bill_seen_before",
+                    "warn",
+                    f"bill {ref} was already received and is waiting: a person decides",
+                )
+            )
+
     if account is None or any(f.code == "account_match_uncertain" for f in findings):
         action = "review"
     elif not ok:
         action = "dispute"
-    elif paid_by:
+    elif paid_by or seen_before == "paid":
         action = "already_paid"
     elif needs_person:
         action = "review"
