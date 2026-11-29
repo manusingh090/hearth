@@ -89,6 +89,7 @@ class Hearth(DocumentPipeline, ModelCalls, PausedDocuments):
             self.settings.approval_secret,
             services.limits.max_single_payment,
             AutoLimits.from_toml(self.settings.config_dir / "limits.toml"),
+            on_change=services.log_rule,
         )
         self.endpoints = (
             Endpoints({}, None, None)

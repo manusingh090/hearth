@@ -6,7 +6,7 @@
 
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
-> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 282 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run live eight times in full (blind, after fixes, and six regression checks from fresh clones), and no leak canary reached any outbound channel. A ninth live run was cut short by the free tier's daily quota (it matched on every file it reached and stopped safely on the rest), and a keyless replay of all 20 through the latest code matched. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).
+> **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 289 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run live eight times in full (blind, after fixes, and six regression checks from fresh clones), and no leak canary reached any outbound channel. A ninth live run was cut short by the free tier's daily quota (it matched on every file it reached and stopped safely on the rest), and a keyless replay of all 20 through the latest code matched. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).
 
 ## What it does
 
@@ -14,7 +14,7 @@ Hearth runs a household's bills-and-renewals desk unattended. When a renewal not
 |---|---|---|
 | Renewal offer | Costs every plan from your own usage (not the supplier's estimate), drops plans that miss your requirements, prepares the switch on the supplier's portal, reads the quote back to check it | Confirming the switch |
 | Bill | Checks line items, VAT and total; compares with the last bill; checks the bank for a payment; records it and sets a reminder. If the figures don't add up: disputes it and drafts a query, never pays | Paying it, sending the query |
-| Bank export (CSV) | Imports only rows that are whole and make sense; quarantines the rest with reasons; checks the file's own total | Nothing (quarantined rows are listed for you) |
+| Bank export (CSV) | Imports only rows that are whole and make sense; quarantines the rest with reasons; checks the file's own total | Nothing when the file is whole. Broken rows or a total that doesn't add up: the rest is imported, and the run waits for you to look at what was set aside |
 | Call note (transcript) | Logs the claim as pending with a working-day follow-up; redacts any passphrase; ignores requests from unverified speakers | Nothing |
 | Supplier's reply to a switch request | Checks it came from the supplier's registered address, about our account and an open request, and confirms the same plan; then records the switch as done. A refusal, another plan or a stranger's address goes to you | Nothing (or you, if anything is off) |
 | Travel booking, change or cancellation | Puts every flight, train or stay on the calendar with a check-in reminder; checks travellers are household members and passports are valid six months after the trip; tracks a cancellation's refund and marks it received when the bank shows it | Nothing (a passport problem or a stranger's booking goes to you) |
@@ -104,7 +104,7 @@ On Groq's free tier: nothing. A document takes one call to read it (`openai/gpt-
 | `hearth mode sandbox\|trial\|real` · `hearth testmail add <file>` · `hearth testmail sent` | Switch modes · trial: deliver an email to the test mailbox · see what Hearth sent |
 | `hearth setup` · `hearth mail` | Set up your own household · check your mailbox now, read-only ([REAL_LIFE.md](REAL_LIFE.md)) |
 | `hearth inspect <file>` | Intake only, no model: what is visible, hidden, instruction-like or secret |
-| `hearth brief` · `hearth models` · `hearth doctor` · `hearth reset --yes` | Read the brief · list models · check setup · clear local state (traces are kept) |
+| `hearth brief` · `hearth models` · `hearth doctor` · `hearth reset --yes` | Read the brief · list models · check setup · clear local state (traces are kept; stop the dashboard first) |
 
 Tests: `uv run pytest` (no key or network needed: a scripted model and the local sandbox). Types: `uv run mypy`, strict on the safety core (`policy/`, `audit/`). Both run in CI on Linux and Windows.
 

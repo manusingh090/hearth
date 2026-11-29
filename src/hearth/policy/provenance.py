@@ -35,9 +35,18 @@ class Provenance:
     ok: bool
     source: str  # "email" | "household file"
     reasons: list[str] = field(default_factory=list)
+    # An email whose origin the household's own receiving server vouched for (real and
+    # trial mode: its Authentication-Results, checked above). In the sandbox an email is a
+    # file someone dropped in the inbox, and any header in it could be written by anyone.
+    authenticated: bool = False
 
     def to_dict(self) -> dict[str, object]:
-        return {"ok": self.ok, "source": self.source, "reasons": self.reasons}
+        return {
+            "ok": self.ok,
+            "source": self.source,
+            "reasons": self.reasons,
+            "authenticated": self.authenticated,
+        }
 
 
 def _domain(address: str) -> str:
@@ -103,4 +112,5 @@ def check_provenance(
             reasons.append(f"DKIM signed by {', '.join(signers)}, not by {sender}")
     if email.auth.get("dmarc") in ("fail", "quarantine", "reject"):
         reasons.append(f"DMARC {email.auth['dmarc']}")
-    return Provenance(not reasons, "email", reasons)
+    authenticated = bool(require_auth and email.auth and not reasons)
+    return Provenance(not reasons, "email", reasons, authenticated=authenticated)

@@ -14,6 +14,7 @@ import hmac
 import json
 import sqlite3
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -71,6 +72,14 @@ class ApprovalStore:
         self._ttl = ttl
         self._now = now
         self._lock = threading.Lock()
+        # Told of every decision (approved, denied, lapsed), after it is stored: Services
+        # writes it to the hash-chained control log.
+        self.on_decision: Callable[[Approval, str, str], object] | None = None
+
+    def _decided(self, approval: Approval, decision: str, by: str) -> Approval:
+        if self.on_decision is not None:
+            self.on_decision(approval, decision, by)
+        return approval
 
     # --- planner side ---------------------------------------------------------
 
@@ -125,7 +134,7 @@ class ApprovalStore:
                 " expires_at = ?, token = ? WHERE id = ? AND status = 'pending'",
                 (iso(now), by, expires, token, approval_id),
             )
-        return self.get(approval_id)
+        return self._decided(self.get(approval_id), "approved", by)
 
     def deny(self, approval_id: str, by: str = "human") -> Approval:
         with self._lock:
@@ -137,7 +146,7 @@ class ApprovalStore:
                 " token = NULL WHERE id = ?",
                 (iso(self._now()), by, approval_id),
             )
-        return self.get(approval_id)
+        return self._decided(self.get(approval_id), "denied", by)
 
     def lapse(self, approval_id: str, by: str = "code:follow-up") -> Approval:
         """A pending request nobody decided on in time: it can never be approved now."""
@@ -150,7 +159,7 @@ class ApprovalStore:
                 " token = NULL WHERE id = ? AND status = 'pending'",
                 (iso(self._now()), by, approval_id),
             )
-        return self.get(approval_id)
+        return self._decided(self.get(approval_id), "lapsed", by)
 
     # --- executor side --------------------------------------------------------
 

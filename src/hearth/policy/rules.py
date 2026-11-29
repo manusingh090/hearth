@@ -20,6 +20,7 @@ import hmac
 import sqlite3
 import threading
 import tomllib
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -125,6 +126,7 @@ class RuleStore:
         max_single_payment: Decimal,
         limits: AutoLimits | None = None,
         now: Clock = utcnow,
+        on_change: Callable[[Rule, str, str], object] | None = None,
     ):
         self._conn = conn
         self._secret = secret.encode() if secret else None
@@ -132,6 +134,9 @@ class RuleStore:
         self.limits = limits or AutoLimits()
         self._now = now
         self._lock = threading.Lock()
+        # Told of every rule made, revoked, enabled or suspended (rule, change, by), after
+        # it is stored: Services writes it to the hash-chained control log.
+        self.on_change = on_change
         conn.executescript(SCHEMA)
         if "basis_pence" not in {r[1] for r in conn.execute("PRAGMA table_info(rules)")}:
             conn.execute("ALTER TABLE rules ADD COLUMN basis_pence INTEGER")
@@ -208,7 +213,12 @@ class RuleStore:
                     fields.get("basis_pence"),
                 ),
             )
-        return self.get(fields["id"])
+        return self._changed(self.get(fields["id"]), "created", by)
+
+    def _changed(self, rule: Rule, change: str, by: str) -> Rule:
+        if self.on_change is not None:
+            self.on_change(rule, change, by)
+        return rule
 
     def _set_status(self, rule_id: str, status: str, by: str, only_from: tuple[str, ...]) -> Rule:
         rule = self.get(rule_id)
@@ -219,7 +229,8 @@ class RuleStore:
                 "UPDATE rules SET status = ?, status_at = ?, status_by = ? WHERE id = ?",
                 (status, iso(self._now()), by, rule_id),
             )
-        return self.get(rule_id)
+        change = {"revoked": "revoked", "active": "enabled", "suspended": "suspended"}[status]
+        return self._changed(self.get(rule_id), change, by)
 
     def revoke(self, rule_id: str, by: str = "human") -> Rule:
         return self._set_status(rule_id, "revoked", by, ("active", "suspended"))

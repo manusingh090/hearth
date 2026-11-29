@@ -5,7 +5,8 @@ Uses Python's own html.parser, no browser. Text is treated as hidden when:
   - its element (or an ancestor) has display:none, visibility:hidden, opacity:0,
     a ~zero font size, zero size with overflow hidden, a clip to nothing,
     an off-screen position or text-indent, or the `hidden` attribute
-  - its colour matches the background it sits on (white on white)
+  - its colour matches the background it sits on, or is within a hair of it
+    (contrast under 1.1:1, such as #fdfdfd on white)
 CSS is read from inline style attributes and from <style> rules with simple
 selectors (tag, .class, #id, tag.class). Complex selectors are not evaluated:
 an honest limit, listed in SAFETY.md.
@@ -113,6 +114,32 @@ def parse_style(style: str) -> dict[str, str]:
             prop, value = decl.split(":", 1)
             out[prop.strip().lower()] = value.strip().lower().replace("!important", "").strip()
     return out
+
+
+MIN_CONTRAST = 1.1  # under this, text can't be told from its background
+
+
+def _luminance(hex_colour: str) -> float:
+    """WCAG relative luminance of #rrggbb."""
+    channels = []
+    for i in (1, 3, 5):
+        c = int(hex_colour[i : i + 2], 16) / 255
+        channels.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    r, g, b = channels
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def too_close(fg: str | None, bg: str | None) -> bool:
+    """Text a person can't see on its background: the same colour, or so near it that
+    the contrast is under 1.1:1 (readable faint grey on white is about 1.2:1 and up)."""
+    if fg is None or bg is None:
+        return False
+    if fg == bg:
+        return True
+    if not (len(fg) == len(bg) == 7 and fg.startswith("#") and bg.startswith("#")):
+        return False
+    lighter, darker = sorted((_luminance(fg), _luminance(bg)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05) < MIN_CONTRAST
 
 
 def _colour(value: str | None) -> str | None:
@@ -327,8 +354,8 @@ class _Walker(HTMLParser):
         if bg == "transparent":
             bg = parent.bg
         fg = _colour(style.get("color")) or parent.fg
-        if own is None and fg == bg:
-            own = "text colour matches background"
+        if own is None and too_close(fg, bg):
+            own = "text colour matches background" if fg == bg else "text colour ~ background"
         if own is None and tag in NON_RENDERED:
             own = f"<{tag}> is not rendered"
         hidden = parent.hidden or own

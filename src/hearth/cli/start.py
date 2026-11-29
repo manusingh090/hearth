@@ -126,11 +126,27 @@ def doctor() -> None:
         ]
     else:
         checks.append(("Trap Pack", (s.trap_pack_dir / "traps").is_dir(), str(s.trap_pack_dir)))
+    # The KILL file, and the control log: a kill whose file was deleted is still a kill
+    # (every Hearth puts the file back), so doctor says what `hearth run` will do.
+    from hearth.runtime.control import ControlLog, control_path
+
+    try:
+        logged = ControlLog(control_path(s), s.traces_dir).open_kill()
+    except (OSError, ValueError):
+        logged = None
+    stopped = (s.home / "KILL").exists() or logged is not None
     checks += [
         (
             "Kill switch",
-            not (s.home / "KILL").exists(),
-            "engaged: run `hearth resume --reason`" if (s.home / "KILL").exists() else "clear",
+            not stopped,
+            "engaged: run `hearth resume --reason`"
+            + (
+                " (the KILL file was deleted, but no one resumed)"
+                if stopped and not (s.home / "KILL").exists()
+                else ""
+            )
+            if stopped
+            else "clear",
         ),
     ]
     table = Table(title="hearth doctor")

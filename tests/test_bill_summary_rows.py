@@ -182,3 +182,29 @@ def test_a_doubted_bill_is_never_recorded_as_due_and_each_bill_once(settings, ho
     due, one, two, rows = asyncio.run(go())
     assert not due.ok and "review" in due.error
     assert one.ok and two.ok and two.data["already_recorded"] and len(rows) == 1
+
+
+class ReissuedLedger(NoLedger):
+    """The same bill already recorded under another reference (no period: same due date)."""
+
+    def rows(self, table, where="", params=()):
+        if table != "bills" or "bill_reference = ?" in where:
+            return []
+        return [
+            {
+                "doc_sha256": "an-earlier-document",
+                "status": "paid",
+                "bill_reference": "LM-2611-0448",
+                "printed_total_pence": 2160,
+                "due_date": "2026-12-12",
+            }
+        ]
+
+
+def test_a_bill_reissued_under_a_new_reference_goes_to_a_person():
+    a = analyse_bill(
+        _bill(ROWS), HH, ReissuedLedger(), date(2026, 11, 28), visible_text=TEXT, doc_sha="new"
+    )
+    assert a.action == "review"
+    [why] = [f.message for f in a.findings if f.code == "bill_same_period"]
+    assert "LM-2611-0448 (paid)" in why and "A person decides" in why

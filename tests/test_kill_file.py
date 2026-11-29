@@ -111,3 +111,47 @@ def test_a_kill_from_another_process_is_timed_from_the_kill_itself(tmp_path):
     assert here.engaged()
     assert here.ms_since_trip() >= 150
     assert here.info()["noticed_after_ms"] >= 150
+
+
+def test_approvals_denials_and_rule_changes_are_in_the_control_log(settings):
+    """A denial or a rule change leaves no run trace: the hash-chained control log has it,
+    with who decided."""
+    from decimal import Decimal
+
+    from hearth.policy.rules import AutoLimits, RuleStore
+
+    svc = Services.build(settings)
+    rules = RuleStore(
+        svc.conn, settings.approval_secret, Decimal("250"), AutoLimits(), on_change=svc.log_rule
+    )
+    rule = rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"), by="human:cli")
+    rules.revoke(rule.id, by="human:cli")
+    yes = svc.approvals.request("run_1", "bank_pay_bill", {"amount": "21.60"}, "why", "pay A")
+    no = svc.approvals.request("run_1", "bank_pay_bill", {"amount": "99.00"}, "why", "pay B")
+    svc.approvals.approve(yes.id, by="human:dashboard")
+    svc.approvals.deny(no.id, by="human:cli")
+    records = [
+        (r["type"], r["data"]["by"], r["data"].get("change") or r["data"].get("decision"))
+        for r in svc.control.records()
+    ]
+    assert records == [
+        ("rule_changed", "human:cli", "created"),
+        ("rule_changed", "human:cli", "revoked"),
+        ("approval_decided", "human:dashboard", "approved"),
+        ("approval_decided", "human:cli", "denied"),
+    ]
+    assert svc.verify_trace(control_path(settings)).ok
+
+
+def test_reset_is_refused_while_another_hearth_is_running(settings):
+    """The dashboard keeps its database open: a reset under it would leave it working on
+    deleted state. Once it has stopped, the reset goes ahead."""
+    from hearth.runtime import liveness
+
+    dashboard = Services.build(settings)
+    liveness.register(dashboard.conn, dashboard.process_id, "runtime")
+    with pytest.raises(SetupNeeded, match="running in another process"):
+        reset_state(settings)
+    liveness.stopped(dashboard.conn, dashboard.process_id)
+    dashboard.conn.close()
+    assert "data/" in reset_state(settings)

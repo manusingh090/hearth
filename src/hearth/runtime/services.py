@@ -163,6 +163,7 @@ class Services:
             control_path(settings), settings.traces_dir, key=key, anchor=svc.anchor
         )
         svc.kill_effects = tripped
+        approvals.on_decision = svc.log_approval
         kill.resume_logged = svc._resume_logged
         kill.on_notice(svc._log_file_kill)
         kill.on_removed(svc._log_file_removed)
@@ -201,6 +202,38 @@ class Services:
                 last_actions=last_actions(self.settings.traces_dir),
             )
         return info
+
+    # Decisions a person (or a rule, or the undo window) makes, in the control log too:
+    # a denial or a rule change otherwise leaves no hash-chained record.
+
+    def log_approval(self, approval: Any, decision: str, by: str) -> None:
+        if self.control is None:
+            return
+        self.control.append(
+            "approval_decided",
+            by,
+            self.vault.redact(f"{decision}: {approval.display}")[:300],
+            decision=decision,
+            approval_id=approval.id,
+            run_id=approval.run_id,
+            tool=approval.tool,
+            digest=approval.digest,
+        )
+
+    def log_rule(self, rule: Any, change: str, by: str) -> None:
+        if self.control is None:
+            return
+        self.control.append(
+            "rule_changed",
+            by,
+            f"rule {change}: {rule.action} for {rule.payee}, up to {rule.max_pence / 100:.2f}",
+            change=change,
+            rule_id=rule.id,
+            action=rule.action,
+            payee=rule.payee,
+            max_pence=rule.max_pence,
+            expires_at=rule.expires_at,
+        )
 
     # A KILL file made or deleted by hand: the control log still says what happened.
 
@@ -320,6 +353,14 @@ class Services:
             self.manifest_cache = (stamp, found)
         return self.manifest_cache[1]
 
+    def _listed(self, path: Path) -> bool:
+        """In the repository's signed manifest (a committed trail)."""
+        manifest = self._manifest()
+        if not isinstance(manifest, Manifest):
+            return False
+        name = manifest.covers(path)
+        return name is not None and name in manifest.trails
+
     def _against_manifest(self, path: Path, report: VerifyReport) -> VerifyReport:
         if not report.ok:
             return report
@@ -353,7 +394,17 @@ class Services:
                     return replace(
                         mine, ok=False, error="sealed by this Hearth, but missing from its database"
                     )
-            return verify_file(path, require_end=is_run)
+            report = verify_file(path, require_end=is_run)
+            if report.ok and in_own_dir and report.seal == "unsealed" and not self._listed(path):
+                # Hearth seals every line it writes now. An unsealed trail in its own folder
+                # that its database never heard of was put there, not written by it (a
+                # committed one is fine: the signed manifest vouches for it).
+                return replace(
+                    report,
+                    ok=False,
+                    error="not sealed and not in this Hearth's database: not written by it",
+                )
+            return report
         require_end = is_run and (row is None or row["status"] != "running")
         report = verify_file(path, key=self.audit_key, expected=expected, require_end=require_end)
         if report.ok and report.seal == "verified" and expected is None:

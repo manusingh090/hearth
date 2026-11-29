@@ -67,6 +67,17 @@ def stopped(conn: sqlite3.Connection, process_id: str) -> None:
     conn.execute("UPDATE processes SET stopped_at = ? WHERE id = ?", (iso(utcnow()), process_id))
 
 
+def running(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Hearth processes still checking in (the dashboard, `hearth watch`, a run)."""
+    ensure(conn)
+    cutoff = iso((now or utcnow()) - timedelta(seconds=STALE_AFTER_S))
+    rows = conn.execute(
+        "SELECT id, pid, kind, beat_at FROM processes WHERE stopped_at IS NULL AND beat_at >= ?",
+        (cutoff,),
+    ).fetchall()
+    return [{"id": r[0], "pid": r[1], "kind": r[2], "beat_at": r[3]} for r in rows]
+
+
 def sweep(
     conn: sqlite3.Connection,
     traces_dir: Path,

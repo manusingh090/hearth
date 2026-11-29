@@ -226,6 +226,7 @@ def _rules() -> tuple[Any, Any]:
         s.approval_secret,
         svc.limits.max_single_payment,
         AutoLimits.from_toml(s.config_dir / "limits.toml"),
+        on_change=svc.log_rule,
     )
     return store, Household.load(s.household_path)
 

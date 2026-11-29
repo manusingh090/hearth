@@ -125,3 +125,13 @@ def test_rules_from_the_cli(cli_home):
     rule_id = added.output.split("Rule ")[1].split(":")[0].strip()
     assert _run("rules", "revoke", rule_id).exit_code == 0
     assert "revoked" in _run("rules", "list").output
+
+
+def test_doctor_says_stopped_when_the_kill_file_was_deleted(cli_home):
+    """Deleting KILL is not a resume: doctor says what `hearth run` will do."""
+    assert _run("kill", "--reason", "checking").exit_code == 0
+    (cli_home / "KILL").unlink()
+    import re
+
+    words = " ".join(re.findall(r"[A-Za-z]+", _run("doctor").output))  # the table wraps
+    assert "engaged run hearth resume reason" in words and "but no one resumed" in words

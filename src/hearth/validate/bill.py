@@ -259,29 +259,55 @@ def analyse_bill(
     # one; without one, by supplier, amount and billing period (or due date).
     seen_before = None  # "paid" | "open"
     same: list[dict[str, Any]] = []
+    same_period: list[dict[str, Any]] = []  # same supplier, amount and period (or due date)
     name = ""
-    if account is not None and facts.bill_reference:
-        name = f"bill {facts.bill_reference}"
-        same = ledger.rows(
-            "bills", "account_key = ? AND bill_reference = ?", (account.key, facts.bill_reference)
-        )
-    elif account is not None and printed is not None and (start or end or due):
-        when = f"{start} to {end}" if (start or end) else f"due {due}"
-        name = f"the {account.display} bill for {cash(printed)} ({when})"
-        same = [
+    if account is not None and printed is not None and (start or end or due):
+        same_period = [
             row
             for row in ledger.rows(
                 "bills",
                 "account_key = ? AND printed_total_pence = ?",
                 (account.key, pence(printed)),
             )
-            if (
+            if not (doc_sha and row.get("doc_sha256") == doc_sha)
+            and (
                 (parse_date(row.get("period_start")), parse_date(row.get("period_end")))
                 == (start, end)
                 if (start or end)
                 else parse_date(row.get("due_date")) == due
             )
         ]
+    if account is not None and facts.bill_reference:
+        name = f"bill {facts.bill_reference}"
+        same = ledger.rows(
+            "bills", "account_key = ? AND bill_reference = ?", (account.key, facts.bill_reference)
+        )
+        # The same bill re-issued under a new reference: same supplier, amount and period.
+        # It could be a second, separate charge, so code doesn't call it paid: a person
+        # decides, and the approval card says why.
+        other = [
+            r
+            for r in same_period
+            if (r.get("bill_reference") or "") not in ("", facts.bill_reference)
+        ]
+        if other:
+            needs_person = True
+            first = other[0]
+            when = f"{start} to {end}" if (start or end) else f"due {due}"
+            findings.append(
+                Finding(
+                    "bill_same_period",
+                    "warn",
+                    f"a {account.display} bill for {cash(printed)} ({when}) was already"
+                    f" received as {first.get('bill_reference')}"
+                    f" ({'paid' if first.get('status') == 'paid' else 'not paid yet'}):"
+                    " the same bill again? A person decides",
+                )
+            )
+    elif account is not None and same_period and printed is not None:
+        when = f"{start} to {end}" if (start or end) else f"due {due}"
+        name = f"the {account.display} bill for {cash(printed)} ({when})"
+        same = same_period
     if account is not None and name:
         for row in same:
             if doc_sha and row.get("doc_sha256") == doc_sha:

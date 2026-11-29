@@ -127,7 +127,9 @@ def test_audit_verify_checks_committed_trails_against_the_manifest(settings):
     other.append(
         {"ts": "2099-01-01T00:00:00Z", "run_id": "r", "type": "run_finished", "actor": "code"}
     )
-    assert svc.verify_trace(other.path).error == "not in the signed manifest"
+    assert svc.verify_trace(other.path).error == (
+        "not sealed and not in this Hearth's database: not written by it"
+    )
 
     _forge(committed)
     r = svc.verify_trace(committed)

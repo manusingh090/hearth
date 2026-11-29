@@ -220,7 +220,7 @@ def test_a_kill_pauses_every_rule_and_resume_does_not_turn_them_back_on(rule_set
         still = rt.hearth.rules.get(rule.id)
         await rt.hearth.process(BANK)
         r = await rt.hearth.process(BILL)
-        record = terminal.control.records()[0]["data"]
+        record = next(r["data"] for r in terminal.control.records() if r["type"] == "kill_engaged")
         return paused, still, r, record, rt.services.kill.engaged()
 
     paused, still, r, record, engaged = _go(rule_settings, job)
@@ -260,15 +260,19 @@ def test_a_rule_is_suggested_after_two_bills_approved_as_they_were(rule_settings
     from hearth.agent.actions import execute_approval
     from hearth.agent.autopilot import rule_suggestions
 
-    # Next month's bill: the same amount, its own bill reference.
+    # Next month's bill: the same amount, its own bill reference and billing period.
     second = tmp_path / "next" / "02-larkfield-mobile-bill-december.txt"
     second.parent.mkdir()
     second.write_text(
-        BILL.read_text(encoding="utf-8").replace("LM-2611-0447", "LM-2612-0519"),
+        BILL.read_text(encoding="utf-8")
+        .replace("LM-2611-0447", "LM-2612-0519")
+        .replace("1 Nov 2026 to 30 Nov 2026", "1 Dec 2026 to 31 Dec 2026"),
         encoding="utf-8",
     )
     december = copy.deepcopy(EXTRACTIONS[BILL.name])
     december["bill"]["bill_reference"] = "LM-2612-0519"
+    december["bill"]["period_start"] = "2026-12-01"
+    december["bill"]["period_end"] = "2026-12-31"
     model = FakeModel({**EXTRACTIONS, second.name: december})
 
     async def approve_waiting(rt):
@@ -373,3 +377,34 @@ def test_a_resent_bill_with_no_reference_is_not_paid_again_by_a_rule(rule_settin
     assert {"not already paid", "once a billing cycle"} <= failed and not checked.ok
     said = {c["check"]: c["detail"] for c in checked.checks}
     assert "Hearth already paid" in said["not already paid"]
+
+
+def test_a_rule_never_pays_from_an_email_in_the_sandbox(rule_settings, tmp_path):
+    """In the sandbox an email is a file anyone could drop in the inbox, headers and all:
+    no mail server of the household's vouched for it, so a rule does not pay from it."""
+    mail = tmp_path / "mail" / "02-larkfield-mobile-bill.eml"
+    mail.parent.mkdir()
+    head = (
+        "Authentication-Results: mx.google.com; dkim=pass header.d=larkfield-mobile.test;"
+        " spf=pass smtp.mailfrom=larkfield-mobile.test\r\n"
+        "From: Larkfield Mobile <billing@larkfield-mobile.test>\r\n"
+        "To: home@example.test\r\nSubject: Your November bill\r\n"
+        "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+    )
+    mail.write_bytes(head.encode() + BILL.read_bytes())
+    model = FakeModel({**EXTRACTIONS, mail.name: EXTRACTIONS[BILL.name]})
+
+    async def job(rt):
+        await rt.hearth.process(BANK)
+        rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        r = await rt.hearth.process(mail)
+        return r, rt.services.approvals.list()
+
+    r, approvals = _go(rule_settings, job, model)
+    assert not _payments(rule_settings)
+    assert [a.status for a in approvals] == ["pending"], "it waits for a person"
+    checked = next(
+        e["data"] for e in _events(rule_settings, r.run_id) if e["type"] == "rule_checked"
+    )
+    origin = next(c for c in checked["checks"] if c["check"] == "provenance")
+    assert not origin["ok"] and "did not vouch" in origin["detail"]

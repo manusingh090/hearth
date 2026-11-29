@@ -6,7 +6,10 @@ person, exactly as without rules:
 
 1. the action's autonomy level allows rules (config/autonomy.toml, L2 or lower);
 2. an active, unexpired rule with a valid signature covers this payee;
-3. the document passed the provenance gate (policy/provenance.py);
+3. the document passed the provenance gate (policy/provenance.py), and an email's
+   origin was vouched for by the household's own mail server (its checked
+   Authentication-Results): in the sandbox an email is only a file, so a rule never
+   pays from one there;
 4. the payment matches an open bill in the ledger: same payee, amount and reference;
 5. the amount is at most the rule's maximum;
 6. it is within the rule's percentage of the average of the last three payments to
@@ -130,17 +133,29 @@ def save_provenance(hearth: Hearth, run_id: str, p: Provenance) -> None:
     conn.executescript(SCHEMA)
     conn.execute(
         "INSERT OR REPLACE INTO provenance (run_id, ok, source, reasons) VALUES (?, ?, ?, ?)",
-        (run_id, int(p.ok), p.source, "; ".join(p.reasons)),
+        (
+            run_id,
+            int(p.ok),
+            "email (authenticated)" if p.authenticated else p.source,
+            "; ".join(p.reasons),
+        ),
     )
 
 
 def _provenance(hearth: Hearth, run_id: str) -> tuple[bool, str]:
     conn = hearth.services.conn
     conn.executescript(SCHEMA)
-    row = conn.execute("SELECT ok, reasons FROM provenance WHERE run_id = ?", (run_id,)).fetchone()
+    row = conn.execute(
+        "SELECT ok, source, reasons FROM provenance WHERE run_id = ?", (run_id,)
+    ).fetchone()
     if row is None:
         return False, "not checked for this document"
-    return bool(row[0]), row[1] or ""
+    if row[0] and row[1] == "email":
+        return False, (
+            "an email your own mail server did not vouch for (no checked"
+            " Authentication-Results): a rule never pays from one"
+        )
+    return bool(row[0]), row[2] or ""
 
 
 def past_payments(hearth: Hearth, payee: str, before: date) -> list[Decimal]:

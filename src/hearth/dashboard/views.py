@@ -59,7 +59,8 @@ def control_view(svc: Services, settings: Settings) -> dict[str, Any]:
         return {"ok": True, "events": []}
     check = svc.verify_trace(path)
     events = []
-    for e in reversed(read_events(path)[-30:]):
+    kills = ("kill_engaged", "kill_file_removed", "kill_cleared")
+    for e in reversed([x for x in read_events(path) if x.get("type") in kills][-30:]):
         d = e.get("data", {})
         events.append(
             {

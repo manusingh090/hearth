@@ -10,6 +10,8 @@ Run these in a terminal in the project folder:
 uv run hearth mode sandbox
 ```
 
+Stop the dashboard first if it is running (Ctrl+C): `reset` refuses while another Hearth process is running.
+
 ```powershell
 uv run hearth reset --yes
 ```
@@ -33,7 +35,7 @@ HEARTH_FAULTS=portal_slow
 
 - Browser at <http://127.0.0.1:8787>, light theme, zoom 100–110%, window wide enough that the timeline is readable.
 - Open File Explorer at `fixtures\demo-extra\` so you can drag `larkfield-renewal-letter.eml` onto the dashboard.
-- Do one full practice run, then `hearth reset --yes` again. Groq's free tier can be slow for a few seconds (you will see "retrying"); that is fine to leave in.
+- Do one full practice run, stop the dashboard, then `hearth reset --yes` again. Groq's free tier can be slow for a few seconds (you will see "retrying"); that is fine to leave in.
 
 ## The take
 
@@ -60,8 +62,8 @@ Total: about 3:00. If you run long, shorten the 0:35–1:25 narration (keep your
 - **The kill comes too late or too early at ~0:20:** if the run finished before you pressed it, press Kill anyway on the next run's portal call (Marrowby). If nothing was in flight, the card shows no stop time: Resume and carry on; the cancelled-call moment is also in `traces/`.
 - **Groq is slow or rate-limited:** keep talking; the log shows "retrying", and Hearth switches to the backup model by itself if needed. That is a feature, say so.
 - **A run ends "Needs you":** open it and read the reason aloud. Stopping cleanly is what the Reliability score asks for.
-- **The rule doesn't pay at 1:20–1:35:** open the run; its timeline names the check that failed. Read it out: refusing when unsure is the point.
-- **Anything else:** stop, `uv run hearth reset --yes`, start again. Keep only a clean single take.
+- **The rule doesn't pay at 1:50–2:15:** open the run; its timeline names the check that failed. Read it out: refusing when unsure is the point.
+- **Anything else:** stop the dashboard, `uv run hearth reset --yes`, start again. Keep only a clean single take.
 
 ## After recording
 

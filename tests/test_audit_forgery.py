@@ -171,3 +171,13 @@ def test_traces_still_verify_fully_after_a_reset(home, monkeypatch, settings):
     after.stop("checking", by="human:test")
     with _pt.raises(SetupNeeded, match="resume it with a reason"):
         reset_state(settings)
+
+
+def test_an_unsealed_trail_this_hearth_never_wrote_is_caught(svc):
+    """A forged trail with no seals, placed in Hearth's own traces folder, that its
+    database never heard of: the chain holds, but Hearth did not write it."""
+    forged = AuditWriter(svc.settings.traces_dir / "run_20261129T000000_f0f0f0.jsonl")
+    for t in ("run_started", "run_finished"):
+        forged.append({"ts": "2026-11-29T00:00:00Z", "run_id": "r", "type": t, "actor": "code"})
+    r = svc.verify_trace(forged.path)
+    assert not r.ok and "not written by it" in r.error

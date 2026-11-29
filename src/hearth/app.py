@@ -202,12 +202,21 @@ def reset_state(settings: Settings) -> list[str]:
     """Delete local runtime state (database, outputs, inbox copies). Traces are kept, and so
     is the database's record of every trail (each one's length and last hash), so the kept
     traces still verify fully afterwards. Refused while the kill switch is engaged: only a
-    person resumes, with a reason, and a reset is not a way round that."""
+    person resumes, with a reason, and a reset is not a way round that. Refused too while
+    another Hearth process is running: it would carry on with the deleted state."""
     in_log = ControlLog(control_path(settings), settings.traces_dir).open_kill()
     if (settings.home / "KILL").exists() or in_log is not None:
         raise SetupNeeded(
             "the kill switch is engaged: resume it with a reason first"
             ' (hearth resume --reason "...")'
+        )
+    alive = _running(settings)
+    if alive:
+        pids = ", ".join(str(p["pid"]) for p in alive)
+        raise SetupNeeded(
+            f"Hearth is running in another process (pid {pids}): stop it first (the"
+            " dashboard, `hearth watch`). It would go on using the old state. A process that"
+            f" ended without saying so counts as running for {liveness.STALE_AFTER_S} s."
         )
     removed = []
     data = settings.state_dir / "data"
@@ -231,6 +240,19 @@ def reset_state(settings: Settings) -> list[str]:
                 p.unlink()
         removed.append("inbox/ files")
     return removed
+
+
+def _running(settings: Settings) -> list[dict[str, Any]]:
+    path = db.db_path(settings.state_dir)
+    if not path.exists():
+        return []
+    conn = db.connect(path)
+    try:
+        return liveness.running(conn)
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        conn.close()
 
 
 def _audit_heads(settings: Settings) -> list[tuple[str, int, str]]:
