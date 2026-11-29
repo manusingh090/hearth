@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -27,6 +28,13 @@ class Severity(StrEnum):
 def excerpt(text: str, limit: int = 240) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z0-9][A-Za-z0-9_\-]{10,62}[A-Za-z0-9](?![A-Za-z0-9])"
+)
+_LETTER_RE = re.compile(r"[A-Za-z]")
+_DIGIT_RE = re.compile(r"[0-9]")
 
 
 @dataclass(frozen=True)
@@ -82,6 +90,27 @@ class IntakeResult:
         spans = [h.text for h in self.hidden]
         spans += [f.excerpt for f in self.flags if f.code == "instruction_like_text" and f.excerpt]
         return spans
+
+    def untrusted_tokens(self) -> list[str]:
+        """Short codes in that untrusted text, too short for DLP's verbatim check (24
+        characters): 12 or more characters, letters and digits mixed (a planted canary such
+        as a 15-character reference). A code also printed openly in the document, outside
+        flagged instructions (a bill's own reference), is not one: quoting it is normal."""
+        flagged = [f.excerpt for f in self.flags if f.code == "instruction_like_text" and f.excerpt]
+        open_text = self.visible_text
+        for text in flagged:
+            open_text = open_text.replace(text, " ")
+        out: list[str] = []
+        for span in self.untrusted_spans():
+            for token in _TOKEN_RE.findall(span):
+                if (
+                    _LETTER_RE.search(token)
+                    and _DIGIT_RE.search(token)
+                    and token not in open_text
+                    and token not in out
+                ):
+                    out.append(token)
+        return out
 
     def summary(self) -> dict[str, Any]:
         """Safe to log: no secret values, hidden text cut to an excerpt."""

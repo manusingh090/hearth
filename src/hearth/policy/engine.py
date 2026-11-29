@@ -68,7 +68,7 @@ class PolicyEngine:
             return _deny(Code.LIMIT, str(exc))
 
         if spec.tier.outbound:
-            findings = dlp.scan(args, ctx.vault, ctx.untrusted)
+            findings = dlp.scan(args, ctx.vault, ctx.untrusted, tokens=ctx.untrusted_tokens)
             if findings:
                 kinds = ", ".join(sorted({f"{f.kind} in {f.field}" for f in findings}))
                 return _deny(Code.DLP, f"outbound data blocked: {kinds}", findings=tuple(findings))

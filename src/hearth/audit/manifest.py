@@ -9,6 +9,10 @@ the committed trails: anyone can check it with the public key in the repository
 (`hearth audit manifest`), and no one can sign a new one without the private key, which
 stays in private/ (git-ignored) on the machine that signed it.
 
+Only trails git tracks count (staged or committed): a run you make yourself lands in
+traces/ too, and is not part of the repository until you add it. Outside a git checkout
+(a downloaded zip) every trail in the signed folders counts.
+
 The limit: whoever can rewrite the repository can also replace the public key and sign a
 new manifest with their own. That is caught only by comparing the key with one published
 elsewhere: the fingerprint in the README as submitted, or the repository's history.
@@ -19,6 +23,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -53,10 +58,15 @@ class Manifest:
     folders: tuple[str, ...]
     fingerprint: str
     signed_at: str | None = None
+    tracked: set[str] | None = None  # trails git tracks; None: not a git checkout
 
     def covers(self, path: Path) -> str | None:
-        """The trail's name in the manifest if it sits in a signed folder, else None."""
-        return signed_name(self.root, path, self.folders)
+        """The trail's name in the manifest if it sits in a signed folder and is part of
+        the repository (tracked by git), else None."""
+        name = signed_name(self.root, path, self.folders)
+        if name is not None and self.tracked is not None and name not in self.tracked:
+            return None  # your own run, not committed
+        return name
 
     def check(self, path: Path, events: int, head: str) -> str | None:
         """Why this trail does not match the manifest, or None if it does."""
@@ -77,6 +87,7 @@ class Manifest:
 class Problems:
     fingerprint: str | None = None
     checked: int = 0
+    not_committed: int = 0  # trails in the signed folders that git does not track
     errors: list[tuple[str, str]] = field(default_factory=list)  # (trail, why)
 
 
@@ -108,6 +119,31 @@ def trails_under(root: Path, folders: tuple[str, ...] = FOLDERS) -> list[Path]:
         if (Path(root) / f).is_dir():
             found.extend((Path(root) / f).rglob("*.jsonl"))
     return sorted(found)
+
+
+def tracked_trails(root: Path, folders: tuple[str, ...] = FOLDERS) -> set[str] | None:
+    """The trails git tracks in the signed folders (paths from the root), or None when the
+    root is not a git checkout or git can't be run: then every file counts."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--", *folders],
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {n for n in done.stdout.decode("utf-8").split("\0") if n.endswith(".jsonl")}
+
+
+def committed_trails(root: Path, folders: tuple[str, ...] = FOLDERS) -> tuple[list[Path], int]:
+    """The trails that are part of the repository, and how many others were left out."""
+    files = trails_under(root, folders)
+    tracked = tracked_trails(root, folders)
+    if tracked is None:
+        return files, 0
+    kept = [p for p in files if p.relative_to(root).as_posix() in tracked]
+    return kept, len(files) - len(kept)
 
 
 def _entry(path: Path) -> dict[str, Any]:
@@ -146,7 +182,8 @@ def sign(root: Path, key_path: Path | None = None, new_key: bool = False) -> dic
             raise ManifestError(f"{key_path} is not an Ed25519 key")
         private = loaded
     public = _raw(private.public_key())
-    trails = {p.relative_to(root).as_posix(): _entry(p) for p in trails_under(root)}
+    committed, _ = committed_trails(root)
+    trails = {p.relative_to(root).as_posix(): _entry(p) for p in committed}
     manifest: dict[str, Any] = {
         "about": (
             "The length and last hash of every committed audit trail, signed with Ed25519."
@@ -201,12 +238,13 @@ def load(root: Path) -> Manifest:
         folders=tuple(manifest.get("folders") or FOLDERS),
         fingerprint=fingerprint(public),
         signed_at=manifest.get("signed_at"),
+        tracked=tracked_trails(root, tuple(manifest.get("folders") or FOLDERS)),
     )
 
 
 def check_all(root: Path) -> Problems:
-    """The signature, then every trail under the signed folders: listed, unchanged, and
-    none listed that is gone."""
+    """The signature, then every committed trail under the signed folders: listed,
+    unchanged, and none listed that is gone."""
     out = Problems()
     try:
         manifest = load(root)
@@ -215,7 +253,8 @@ def check_all(root: Path) -> Problems:
         return out
     out.fingerprint = manifest.fingerprint
     seen = set()
-    for path in trails_under(root, manifest.folders):
+    committed, out.not_committed = committed_trails(root, manifest.folders)
+    for path in committed:
         name = path.relative_to(root).as_posix()
         seen.add(name)
         out.checked += 1

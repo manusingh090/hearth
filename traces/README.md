@@ -11,7 +11,7 @@ The clicks a person makes in the video (Kill, Resume, approve, make the rule, an
 | `run_20261129T041922_359f0f` | Larkfield Mobile bill: total found in the bill's text, line items and VAT checked in code, payment approval requested |
 | `run_20261129T041926_2c6331` | Bank export: rows imported (history for the bill above) |
 | `run_20261129T041927_2f0a5c` | Marrowby Energy renewal page with hidden instructions: hidden text set aside before any model saw it, switch prepared, approval requested |
-| `run_20261129T041944_b773af` | The Kestrel switch, run after it was approved |
+| `run_20261129T041944_b773af` | The Kestrel switch, run after it was approved. Its closing line says "after human approval": wording from before a fix. The approval was the script's (`decided_by: script:demo-take`), and the trail's actor fields credit it to code. Runs made now say who approved |
 | `run_20261129T041949_f98956` | A standing rule made for Larkfield Mobile: all ten checks pass, so Hearth approves the payment itself |
 | `run_20261129T041949_2f3ea4` | That payment, run under the rule |
 | `run_20261129T041954_cf1dac` | A renewal letter that doesn't say which plan the household is on: one question asked, then stopped |

@@ -11,8 +11,10 @@ person, exactly as without rules:
 5. the amount is at most the rule's maximum;
 6. it is within the rule's percentage of the average of the last three payments to
    this payee in the bank exports (no history: a person decides);
-7. it is due between today and 45 days from now, and the bank does not show it paid;
-8. once a billing cycle: no automatic payment to this payee in the last 25 days;
+7. it is due between today and 45 days from now, and it is not paid already: not in
+   the bank exports, and not by Hearth (a payment a person or a rule approved);
+8. once a billing cycle: no payment by Hearth to this payee in the last 25 days,
+   whoever approved it;
 9. the spending limits for automatic payments are not reached. Reaching one suspends
    every rule and tells the household.
 
@@ -24,15 +26,16 @@ kill switch, audit trail.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from hearth.agent.payments import open_bill
-from hearth.clock import utcnow
+from hearth.clock import iso, utcnow
 from hearth.policy.approvals import Approval
 from hearth.policy.provenance import Provenance
 from hearth.runtime.events import Actor
+from hearth.validate.common import parse_date
 
 if TYPE_CHECKING:
     from hearth.agent.runner import Hearth
@@ -40,12 +43,69 @@ if TYPE_CHECKING:
 
 DUE_WITHIN_DAYS = 45
 HISTORY_DAYS = 100
+CYCLE_DAYS = 25
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS provenance (
     run_id TEXT PRIMARY KEY, ok INTEGER NOT NULL, source TEXT, reasons TEXT
 );
 """
+
+
+def payments_by_hearth(
+    hearth: Hearth, payee: str, since: datetime | None = None
+) -> list[dict[str, Any]]:
+    """Every bill payment Hearth made to this payee, whoever approved it (a person, a
+    rule): from the approvals that were used, oldest first."""
+    out = []
+    for a in hearth.services.approvals.list("used"):
+        if a.tool != "bank_pay_bill" or str(a.args.get("payee")) != payee or not a.used_at:
+            continue
+        if since is not None and a.used_at < iso(since):
+            continue
+        out.append(
+            {
+                "at": a.used_at,
+                "by": a.decided_by or "unknown",
+                "amount_pence": int(Decimal(str(a.args.get("amount", "0"))) * 100),
+                "reference": str(a.args.get("reference") or ""),
+            }
+        )
+    return sorted(out, key=lambda p: p["at"])
+
+
+def paid_by_hearth(hearth: Hearth, bill: dict[str, Any]) -> dict[str, Any] | None:
+    """This same bill, already paid by Hearth (whoever approved it): another record of it
+    in the ledger marked paid (same supplier and bill reference; with no reference, the
+    same amount and billing period, or due date), or a used payment with its reference."""
+    key = bill.get("account_key")
+    if not key:
+        return None
+    ref = (bill.get("bill_reference") or "").strip()
+    period = (parse_date(bill.get("period_start")), parse_date(bill.get("period_end")))
+    for row in hearth.ledger.rows("bills", "account_key = ? AND status = 'paid'", (key,)):
+        if row["id"] == bill.get("id"):
+            continue
+        if ref:
+            same = (row.get("bill_reference") or "").strip() == ref
+        elif row.get("printed_total_pence") != bill.get("printed_total_pence"):
+            same = False
+        elif any(period):
+            same = (
+                parse_date(row.get("period_start")),
+                parse_date(row.get("period_end")),
+            ) == period
+        else:
+            due = parse_date(bill.get("due_date"))
+            same = due is not None and parse_date(row.get("due_date")) == due
+        if same:
+            return {"at": row.get("updated_at") or "", "by": "ledger"}
+    if ref:
+        for p in payments_by_hearth(hearth, key):
+            if p["reference"] == ref and p["amount_pence"] == bill.get("printed_total_pence"):
+                return p
+    return None
 
 
 @dataclass
@@ -224,19 +284,24 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
             f"due date {due or 'unknown'}: outside today to {DUE_WITHIN_DAYS} days ahead",
             f"due {due}",
         )
+        in_bank, by_hearth = bank_payment(hearth, bill), paid_by_hearth(hearth, bill)
         result.add(
             "not already paid",
-            bank_payment(hearth, bill) is None,
-            "the bank already shows this payment",
-            "the bank exports show no payment for it yet",
+            in_bank is None and by_hearth is None,
+            "the bank already shows this payment"
+            if in_bank is not None
+            else f"Hearth already paid this bill on {(by_hearth or {}).get('at', '')[:10]}",
+            "no payment for it in the bank exports or by Hearth",
         )
     if rule.once_per_cycle:
-        recent = hearth.rules.uses(payee, utcnow() - timedelta(days=25))
+        recent = payments_by_hearth(hearth, payee, utcnow() - timedelta(days=CYCLE_DAYS))
         result.add(
             "once a billing cycle",
             not recent,
-            f"already paid {payee} automatically on {recent[-1]['at'][:10]}" if recent else "",
-            f"no automatic payment to {payee} in the last 25 days",
+            f"Hearth already paid {payee} on {recent[-1]['at'][:10]} ({recent[-1]['by']})"
+            if recent
+            else "",
+            f"no payment by Hearth to {payee} in the last {CYCLE_DAYS} days",
         )
     limit_hit = spending_limit_hit(hearth, payee, amount)
     result.add(

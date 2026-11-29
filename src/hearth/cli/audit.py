@@ -154,6 +154,11 @@ def audit_manifest() -> None:
         console.print(f"Public key ({PUBLIC_KEY_FILE}) fingerprint: {result.fingerprint}")
     if result.errors:
         _fail(f"{len(result.errors)} problem(s) against {MANIFEST_FILE}")
+    if result.not_committed:
+        console.print(
+            f"[dim]{result.not_committed} trail(s) in those folders are not committed"
+            " (your own runs): not part of the manifest.[/dim]"
+        )
     console.print(
         f"[green]All {result.checked} committed trails match the signed manifest.[/green]"
         " Compare the fingerprint with the one in the README as submitted: a new key"
@@ -168,7 +173,8 @@ def audit_sign(
     ),
 ) -> None:
     """Sign the committed trails: list each one's length and last hash in the manifest and
-    sign it with the private key. Run after adding trails to traces/ or tests/."""
+    sign it with the private key. After adding trails to traces/ or tests/: `git add` them,
+    then sign (only trails git tracks are signed)."""
     from hearth.audit.manifest import MANIFEST_FILE, ManifestError, sign
 
     root = load_settings().home

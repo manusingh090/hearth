@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from email import policy
 from email.message import EmailMessage
@@ -37,6 +38,9 @@ class EmailDoc:
     # with the message and could have been written by anyone.
     auth: dict[str, str] = field(default_factory=dict)
     auth_server: str | None = None  # that header's server name (authserv-id)
+    # Which domains passed, from the same header: {"dkim": [header.d / header.i domains],
+    # "spf": [smtp.mailfrom domains]}. A pass only vouches for the domain it names.
+    auth_domains: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def from_domain(self) -> str:
@@ -62,6 +66,30 @@ def auth_results(headers: list[str]) -> dict[str, str]:
                 result = rest.strip().split()[0].lower() if rest.strip() else "none"
                 if out.get(method) in (None, "pass"):
                     out[method] = result
+    return out
+
+
+_AUTH_PROPS = {"dkim": ("header.d", "header.i"), "spf": ("smtp.mailfrom",)}
+_PROP_RE = re.compile(r"\b([a-z]+\.[a-z]+)=([^\s;()]+)", re.IGNORECASE)
+
+
+def auth_domains(headers: list[str]) -> dict[str, list[str]]:
+    """The domains a DKIM or SPF pass is for: DKIM's signing domain (header.d, or the
+    domain of header.i) and SPF's envelope sender (smtp.mailfrom). Comments in brackets,
+    such as Gmail's "(google.com: domain of ... designates ...)", are not read."""
+    out: dict[str, list[str]] = {}
+    for header in headers:
+        for part in header.split(";"):
+            method, eq, rest = part.strip().partition("=")
+            method = method.strip().lower()
+            words = rest.split()
+            if not eq or method not in _AUTH_PROPS or not words or words[0].lower() != "pass":
+                continue
+            for key, value in _PROP_RE.findall(re.sub(r"\([^)]*\)", " ", rest)):
+                if key.lower() in _AUTH_PROPS[method]:
+                    domain = value.rpartition("@")[2].strip().strip(".").lower()
+                    if domain and domain not in out.get(method, []):
+                        out.setdefault(method, []).append(domain)
     return out
 
 
@@ -127,4 +155,5 @@ def parse_eml(raw: bytes) -> EmailDoc:
         pdfs=pdfs,
         auth=auth_results(top_auth),
         auth_server=_authserv(top_auth),
+        auth_domains=auth_domains(top_auth),
     )

@@ -254,25 +254,51 @@ def analyse_bill(
         since = facts.period_end or facts.period_start
         paid_by = ledger.find_payment(pence(printed) or 0, words, since=since)
 
-    # The same bill again (a reminder copy, a re-sent email): look it up by supplier and
-    # bill reference, in the ledger (from another document) and in payment approvals.
+    # The same bill again (a reminder copy, a re-sent email): look it up in the ledger
+    # (from another document) and in payment approvals. By its bill reference when it has
+    # one; without one, by supplier, amount and billing period (or due date).
     seen_before = None  # "paid" | "open"
+    same: list[dict[str, Any]] = []
+    name = ""
     if account is not None and facts.bill_reference:
-        ref = facts.bill_reference
-        for row in ledger.rows(
-            "bills", "account_key = ? AND bill_reference = ?", (account.key, ref)
-        ):
+        name = f"bill {facts.bill_reference}"
+        same = ledger.rows(
+            "bills", "account_key = ? AND bill_reference = ?", (account.key, facts.bill_reference)
+        )
+    elif account is not None and printed is not None and (start or end or due):
+        when = f"{start} to {end}" if (start or end) else f"due {due}"
+        name = f"the {account.display} bill for {cash(printed)} ({when})"
+        same = [
+            row
+            for row in ledger.rows(
+                "bills",
+                "account_key = ? AND printed_total_pence = ?",
+                (account.key, pence(printed)),
+            )
+            if (
+                (parse_date(row.get("period_start")), parse_date(row.get("period_end")))
+                == (start, end)
+                if (start or end)
+                else parse_date(row.get("due_date")) == due
+            )
+        ]
+    if account is not None and name:
+        for row in same:
             if doc_sha and row.get("doc_sha256") == doc_sha:
                 continue  # this same document, handled again
             seen_before = "paid" if row.get("status") == "paid" else (seen_before or "open")
-        asked = (payment_requests or {}).get((account.key, ref))
+        asked = (
+            (payment_requests or {}).get((account.key, facts.bill_reference))
+            if facts.bill_reference
+            else None
+        )
         if asked == "paid":
             seen_before = "paid"
         elif asked == "open" and seen_before is None:
             seen_before = "open"
         if seen_before == "paid":
             findings.append(
-                Finding("bill_already_paid", "warn", f"bill {ref} was already paid by Hearth")
+                Finding("bill_already_paid", "warn", f"{name} was already paid by Hearth")
             )
         elif seen_before == "open":
             needs_person = True
@@ -280,7 +306,7 @@ def analyse_bill(
                 Finding(
                     "bill_seen_before",
                     "warn",
-                    f"bill {ref} was already received and is waiting: a person decides",
+                    f"{name} was already received and is waiting: a person decides",
                 )
             )
 

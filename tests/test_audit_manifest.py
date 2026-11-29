@@ -20,7 +20,7 @@ TRAIL = next((REPO / "tests" / "evidence" / "04-standing-rule").glob("run_*.json
 def test_the_committed_trails_match_the_signed_manifest():
     result = m.check_all(REPO)
     assert result.errors == []
-    assert result.checked == len(m.trails_under(REPO)) >= 200
+    assert result.checked == len(m.load(REPO).trails) >= 200
     # The public key is published in the README, so a swapped key shows in a diff.
     key = (REPO / m.PUBLIC_KEY_FILE).read_text(encoding="utf-8").strip()
     readme = (REPO / "README.md").read_text(encoding="utf-8")
@@ -132,3 +132,22 @@ def test_audit_verify_checks_committed_trails_against_the_manifest(settings):
     _forge(committed)
     r = svc.verify_trace(committed)
     assert not r.ok and "rewritten" in r.error
+
+
+def test_only_trails_in_the_repository_count(repo):
+    """Your own runs land in traces/ too: they are not part of the repository until you
+    add them, so they don't make the check fail (running the demo keeps the tests green)."""
+    import subprocess
+
+    root, trail = repo
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("add", "traces")
+    shutil.copy(trail, root / "traces" / "run_20990101T000000_mine.jsonl")
+    result = m.check_all(root)
+    assert result.errors == [] and result.not_committed == 1 and result.checked == 1
+    git("add", "traces")  # added to the repository, but not signed
+    assert [w for _, w in m.check_all(root).errors] == ["not in the signed manifest"]

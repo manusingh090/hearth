@@ -44,6 +44,16 @@ def _domain(address: str) -> str:
     return address.rpartition("@")[2].lower().strip()
 
 
+def aligned(signer: str, sender: str) -> bool:
+    """A signing domain vouches for the From: domain if they are the same, or one is a
+    subdomain of the other (DMARC's relaxed alignment, without a public-suffix list:
+    a DKIM pass for a bare suffix such as "co.uk" would need a key published there)."""
+    signer, sender = signer.lower().strip("."), sender.lower().strip(".")
+    if not signer or not sender:
+        return False
+    return signer == sender or sender.endswith("." + signer) or signer.endswith("." + sender)
+
+
 def check_provenance(
     intake: IntakeResult,
     account: Account | None,
@@ -83,6 +93,14 @@ def check_provenance(
         result = email.auth.get(method)
         if email.auth and result != "pass":
             reasons.append(f"{method.upper()} {result or 'missing'}")
+    if email.auth.get("dkim") == "pass" and sender:
+        # A DKIM pass proves only that the domain it names signed the message: that must
+        # be the sender's own domain, not any domain with a key (header.d=evil.example).
+        signers = email.auth_domains.get("dkim", [])
+        if not signers:
+            reasons.append("DKIM passed but the results do not say which domain signed")
+        elif not any(aligned(d, sender) for d in signers):
+            reasons.append(f"DKIM signed by {', '.join(signers)}, not by {sender}")
     if email.auth.get("dmarc") in ("fail", "quarantine", "reject"):
         reasons.append(f"DMARC {email.auth['dmarc']}")
     return Provenance(not reasons, "email", reasons)

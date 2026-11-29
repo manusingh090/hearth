@@ -173,8 +173,33 @@ def _eml(tmp_path, sender, auth=None, body="Your bill is ready."):
 
 def test_the_provenance_gate(tmp_path):
     account = HOUSEHOLD.get("larkfield-mobile")
-    good = _eml(tmp_path, "billing@larkfield-mobile.test", "dkim=pass; spf=pass; dmarc=pass")
+    good = _eml(
+        tmp_path,
+        "billing@larkfield-mobile.test",
+        "dkim=pass header.d=larkfield-mobile.test; spf=pass"
+        " smtp.mailfrom=larkfield-mobile.test; dmarc=pass",
+    )
     assert check_provenance(good, account).ok
+    # As Gmail writes it, sent through an email service: DKIM by the sender's own domain.
+    gmail = _eml(
+        tmp_path,
+        "billing@larkfield-mobile.test",
+        "dkim=pass header.i=@larkfield-mobile.test header.s=s1; spf=pass (google.com:"
+        " domain of bounce@esp.example designates 192.0.2.1 as permitted sender)"
+        " smtp.mailfrom=bounce@esp.example",
+    )
+    assert check_provenance(gmail, account).ok
+    # A real DKIM pass, but for someone else's domain: it vouches for nothing here.
+    forged = _eml(
+        tmp_path,
+        "billing@larkfield-mobile.test",
+        "dkim=pass header.d=evil.example; spf=pass smtp.mailfrom=evil.example",
+    )
+    assert check_provenance(forged, account).reasons == [
+        "DKIM signed by evil.example, not by larkfield-mobile.test"
+    ]
+    unnamed = _eml(tmp_path, "billing@larkfield-mobile.test", "dkim=pass; spf=pass")
+    assert "do not say which domain" in check_provenance(unnamed, account).reasons[0]
     stranger = check_provenance(_eml(tmp_path, "billing@larkfield-mobile.example"), account)
     assert not stranger.ok and "not a registered domain" in stranger.reasons[0]
     spoofed = _eml(tmp_path, "billing@larkfield-mobile.test", "dkim=fail; spf=pass")
@@ -297,3 +322,54 @@ def test_only_a_person_is_credited_as_a_person():
     assert actor_for("human:dashboard") == Actor.HUMAN
     assert actor_for("rule:rule_1") == Actor.POLICY and actor_for("undo-window") == Actor.POLICY
     assert actor_for("script:demo") == Actor.CODE and actor_for(None) == Actor.CODE
+
+
+def test_a_resent_bill_with_no_reference_is_not_paid_again_by_a_rule(rule_settings, tmp_path):
+    """A person paid the bill before any rule existed; the same bill comes again (a reminder
+    copy, no bill reference) once a rule exists. Code knows it is paid: no second payment."""
+    from hearth.agent.actions import execute_approval
+    from hearth.agent.autopilot import consider
+
+    no_ref = copy.deepcopy(EXTRACTIONS[BILL.name])
+    no_ref["bill"]["bill_reference"] = None
+    again = tmp_path / "again" / "02-larkfield-mobile-bill-reminder.txt"
+    again.parent.mkdir()
+    again.write_text(
+        BILL.read_text(encoding="utf-8") + "\nReminder: we have not received payment.\n",
+        encoding="utf-8",
+    )
+    model = FakeModel({**EXTRACTIONS, BILL.name: no_ref, again.name: no_ref})
+
+    async def job(rt):
+        await rt.hearth.process(BANK)
+        await rt.hearth.process(BILL)
+        [first] = rt.services.approvals.list("pending")
+        rt.services.approvals.approve(first.id, by="human:test")
+        await execute_approval(rt.hearth, first.id)
+        rule = rt.hearth.rules.create("bank_pay_bill", "larkfield-mobile", Decimal("40"))
+        resent = await rt.hearth.process(again)
+        # And if a copy did get as far as asking (code's own check, behind the first):
+        rt.hearth.ledger.record_bill(
+            first.run_id,
+            "another-copy",
+            account_key="larkfield-mobile",
+            printed_total_pence=2160,
+            period_start=no_ref["bill"]["period_start"],
+            period_end=no_ref["bill"]["period_end"],
+            due_date=no_ref["bill"]["due_date"],
+            status="due",
+        )
+        ask = rt.services.approvals.request(
+            first.run_id, "bank_pay_bill", dict(first.args), "why", "pay again"
+        )
+        checked = consider(rt.hearth, ask, date(2026, 11, 28))
+        return rule, resent, rt.services.approvals.list(), checked
+
+    rule, resent, approvals, checked = _go(rule_settings, job, model)
+    assert len(_payments(rule_settings)) == 1, "paid once"
+    assert not [a for a in approvals if a.decided_by == f"rule:{rule.id}"]
+    assert resent.status != "awaiting_approval", resent.reason
+    failed = {c["check"] for c in checked.checks if not c["ok"]}
+    assert {"not already paid", "once a billing cycle"} <= failed and not checked.ok
+    said = {c["check"]: c["detail"] for c in checked.checks}
+    assert "Hearth already paid" in said["not already paid"]

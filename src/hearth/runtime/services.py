@@ -328,13 +328,13 @@ class Services:
             return report
         if isinstance(manifest, ManifestError):
             return replace(report, ok=False, error=f"signed manifest: {manifest}")
-        name = signed_name(self.settings.home, path, manifest.folders)
-        if name is not None and name not in manifest.trails and report.seal == "verified":
-            return report  # this Hearth's own run, not committed (or signed) yet
+        name = manifest.covers(path)  # None: not in a signed folder, or not committed
+        if name is None or (name not in manifest.trails and report.seal == "verified"):
+            return report  # a run of your own, not part of the repository (or signed) yet
         why = manifest.check(path, report.events, report.last_hash)
         if why:
             return replace(report, ok=False, error=why)
-        return replace(report, signed=name is not None)
+        return replace(report, signed=True)
 
     def _verify_trace(self, path: Path) -> VerifyReport:
         is_run = path.name.startswith("run_")

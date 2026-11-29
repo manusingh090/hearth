@@ -29,7 +29,12 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
 
     async def outbox_draft_email(ctx: RunContext, a: DraftIn) -> dict[str, Any]:
         acct = account_of(ctx.artifacts.get("analysis"))
-        found = dlp.scan({"subject": a.subject, "body": a.body}, ctx.vault, ctx.untrusted)
+        found = dlp.scan(
+            {"subject": a.subject, "body": a.body},
+            ctx.vault,
+            ctx.untrusted,
+            tokens=ctx.untrusted_tokens,
+        )
         if found:
             kinds = ", ".join(sorted({f.kind for f in found}))
             if svc.tripwires is not None:

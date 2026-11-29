@@ -24,15 +24,23 @@ import os
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
-from hearth.clock import iso, utcnow
+from hearth.clock import iso, parse_iso, utcnow
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 FLAG_NAME = "KILL"
+
+
+def _age_seconds(ts: Any) -> float | None:
+    try:
+        return max(0.0, (utcnow() - parse_iso(str(ts))).total_seconds())
+    except (TypeError, ValueError):
+        return None
 
 
 class Killed(BaseException):
@@ -226,7 +234,12 @@ class KillSwitch:
             info = None
         if not isinstance(info, dict):
             info = {}
-        info.setdefault("ts", iso(utcnow()))
+        if "ts" not in info:  # made by hand: the file's own time is when the kill was pulled
+            try:
+                made = datetime.fromtimestamp(self.flag_path.stat().st_mtime, UTC)
+            except OSError:
+                made = utcnow()
+            info["ts"] = iso(made)
         info["reason"] = str(info.get("reason") or "KILL file created")
         if info.get("via") != "hearth":
             info["by"] = "file"  # made outside Hearth, whatever it says
@@ -240,6 +253,14 @@ class KillSwitch:
             self._info = info
             self.last = info
             self._tripped_at = time.monotonic()
+            if noticed:
+                # Pulled in another process: time the stop from the kill itself (the KILL
+                # file's timestamp), not from when this process noticed it, so the polling
+                # delay is counted too. A kill older than a minute was already in force.
+                age = _age_seconds(info.get("ts"))
+                if age is not None and age <= 60:
+                    self._tripped_at -= age
+                    info["noticed_after_ms"] = round(age * 1000, 1)
             self._tripped.set()
             tasks = list(self._tasks)
         for task in tasks:

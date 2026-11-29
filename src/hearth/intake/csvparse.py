@@ -1,9 +1,13 @@
-"""CSV parsed one physical line at a time, so one broken row cannot swallow the rest.
+"""CSV parsed one record at a time, so one broken row cannot swallow the rest.
+
+A record is one physical line, unless a quoted field runs on to the next lines (a bank
+export's description with a line break in it): then the lines are joined, but only if
+the quote closes within a few lines and the joined record parses cleanly with exactly
+the header's number of fields. Otherwise the line is quarantined on its own, as before.
 
 Structural problems only (quoting, delimiter, field count): a row with any of
 them is quarantined with its reasons, never guessed at. What the fields mean
 (dates, amounts, duplicates, totals) is checked later, in validate/.
-Limit: a legitimate quoted field containing a line break is quarantined too.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import csv
 from dataclasses import dataclass, field
 
 _DELIMITERS = {",": "comma", ";": "semicolon", "\t": "tab", "|": "pipe"}
+MAX_RECORD_LINES = 5  # how far a quoted field may run on before the line is quarantined
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,35 @@ def _split(line: str, delimiter: str) -> list[str]:
     return next(csv.reader([line], delimiter=delimiter, strict=True))
 
 
+def _spanning(lines: list[str], start: int, delimiter: str, width: int) -> int:
+    """How many lines the record starting at lines[start] takes: more than one only when
+    the line leaves a quote open, the quote closes within MAX_RECORD_LINES lines, and the
+    joined record parses cleanly into exactly `width` fields. 1 otherwise."""
+    if lines[start].count('"') % 2 == 0:
+        return 1
+    quotes = lines[start].count('"')
+    for end in range(start + 1, min(start + MAX_RECORD_LINES, len(lines))):
+        quotes += lines[end].count('"')
+        if quotes % 2:
+            continue
+        joined = "\n".join(lines[start : end + 1])
+        try:
+            records = list(csv.reader([joined], delimiter=delimiter, strict=True))
+        except csv.Error:
+            return 1
+        ok = len(records) == 1 and len(records[0]) == width
+        return end - start + 1 if ok else 1
+    return 1
+
+
+def _record(text: str, delimiter: str) -> list[str]:
+    """One record that may hold line breaks inside quotes."""
+    rows = list(csv.reader([text], delimiter=delimiter, strict=True))
+    if len(rows) != 1:
+        raise csv.Error("more than one record")
+    return rows[0]
+
+
 def _sniff(header_line: str) -> str:
     counts = {d: header_line.count(d) for d in _DELIMITERS}
     best = max(counts, key=lambda d: counts[d])
@@ -71,11 +105,19 @@ def parse_csv(text: str) -> CsvDoc:
         doc_problems.append("blank column name in header")
 
     rows: list[CsvRow] = []
-    for line_no, line in numbered[1:]:
+    i = header_no  # lines[] is 0-based: the line after the header
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
+        line_no = i + 1
+        span = _spanning(lines, i, delimiter, len(header))
+        line = "\n".join(lines[i : i + span])
+        i += span
         problems: list[str] = []
         fields: list[str] | None
         try:
-            fields = _split(line, delimiter)
+            fields = _record(line, delimiter) if span > 1 else _split(line, delimiter)
         except csv.Error as exc:
             fields = None
             problems.append(f"malformed quoting ({exc})")

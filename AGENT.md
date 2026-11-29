@@ -2,6 +2,8 @@
 
 **Track:** Life Admin · **Trigger:** a document lands in `inbox/` (watched by `hearth dashboard` or `hearth watch`), `hearth run <file>`, or, in real mode, a bill or renewal arrives in the household's mailbox (checked read-only on a timer) · **Result:** ledger updated, reminders set, switch prepared, approval queued, household brief written, every step in a hash-chained trace.
 
+**Stack:** Python 3.11+ (managed with `uv`); a Typer command line (`hearth`); a FastAPI dashboard served by Uvicorn on 127.0.0.1; SQLite for the ledger, approvals, rules and audit anchors; Pydantic for every model output and tool argument; httpx for the model provider and the sandbox; append-only JSONL audit trails (SHA-256 chain, HMAC seal) and an Ed25519-signed manifest of the committed ones (`cryptography`). Models: Groq's free tier by default (`openai/gpt-oss-120b`), or Anthropic, Gemini or local Ollama.
+
 ## Start here (15 minutes)
 
 Three files hold the safety-critical logic; everything else feeds them or reports on them.

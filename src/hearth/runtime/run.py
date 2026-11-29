@@ -110,6 +110,7 @@ class RunContext:
         self.budget = budget
         self.scope = scope
         self.untrusted: list[str] = []
+        self.untrusted_tokens: list[str] = []  # short codes from it (dlp.scan's tokens)
         self.artifacts: dict[str, Any] = {}
         self.status = RunStatus.RUNNING
         self._now = now
@@ -134,6 +135,10 @@ class RunContext:
     def add_untrusted(self, text: str) -> None:
         if text and text.strip():
             self.untrusted.append(text)
+
+    def add_untrusted_token(self, token: str) -> None:
+        if token and token not in self.untrusted_tokens:
+            self.untrusted_tokens.append(token)
 
     def set_stage(self, stage: Stage) -> None:
         self.store.update(self.run_id, stage=stage)

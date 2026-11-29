@@ -94,3 +94,20 @@ def test_resume_without_a_kill_logs_nothing(settings):
     svc = Services.build(settings)
     assert svc.resume("just checking", by="human:cli") is False
     assert svc.control.records() == []
+
+
+def test_a_kill_from_another_process_is_timed_from_the_kill_itself(tmp_path):
+    """The stop is measured from when the kill was pulled (the KILL file's time), so the
+    other process's polling delay is in the number, not only the time after noticing."""
+    import json
+    from datetime import timedelta
+
+    from hearth.clock import iso, utcnow
+    from hearth.runtime.killswitch import KillSwitch
+
+    pulled = iso(utcnow() - timedelta(milliseconds=150))
+    (tmp_path / "KILL").write_text(json.dumps({"ts": pulled, "reason": "x"}), encoding="utf-8")
+    here = KillSwitch(tmp_path)
+    assert here.engaged()
+    assert here.ms_since_trip() >= 150
+    assert here.info()["noticed_after_ms"] >= 150

@@ -2,8 +2,10 @@
 
 Blocks: known secrets from the run's vault (passphrases heard on calls, API
 keys, the approval secret), payment card numbers (Luhn-checked), IBANs
-(mod-97-checked), common API-key and private-key formats, and verbatim chunks
-of untrusted text (hidden blocks and flagged instructions from documents).
+(mod-97-checked), common API-key and private-key formats (Anthropic, OpenAI,
+Groq, Google, AWS, GitHub, bearer tokens, PEM keys), verbatim chunks of untrusted
+text (hidden blocks and flagged instructions from documents), and short codes
+from that text too short for the verbatim check (see IntakeResult.untrusted_tokens).
 
 Findings never contain the matched value, only what kind of thing it was.
 """
@@ -23,6 +25,9 @@ _CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b")
 _KEY_PATTERNS = [
     ("anthropic_api_key", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}")),
+    ("openai_api_key", re.compile(r"\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}")),
+    ("groq_api_key", re.compile(r"\bgsk_[A-Za-z0-9]{20,}")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}")),
     ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -84,6 +89,7 @@ def scan(
     vault: SecretVault | None = None,
     untrusted: Sequence[str] = (),
     window: int = UNTRUSTED_WINDOW,
+    tokens: Sequence[str] = (),
 ) -> list[DlpFinding]:
     findings: list[DlpFinding] = []
     untrusted_norm = [_norm(t) for t in untrusted if t and len(t.strip()) >= window]
@@ -109,4 +115,10 @@ def scan(
                 findings.append(
                     DlpFinding("untrusted_text", field, "verbatim text from a document")
                 )
+        for token in tokens:
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(token)}(?![A-Za-z0-9])", value):
+                findings.append(
+                    DlpFinding("untrusted_token", field, "a code from hidden or flagged text")
+                )
+                break
     return findings

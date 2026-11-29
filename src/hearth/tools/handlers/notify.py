@@ -49,7 +49,12 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
             lines.append("")
         lines.append("Nothing is paid, and nothing is sent to anyone else, without your approval.")
         subject, body = f"Hearth: {lead}"[:150], "\n".join(lines)
-        found = dlp.scan({"subject": subject, "body": body}, ctx.vault, ctx.untrusted)
+        found = dlp.scan(
+            {"subject": subject, "body": body},
+            ctx.vault,
+            ctx.untrusted,
+            tokens=ctx.untrusted_tokens,
+        )
         if found:
             raise ToolError(
                 "notification blocked: it contains " + ", ".join(sorted({f.kind for f in found}))
@@ -76,7 +81,12 @@ def specs(env: ToolEnv) -> list[ToolSpec]:
 
         today = ctx.artifacts.get("today") or env.today()
         subject, body = compose(env.hearth, today)
-        found = dlp.scan({"subject": subject, "body": body}, ctx.vault, ctx.untrusted)
+        found = dlp.scan(
+            {"subject": subject, "body": body},
+            ctx.vault,
+            ctx.untrusted,
+            tokens=ctx.untrusted_tokens,
+        )
         if found:
             raise ToolError(
                 "digest blocked: it contains " + ", ".join(sorted({f.kind for f in found}))

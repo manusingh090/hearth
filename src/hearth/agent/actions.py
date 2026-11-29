@@ -73,11 +73,17 @@ async def execute_approval(hearth: Hearth, approval_id: str) -> dict[str, Any]:
         ledger.add_brief_item(ctx.run_id, "done", "info", "Approved action done", approval.display)
         if approval.tool == "bank_pay_bill" and not by_rule:
             _offer_rule(hearth, ctx.run_id, str(approval.args.get("payee")))
+        # Say who decided as the trail credits them: only "human:..." is a person.
+        approver = (
+            "a person's approval"
+            if actor_for(approval.decided_by) == Actor.HUMAN
+            else f"approval by {approval.decided_by or 'unknown'}"
+        )
         ctx.finish(
             RunStatus.DONE,
             f"ran {approval.tool} under {approval.decided_by}"
             if by_rule
-            else f"ran {approval.tool} after human approval",
+            else f"ran {approval.tool} after {approver}",
         )
     else:
         # The approval stays used: if the action half-happened (a payment that went through

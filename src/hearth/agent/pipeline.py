@@ -120,6 +120,8 @@ class DocumentPipeline:
             ctx.add_secret(secret.value, secret.label)
         for span in intake.untrusted_spans():
             ctx.add_untrusted(span)
+        for token in intake.untrusted_tokens():
+            ctx.add_untrusted_token(token)
         ctx.emit(
             "intake_finished",
             Actor.INTAKE,

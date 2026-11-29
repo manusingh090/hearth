@@ -287,3 +287,21 @@ def test_real_bank_formats_with_debit_and_credit_columns():
     assert a is not None and not a.quarantined
     assert [r["amount_pence"] for r in a.accepted] == [-39900, 8500000, -124050]
     assert a.accepted[0]["date"] == "2026-11-01"
+
+
+def test_a_quoted_description_over_two_lines_is_one_good_row():
+    """Real bank exports put line breaks inside quoted descriptions: that is one record,
+    not a broken one. A quote left open is still set aside on its own line."""
+    from hearth.intake.csvparse import parse_csv
+
+    text = (
+        "txn_id,date,description,amount_gbp,category\n"
+        'T-1,2026-11-01,"LARKFIELD MOBILE\nDIRECT DEBIT",-21.60,bills\n'
+        "T-2,2026-11-02,Shop,-5.00,food\n"
+        'T-3,2026-11-03,"Broken desc,-12.00,food\n'
+        'T-4,2026-11-04,"Coffee, large",-3.00,food\n'
+    )
+    doc = parse_csv(text)
+    assert [(r.line_no, r.ok) for r in doc.rows] == [(2, True), (4, True), (5, False), (6, True)]
+    assert doc.rows[0].fields[2] == "LARKFIELD MOBILE\nDIRECT DEBIT"
+    assert "unterminated quote" in doc.rows[2].problems
