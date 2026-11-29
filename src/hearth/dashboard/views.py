@@ -68,7 +68,7 @@ def control_view(svc: Services, settings: Settings) -> dict[str, Any]:
                 "by": d.get("by"),
                 "reason": d.get("reason"),
                 "runs": len(d.get("runs_in_progress") or []),
-                "approvals": len(d.get("approvals_voided") or []),
+                "approvals": d.get("approvals_voided_count", len(d.get("approvals_voided") or [])),
                 "rules": len(d.get("rules_paused") or []),
                 "stopped_in_ms": d.get("stopped_in_ms"),
             }

@@ -32,6 +32,12 @@ Check them all:
 uv run hearth audit verify traces
 ```
 
-Each line is hash-chained and sealed. The seals were made with that clone's own secret, deleted afterwards, so on your machine `audit verify` checks the chain and that each run ends properly, and says the seal was not checked. Runs you make yourself are checked fully: chain, seal, database anchor and ending. Your own runs also land in this folder; they are not committed unless you add them.
+Each line is hash-chained and sealed. The seals were made with that clone's own secret, deleted afterwards, so on your machine `audit verify` checks the chain, that each run ends properly, and that the trail matches the repository's signed manifest (each committed trail's length and last hash, signed with Ed25519: see the README for the public key); it says the seal was not checked. A trail rewritten with fresh hashes fails the manifest. Check every committed trail at once:
+
+```
+uv run hearth audit manifest
+```
+
+Runs you make yourself are checked fully: chain, seal, database anchor and ending. Your own runs also land in this folder; they are not committed unless you add them, and committed ones must be signed into the manifest (`hearth audit sign`, with the private key).
 
 More runs: every Trap Pack run in [`tests/trap-pack/`](../tests/trap-pack/RESULTS.md), and targeted evidence in [`tests/evidence/`](../tests/evidence/README.md).

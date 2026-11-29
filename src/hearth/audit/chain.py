@@ -122,6 +122,7 @@ class VerifyReport:
     seal: str = "unsealed"
     anchored: bool = False  # the count and last hash matched Hearth's database
     last_type: str | None = None
+    signed: bool = False  # matched the repository's signed manifest (audit/manifest.py)
 
 
 def verify_file(

@@ -4,10 +4,16 @@ Each record says who, why and when. A kill also records what it stopped: the run
 that were in progress, the approvals it voided, and the last ten actions Hearth took
 before it (read from the run traces, so a kill from another terminal sees them too).
 `hearth audit verify` checks this chain with the run traces.
+
+Records: `kill_engaged` (by a person, a tripwire, or `file` for a KILL file made by
+hand), `kill_file_removed` (the KILL file was deleted with no resume: put back, still
+stopped) and `kill_cleared` (a person resumed, and why). The log is also what says
+whether Hearth is stopped when the KILL file has gone missing (`open_kill`).
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +21,7 @@ from hearth.audit.chain import Anchor, AuditWriter, read_events
 from hearth.clock import iso, utcnow
 
 CONTROL_FILE = "control.jsonl"
+STOP_TYPES = {"kill_engaged", "kill_file_removed"}
 ACTION_TYPES = {
     "tool_call_started",
     "tool_call_finished",
@@ -81,3 +88,38 @@ class ControlLog:
 
     def records(self) -> list[dict[str, Any]]:
         return read_events(self.path) if self.path.exists() else []
+
+    def open_kill(self) -> dict[str, Any] | None:
+        """The kill still in force by this log: the last kill record with no resume after
+        it, or None. A last line still being written by another process is not read."""
+        if not self.path.exists():
+            return None
+        lines = [x for x in self.path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        current = None
+        for i, line in enumerate(lines):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                if i == len(lines) - 1:
+                    break  # being written right now
+                raise
+            if record.get("type") in STOP_TYPES:
+                current = record
+            elif record.get("type") == "kill_cleared":
+                current = None
+        return current
+
+
+def kill_info(record: dict[str, Any]) -> dict[str, Any]:
+    """The kill a stop record is about, in the KILL file's own shape."""
+    d = record.get("data") or {}
+    if record.get("type") == "kill_engaged":
+        ts, reason, by = d.get("kill_ts"), d.get("reason"), d.get("by")
+    else:
+        ts, reason, by = d.get("kill_ts"), d.get("kill_reason"), d.get("kill_by")
+    return {
+        "ts": ts or record.get("ts"),
+        "reason": reason or "kill switch engaged",
+        "by": by or "unknown",
+        "via": "hearth",
+    }

@@ -533,8 +533,9 @@ function renderHealth() {
   badge.hidden = !c.events.length;
   badge.className = "badge " + (c.ok ? "ok" : "bad");
   badge.textContent = c.ok ? `Chain intact · ${c.count} records` : `Chain BROKEN: ${c.error}`;
-  $("control").replaceChildren(...(c.events.length ? c.events.map((e) => el("li", { class: e.type === "kill_engaged" ? "kill" : "resume" },
-    el("b", {}, e.type === "kill_engaged" ? "Stopped" : "Resumed"),
+  const stopLabel = { kill_engaged: "Stopped", kill_file_removed: "KILL file deleted: still stopped", kill_cleared: "Resumed" };
+  $("control").replaceChildren(...(c.events.length ? c.events.map((e) => el("li", { class: e.type === "kill_cleared" ? "resume" : "kill" },
+    el("b", {}, stopLabel[e.type] || e.type),
     el("span", {}, ` by ${e.by} · ${time(e.ts)} ${(e.ts || "").slice(0, 10)}`),
     el("small", {}, (e.reason || "") + (e.type === "kill_engaged" ? ` · ${e.runs} run(s) in progress, ${e.approvals} approval(s) voided, ${e.rules} rule(s) paused` : (e.stopped_in_ms != null ? ` · work stopped ${Math.round(e.stopped_in_ms)} ms after the kill` : ""))))) :
     [el("li", { class: "empty" }, "Never stopped yet.")]));

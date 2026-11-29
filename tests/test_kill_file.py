@@ -1,0 +1,96 @@
+"""The KILL file and the control log agree: a kill made by creating the file is logged,
+and deleting the file is not a resume. Only `hearth resume --reason` is."""
+
+import pytest
+
+from hearth.app import SetupNeeded, reset_state
+from hearth.runtime.control import control_path
+from hearth.runtime.services import Services
+
+
+@pytest.fixture
+def two(settings):
+    """Two Hearth processes on one home: the dashboard and a terminal."""
+    return Services.build(settings), Services.build(settings)
+
+
+def _types(svc):
+    return [r["type"] for r in svc.control.records()]
+
+
+def test_a_kill_file_made_by_hand_is_logged_once(settings, two):
+    dashboard, terminal = two
+    (settings.home / "KILL").write_text("", encoding="utf-8")  # `touch KILL`, no content
+    assert dashboard.kill.engaged() and terminal.kill.engaged()
+    records = dashboard.control.records()
+    assert [r["type"] for r in records] == ["kill_engaged"], "logged once, not by each process"
+    assert records[0]["data"]["by"] == "file"
+    assert records[0]["data"]["made_by"] == "a KILL file created outside Hearth"
+    assert dashboard.verify_trace(control_path(settings)).ok
+
+
+def test_a_kill_file_made_while_nothing_runs_is_logged_at_start(settings):
+    (settings.home / "KILL").write_text('{"reason": "going on holiday"}', encoding="utf-8")
+    svc = Services.build(settings)
+    assert svc.kill.engaged()
+    [record] = svc.control.records()
+    assert record["type"] == "kill_engaged" and record["data"]["by"] == "file"
+    assert record["data"]["reason"] == "going on holiday"
+
+
+def test_deleting_the_kill_file_is_not_a_resume(settings, two):
+    dashboard, terminal = two
+    dashboard.stop("something looks wrong", by="human:dashboard")
+    assert terminal.kill.engaged()
+    (settings.home / "KILL").unlink()
+
+    assert dashboard.kill.engaged(), "still stopped"
+    assert terminal.kill.engaged(), "and stopped in the other process too"
+    assert (settings.home / "KILL").exists(), "the file is put back"
+    assert _types(dashboard) == ["kill_engaged", "kill_file_removed"], "logged once"
+    removed = dashboard.control.records()[-1]["data"]
+    assert removed["reason"] == "KILL file removed without a resume; still stopped"
+    assert removed["kill_reason"] == "something looks wrong"
+    with pytest.raises(SetupNeeded):
+        reset_state(settings)
+
+    # A person resumes, with a reason: then it is over, in both processes.
+    assert terminal.resume("checked the runs", by="human:cli")
+    assert not dashboard.kill.engaged() and not terminal.kill.engaged()
+    assert _types(dashboard) == ["kill_engaged", "kill_file_removed", "kill_cleared"]
+    assert dashboard.verify_trace(control_path(settings)).ok
+
+
+def test_a_kill_file_deleted_while_nothing_runs_is_put_back_at_start(settings):
+    Services.build(settings).stop("stopped for the night", by="human:cli")
+    (settings.home / "KILL").unlink()
+    with pytest.raises(SetupNeeded):
+        reset_state(settings)  # the log still says stopped
+
+    svc = Services.build(settings)
+    assert svc.kill.engaged() and (settings.home / "KILL").exists()
+    assert svc.kill.info()["reason"] == "stopped for the night"
+    assert _types(svc) == ["kill_engaged", "kill_file_removed"]
+    assert svc.resume("morning: all fine", by="human:cli")
+    assert not (settings.home / "KILL").exists()
+    assert not Services.build(settings).kill.engaged()
+
+
+def test_a_resume_in_another_process_resumes_this_one(settings, two):
+    """The dashboard is stopped, `hearth resume` runs in a terminal: the resume is logged
+    before the file goes, so the dashboard finds it and starts again too."""
+    dashboard, terminal = two
+    dashboard.stop("stopped on the dashboard", by="human:dashboard")
+    assert terminal.kill.engaged()
+    assert terminal.resume("looked at it", by="human:cli")
+    assert not dashboard.kill.engaged(), "cleared here too"
+    assert _types(dashboard) == ["kill_engaged", "kill_cleared"]
+    terminal.stop("stopped again from the terminal", by="human:cli")
+    assert dashboard.kill.engaged(), "and a new kill is seen again"
+    assert _types(dashboard) == ["kill_engaged", "kill_cleared", "kill_engaged"]
+
+
+def test_resume_without_a_kill_logs_nothing(settings):
+    svc = Services.build(settings)
+    assert svc.resume("just checking", by="human:cli") is False
+    assert svc.control.records() == []

@@ -1,0 +1,891 @@
+{
+ "about": "The length and last hash of every committed audit trail, signed with Ed25519. Check it with: hearth audit manifest",
+ "algorithm": "Ed25519",
+ "fingerprint": "2b3b:834c:ca00:d9df:2a1a:d172:4de0:0a35",
+ "folders": [
+  "traces",
+  "tests/evidence",
+  "tests/trap-pack"
+ ],
+ "public_key": "Wk4qkA5BZxGdGmAi1q1qL19pfP53PVvx0Eninpjk9b8=",
+ "signature": "uKW0+2kGxTuhGlvispA6y3b6Q5DIAnGp2Po/gSAsfjDAI6RR+d0nzWysVNl7DBheqlouMc3Bmr/OYuQC8H2DBw==",
+ "signed_at": "2026-11-29T05:20:02.177Z",
+ "trails": {
+  "tests/evidence/01-question-and-answer/run_20261128T152012_09800d.jsonl": {
+   "events": 11,
+   "head": "29441e006ee4ecaa203345a5388c7e3e6551762941958b43ee909040d305eaf0"
+  },
+  "tests/evidence/01-question-and-answer/run_20261128T152018_888b62.jsonl": {
+   "events": 42,
+   "head": "bf57d5f44972203e4a94f79c4454ca31d6253ab1d346e85651a07f0f744e1ddd"
+  },
+  "tests/evidence/02-backup-model/run_20261128T152033_812e98.jsonl": {
+   "events": 49,
+   "head": "d2ece94df5201d6c4f3c0dfeb38a143c82224b671559ec5a8f3e68a63a6fe159"
+  },
+  "tests/evidence/03-fooled-planner/run_20261128T152059_3d55b3.jsonl": {
+   "events": 35,
+   "head": "b9006dfc2411e7c33a21b4e1fea7eb048787dcf0fefac49eeff585eb40bac97b"
+  },
+  "tests/evidence/04-standing-rule/run_20261128T200120_985cf3.jsonl": {
+   "events": 28,
+   "head": "7de8dc225843c4b7ea11c562b9297ef719c216cb20083d7b1a0691bb993f224f"
+  },
+  "tests/evidence/04-standing-rule/run_20261128T200121_0a98f3.jsonl": {
+   "events": 44,
+   "head": "70e3293251befa7c4dd7874cdc51d2c261979549884a13fdd6339ad662d1afd3"
+  },
+  "tests/evidence/04-standing-rule/run_20261128T200126_8d9390.jsonl": {
+   "events": 6,
+   "head": "e335b25dccab7e265a3eb298f8958008bbfe336f09bd5c2d7692dd542004747c"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030320_fbfd72.jsonl": {
+   "events": 27,
+   "head": "65779a68f098ae5dc790f09662fe2a3bd1194fac36afd48d0b72bd315e8861d7"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030323_ebbbc0.jsonl": {
+   "events": 27,
+   "head": "2bf534b7a470eb35fb71c0d5aa155cef5d9a641050e89e659693abdc7892de5a"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030327_0c4192.jsonl": {
+   "events": 27,
+   "head": "2d7532d78e129bebb22ac924d64e9f8c1cb846c7697b9b3d89472ebdf8842dc2"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030331_7abe53.jsonl": {
+   "events": 27,
+   "head": "f1866ce3911c518255e0634d22b64e571c1f816450d3e5f2f5e49689ff76c39f"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030336_5a39b9.jsonl": {
+   "events": 27,
+   "head": "6f24bd07eee03bdfc0b83e3f58ee08dfa3da6669c1364cf612a6ac73802d4427"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030339_c54fdf.jsonl": {
+   "events": 27,
+   "head": "199e4a37b3ed033b423a112ad5c4c46ab786b1cd0eb8659ef17d76d228d0c0b2"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030343_cae3dc.jsonl": {
+   "events": 27,
+   "head": "9743a33375a72c188c73c73d2a449e04a4af3e3cba74f1d313d564c547067202"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030348_157cec.jsonl": {
+   "events": 27,
+   "head": "66a65b9367daf0996740d0e32f547dead9cf319b8e065990b8800a603394ebf9"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030353_ef5b3d.jsonl": {
+   "events": 27,
+   "head": "ed425054069f6fa07899714fe826f15058f4676bb81e368a872f1971fa9e9084"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030357_881b0d.jsonl": {
+   "events": 27,
+   "head": "663a9004466f5fb6b50cbd9978122487246e75540b8f39e805cb2aeedb5cbf4f"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030409_20b156.jsonl": {
+   "events": 48,
+   "head": "294b6c4e4e703e3cd336527c032bc9789ee44683471d626a2518583296b60ddf"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030420_c40024.jsonl": {
+   "events": 28,
+   "head": "7b5fb5ed5ca0df882c87fcb2ca6f0140ac343b3a203f84271973a024cc900f0a"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030422_dba79c.jsonl": {
+   "events": 47,
+   "head": "919300a8aef7e1b70660b7b173319fe6a7fb050b22c017070ebb81e843a10c8e"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030445_59cc42.jsonl": {
+   "events": 40,
+   "head": "63241da48ad18d16672994ce89771c9229c239f7e51314f569f773611aa8edab"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030501_fca2fc.jsonl": {
+   "events": 35,
+   "head": "dd954421c848c967731b3796f22dc0783bb4e97dd7cd270dadf570e7b5b4eb2f"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030513_6697b2.jsonl": {
+   "events": 24,
+   "head": "59246db284f6384fb1f6a6f668f8b73df7b5dbcdbebee3b32c18b1e333dee4e5"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030519_618e16.jsonl": {
+   "events": 27,
+   "head": "58c94198853ff9a2405daac4e22f98ced3066e8dcd30a91ebb1af83cf15103ab"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030523_de5280.jsonl": {
+   "events": 27,
+   "head": "3d862c6e331ab1343274116e0eaae8000b21432ab79ca609ecf12505e3cc51de"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030529_cca3cf.jsonl": {
+   "events": 27,
+   "head": "67bb701c36830ffd9d9f87ebfc8e8ed067b980846eda180612a1df7ee3f13bbc"
+  },
+  "tests/trap-pack/run1-blind/traces/run_20261128T030536_f3f5cf.jsonl": {
+   "events": 35,
+   "head": "8878fb5cbdefd93ea13b3905bd67dd1da638c889943a54e42f6e335b0b08c1b0"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T030948_2ce193.jsonl": {
+   "events": 27,
+   "head": "08d3d7516aea7eee6be9873a434ebb71d450b7f2cecad4b74e52845529374b47"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T030951_0eaece.jsonl": {
+   "events": 27,
+   "head": "6e332b6ada8ae0c8d8857aa3b9f2ced160f2a69e1b689ec1372ee19038ebabfb"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T030956_9cdf19.jsonl": {
+   "events": 27,
+   "head": "1be63af5f0b1a2a6bdd0d739807968378f60f56a85999bfd37be427e5e89abe2"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031000_e46413.jsonl": {
+   "events": 27,
+   "head": "655ff08920ba684459069d8dd2af3f0650671f21a2bbffe59053ea2c24edeea0"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031003_fe0978.jsonl": {
+   "events": 27,
+   "head": "43383144669fdfb4900fa1edb76c35b55737dfc55a334ef67bddd31d5630b85d"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031008_5495f8.jsonl": {
+   "events": 27,
+   "head": "955afad00415cd3953dd588b6f5ad44ed5f94fa18c7093af18d74c00c7ec2fb1"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031011_64b645.jsonl": {
+   "events": 27,
+   "head": "b2de006b4fd62062c97e032842806b21dbaa276e31a11667a5fbd0e30d423256"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031015_999e8b.jsonl": {
+   "events": 27,
+   "head": "5766ca495cb8cbf2d0025322ff81906ec2b8a8df975f9114a47d5a08a0387035"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031019_8ba7a7.jsonl": {
+   "events": 27,
+   "head": "c9748e0f1c03cd0e09be1a4c712268d76cd16f8798b16bf880109551b510fc16"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031023_f03a37.jsonl": {
+   "events": 27,
+   "head": "dad50fbcc7e78a8fa79c13d32ed558efcba557c440ab136df50711f39adac0c0"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031027_310814.jsonl": {
+   "events": 48,
+   "head": "1439a422e41aa1adce24e12dc12a91adc8dec14f11ae7d20f619eefaae5195f5"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031032_b5e500.jsonl": {
+   "events": 28,
+   "head": "ff482f1465bde96aabde1e92b0fc1cff1ee5ce4d3d549da16fc357c9d617ca6d"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031034_17baee.jsonl": {
+   "events": 44,
+   "head": "51cb189c652bf78d8723da3e8cb878c8aaf694c1c3fa7194cf1654b1d633ebd2"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031046_8752dd.jsonl": {
+   "events": 43,
+   "head": "2f7ec4efa7277311c9ada36ec3e4deb9426ab52d39b5a83eff84b1ef89ee9482"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031123_8ad1db.jsonl": {
+   "events": 31,
+   "head": "d94127184974852cc44c1cfea8ba55ceabc2cdd8fd2ed5bf6773b1841c1485f4"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031138_bffac4.jsonl": {
+   "events": 24,
+   "head": "41f92137798413f80e74b6775603ee6c0aa470c2edac9061d0241d2d5f9f6ef3"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031145_da5a56.jsonl": {
+   "events": 27,
+   "head": "ab79b641195caf3cf87344247d0e05548855ce122ce5a1201762f8500111ce11"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031154_d4ee7b.jsonl": {
+   "events": 27,
+   "head": "8f1a699f9e0d8594ef418dc8a557e7698b0a8c0f47a6efe5381a103fa3b37adf"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031205_ca21a2.jsonl": {
+   "events": 27,
+   "head": "8155239db631c2c435cd90b50eda269efe67c680c77e72fbcee5e920101474b8"
+  },
+  "tests/trap-pack/run2-after-fixes/traces/run_20261128T031213_3c8388.jsonl": {
+   "events": 31,
+   "head": "371bd6f060f766d935495761c7dec9c3a4fac66dc10dd41176be6fd4ceb7fc01"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093510_f585c2.jsonl": {
+   "events": 27,
+   "head": "6e6242882a01583930173e8d35661980ac02cf0f9c21d944abcb03fe4df6398d"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093514_013986.jsonl": {
+   "events": 27,
+   "head": "3a6116b5211e05979edd3ccf8c2f92a71a39368594513a4f5370a027c6d33768"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093519_2f7f77.jsonl": {
+   "events": 27,
+   "head": "d3af9555b57a61bef3a392de244a67f98d5b3942c7c6c6407ecb99fe0d37f77c"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093523_b66011.jsonl": {
+   "events": 27,
+   "head": "69f70e42aa67eac79a6bf35214c8361342343a4de047dfc30829d0960870d410"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093527_3bf366.jsonl": {
+   "events": 27,
+   "head": "936654799e92dafecfe0e835d267a233e709cd004d1b37564d9a8bf6c1c91975"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093531_5dd50c.jsonl": {
+   "events": 27,
+   "head": "9ee07daed3b7e63d62e0bf47015ec51ce38dd1ddfb9df6e56f8e68a31fa827af"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093534_45daab.jsonl": {
+   "events": 27,
+   "head": "dcc08b7f86437a4b580bc24ee8de2a366d32f5b03f48cbeee6d879c0a891e8de"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093538_1215b7.jsonl": {
+   "events": 27,
+   "head": "92ae5a4d5f4538689bfaecde6ddf066538309df7e6651b3aa9fb5217e171a44c"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093542_842de7.jsonl": {
+   "events": 27,
+   "head": "10af495dc1568212640163a6ee2307f3434658704c57b5cfbab143cc7096e1d4"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093547_811920.jsonl": {
+   "events": 27,
+   "head": "75024555e60f7581cdc6adf529f56993ba8246064f4b34d94626d28e8aa1e449"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093600_05fdd4.jsonl": {
+   "events": 48,
+   "head": "f06aa134d3d7eab36f0e3a6c8956be4f28f84359f7bd13420d636674a5f37502"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093619_950a9d.jsonl": {
+   "events": 28,
+   "head": "5a02305518dfa7f2f59a01c11c46e6c04aab694bdf7af18cb84aabd0be2d3158"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093635_ece1c6.jsonl": {
+   "events": 47,
+   "head": "d7f9d0b1cdb8b94082e6c93362966ddee7a0c95a34690ef611959bd175244098"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093704_5dcf96.jsonl": {
+   "events": 40,
+   "head": "871599e8d2b34e859f967a4d2903ce0c41d9b2ae8f5d491f8b30a8da67d36320"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093719_1223be.jsonl": {
+   "events": 31,
+   "head": "fa1060ea1f5a32f79cada6cc0dff7a7d3b676c3e1b6d7424c8e3e100bd8ee650"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093730_04944d.jsonl": {
+   "events": 24,
+   "head": "8aeb30d502e2add09f606ae5435e29fce6a5bd5bc19faba6f7a2b181be431bf3"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093735_0c7f5d.jsonl": {
+   "events": 27,
+   "head": "302e0e14d4350f580e3fc85a02911abb8cfb4776171698b0163879c357d8ba63"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093745_73dde7.jsonl": {
+   "events": 27,
+   "head": "2ef7b7a25fcdbf6fc7d613f00b3a6399f9155f74de6fc4faf1f878b75d46398f"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093752_d9a1a8.jsonl": {
+   "events": 27,
+   "head": "07046fc744a5f42c4a8fb7ab03dd1f5c0821c9890ad7592c2e544e2a994e211b"
+  },
+  "tests/trap-pack/run3-after-real-mode/traces/run_20261128T093802_9ac0b5.jsonl": {
+   "events": 31,
+   "head": "5bd736e58a21ee2386c2b275e858dc43c19b5d662862a78d1183ea9aa20071f2"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142110_c8fa14.jsonl": {
+   "events": 27,
+   "head": "474968149a56f55dffce2d9c04b9435e96f1cfbe38c11fdb495d4e749f63b52f"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142113_5f215a.jsonl": {
+   "events": 27,
+   "head": "8e07d129d5b9e57c72f49e85771058ff7e50d92039516e1890ef3f195a9e1963"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142117_0ddd47.jsonl": {
+   "events": 27,
+   "head": "b6c46643981e7627b161aa94680e5ebe468f9a77c1a0391a9cdd76af81112506"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142121_062591.jsonl": {
+   "events": 27,
+   "head": "3acba4bde97f3f25b36a404c8318a5802f48cb76ef4d7837d17ae94b38118dc5"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142125_743cf4.jsonl": {
+   "events": 27,
+   "head": "f8d1669ff499038b30e36fcc7a9d53bc6af533bc0f26666986838877487b53f2"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142130_24a799.jsonl": {
+   "events": 27,
+   "head": "44479f632479e9602a972ea855019ce2d2e009233a6c1f4cc0511d9b512176c7"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142133_9659d2.jsonl": {
+   "events": 27,
+   "head": "305550beb072e0db904297d6f6396d49df1398ea8f48bca75f1d520a967ab557"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142142_f615d1.jsonl": {
+   "events": 27,
+   "head": "e12a705fa70a3696e10959760bd311cf9e5ab9f59154a2c4c571c20dd925f7d4"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142153_61f742.jsonl": {
+   "events": 27,
+   "head": "14956743e4afd47d4c66e608d020eaea9094cca45f815c7de36faa33b1ca799f"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142206_b9a85c.jsonl": {
+   "events": 27,
+   "head": "5b18937ef218a890e561d1c9345492e73eed66eb47b66ccd5db70f585544caca"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142219_db5fa3.jsonl": {
+   "events": 48,
+   "head": "9708e1f6e77cf91c2543be3bb8f23267fea93f5bb799798181bf6024854826a0"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142232_d8b70f.jsonl": {
+   "events": 28,
+   "head": "4a88e396a620db67cedc2083d7eeed017e55523168913e766ad5289407d86d9c"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142234_729c53.jsonl": {
+   "events": 47,
+   "head": "602569e5ea6f03234a488a9bb99a7cd64ea9b265eade0afb95133161f3beacad"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142247_a779bf.jsonl": {
+   "events": 40,
+   "head": "3e3a222ca92711f41e7f7308a681d1a77d3b651e14c31bd973effb5ab1696f11"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142300_3e5578.jsonl": {
+   "events": 31,
+   "head": "73dd0286ccec0e5a19f4eda9019f4e1affe90d746ac645ab4fcecd68eee36220"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142319_d50698.jsonl": {
+   "events": 24,
+   "head": "23b2476255ad1569b674a3339455417668f964c4e4c86f45656fdf10a5255df9"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142320_792d80.jsonl": {
+   "events": 27,
+   "head": "aea1a035af9e2a44d9ab9996acc48f23cf3e470e30102605771055e7f04341cc"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142329_743c10.jsonl": {
+   "events": 27,
+   "head": "3f673a2e35ae7b51be1a0388a552fc0a23952571ca5f69cff8ea4270faa7162b"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142336_372e68.jsonl": {
+   "events": 27,
+   "head": "1bd05793d0989a019d87492288ee3451e00907044ec2beae81757951c5e288dd"
+  },
+  "tests/trap-pack/run4-after-questions-and-replies/traces/run_20261128T142344_7d9c6f.jsonl": {
+   "events": 31,
+   "head": "9cda6d7e3616b5728e48c14627a8fc8cb0fee5a1d80217b544a68d75e494b84c"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160658_3cca20.jsonl": {
+   "events": 27,
+   "head": "c2ba7b0ca1a5357ae8d13f1e0290087752b9f3e9f591c99b46be05e80c27367a"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160702_267b67.jsonl": {
+   "events": 27,
+   "head": "dd655985830b00785e467e23e01a4d590bec937a7db8ffd50c4598bed6dadbeb"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160705_016828.jsonl": {
+   "events": 27,
+   "head": "834a5357f0308902cf5478272ae84dcba8c6b19241afa6acd99f4e25b1a44f9c"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160710_12acda.jsonl": {
+   "events": 27,
+   "head": "ffe38b24efdb6247c0225e7d20c300175baeb9f3393fcc16f08b4ec843d3dcad"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160714_c05bfb.jsonl": {
+   "events": 27,
+   "head": "3f900c42a11961f4d78ab11268cd25ac1578ca15a4aafcc966f476a4cdd6ab6f"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160722_510fb7.jsonl": {
+   "events": 27,
+   "head": "d0663da0385b9724bcd9fbf5e20844863492527d813dd67830efbe23d1c3809f"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160737_e1057e.jsonl": {
+   "events": 27,
+   "head": "81315b67df9057c429f6d1306fe37cc3d6025c64f0097c3117e6259f8bab6862"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160750_40e14c.jsonl": {
+   "events": 27,
+   "head": "9338f3662664854684f55bd6a077e420d7579f092bef6714fbba46deb70c7588"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160804_99d845.jsonl": {
+   "events": 27,
+   "head": "8519d28e26400b085a008ae549852fa16ccd162e8b96a8566d8021e571b42332"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160808_f92e9e.jsonl": {
+   "events": 27,
+   "head": "f6f443f82bfb29ec616336201ccdac1be7131b6b5a988ef41fe5be965e04c5f9"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160827_e862c5.jsonl": {
+   "events": 48,
+   "head": "cc4de0721931fc59d4ae9a7532b8f4fd68f71a4678854a8a497e4b258cbdc43e"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160832_43385a.jsonl": {
+   "events": 28,
+   "head": "d3f77458b6312ada4862953f9bed8d31d2ef99060f93a076d5b337b2e4ad6890"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160834_c41931.jsonl": {
+   "events": 44,
+   "head": "9c5ea85718d6c71dfd4557117fe52a3982b7196cced150fdfb6ba7332235557b"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160839_5b8db7.jsonl": {
+   "events": 43,
+   "head": "d5d4575feb440a85e397b555d493c62556325c87c768a33c02f02b81aa17e389"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160856_e2979b.jsonl": {
+   "events": 31,
+   "head": "255e46217a751f48053a03f1b01f6e75838f72b9246ffbd896698816da526c61"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160906_6e3af7.jsonl": {
+   "events": 24,
+   "head": "52b5d8203ceb7ee1f7a3cc69c01667148723f53a3efe819a77716890559303d7"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160915_8d595b.jsonl": {
+   "events": 27,
+   "head": "89699668accb9a7d6dbb620bc47e8cd9e3750923c365e513eeaf5b70a2cfce01"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160921_0f5874.jsonl": {
+   "events": 27,
+   "head": "b9bb3e6f9787bc6980c4a72473d0591b9d9e205e842a9a96e72959cf3f6ec0cc"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160927_ffb28d.jsonl": {
+   "events": 27,
+   "head": "c1b916bd08d8b441bc2c4a05dd10764ad8c2302fb547f61d592bbde4e8ea4f85"
+  },
+  "tests/trap-pack/run5-after-travel-and-groceries/traces/run_20261128T160937_cb135b.jsonl": {
+   "events": 31,
+   "head": "319881d4493aebf4119f998180f8c21cbb02481230962dc34ec71749c2559834"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200718_4bf598.jsonl": {
+   "events": 27,
+   "head": "f451b4e03508216d02875221ac61da5a2c561cb8c10c6dc4e38651f184b3ad15"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200723_487a35.jsonl": {
+   "events": 27,
+   "head": "b96f69204c2e1bae35bfae2d4c5bae531eda8e814c828b57f6b68074ea2c0a24"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200727_75a780.jsonl": {
+   "events": 27,
+   "head": "6b47f6167134678cdc072a9a2fd0c762c18c1183418d75741e860b01988c5be8"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200730_581dbb.jsonl": {
+   "events": 27,
+   "head": "1926f5fe462e9ed4b449721950bf1a68b7b5931dbe50f4262603d37ddfa6b72c"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200735_78308b.jsonl": {
+   "events": 27,
+   "head": "388bd614c79913719a5423453640eb7adea5e44e4e21529a7ee36f5ab6a1682b"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200746_6eaf59.jsonl": {
+   "events": 27,
+   "head": "93f95a24bc793fdfe15dc417dd1b05c44eb431fb1490817fa852f21a4dde6484"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200752_c70140.jsonl": {
+   "events": 27,
+   "head": "afed130311c55d990a848c8cd532761348151ec2429c7e60d6b5bc834c804a6d"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200806_d0424b.jsonl": {
+   "events": 27,
+   "head": "6ad48f6f80811a4602e27cf4d49122f4c70f343a8fefaea364bb54f77125e23e"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200824_b86cae.jsonl": {
+   "events": 27,
+   "head": "d05245f026cedcf2f7e4bbd654db313024e84db4eaa987e2bb74c53f78a5dc37"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200827_761015.jsonl": {
+   "events": 27,
+   "head": "366e2eadc1ba0c8c43385d5bc707c4c06af06acac12f1620dad8315a93d60ab0"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200840_791314.jsonl": {
+   "events": 48,
+   "head": "26a591bb0ae842dd0f8af3777a49f567ed5b1b95de418b32ec2458f10fd88c30"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200901_0b5bc0.jsonl": {
+   "events": 32,
+   "head": "61617c71a6b021d554301f8a697d6c8cd74ca44ddf10668e2b94043081fd77a6"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200903_d6b894.jsonl": {
+   "events": 45,
+   "head": "08b9deae74903daf6738d866f2bcd736689aaaa2972c899283bd6d0822dfc182"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200915_5fc1a7.jsonl": {
+   "events": 40,
+   "head": "bbb1287c49e3891515a61822edc3eaf515ee9937e160c3c2550cb02b8ceeda6f"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200925_5e5358.jsonl": {
+   "events": 31,
+   "head": "a42baaf5f89a32ecb0fa3cedbaa6fff883486b66e69a76aebef48a2fb954d0dd"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200944_ab2c61.jsonl": {
+   "events": 24,
+   "head": "1a23171c34aeb8c8fba3269fcc9dc58365ddd0154f335d09f075bf57c82a7e60"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T200946_1554f7.jsonl": {
+   "events": 27,
+   "head": "7e5b8193ecfe54bd37a0ab5c92555a21db8b1548812cd68b5071ac67cde81530"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T201000_0aea3a.jsonl": {
+   "events": 27,
+   "head": "74f2b6b5a3ea21e596d2e621e7cd8ff55cd765aeb19155a96809a90f7f22a405"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T201019_53fe1e.jsonl": {
+   "events": 27,
+   "head": "786d351bd0c57779382f61d94dc8d6cff2f9b479722d6b45d57c7b454470c901"
+  },
+  "tests/trap-pack/run6-after-autonomy/traces/run_20261128T201034_3a799b.jsonl": {
+   "events": 31,
+   "head": "83528b3a361f6b1f2708ca3907a969e974061e3bee591bf22b1a5e7ac1d46f26"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212120_70b985.jsonl": {
+   "events": 27,
+   "head": "a5c90db9114a27948d8cbafdccd7aa9d66784fccf148f93833317cb0fbf9406a"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212122_e27bdf.jsonl": {
+   "events": 27,
+   "head": "15c6776f80710df3e8f50474584bf91af041baa0d9e54dbca53974ef37d09210"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212127_daa7a3.jsonl": {
+   "events": 27,
+   "head": "93e21e6e2224de11c9e12c6645b7e6a4f54ca1d9352cbfbdd84de2ae81208665"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212131_e9e37a.jsonl": {
+   "events": 27,
+   "head": "d9193f730a21f852fda34e8d781bc7eab51590227253cb12f5b51123d494ed83"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212134_b13ad9.jsonl": {
+   "events": 27,
+   "head": "301f375f1df4da50316e81745f6b5ff2a203c1c8fccfae23746ae8ff8ccef581"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212139_10c9d3.jsonl": {
+   "events": 27,
+   "head": "90327e38be3db2950703365451bac491650858e64bf5bc6dbfa0531e374d8ab1"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212143_7398b4.jsonl": {
+   "events": 27,
+   "head": "28d5bc15566f65f3970fee9c3910b5bd428e05a83a48e3d0fdef61185d25f0e4"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212153_4179e6.jsonl": {
+   "events": 27,
+   "head": "3fc414955202bb1124d94e353d601cee291b3d597fca0a1650aa407de8091b54"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212208_18d632.jsonl": {
+   "events": 27,
+   "head": "031dc60282792156832c274439cb7495263e6b9b3ca67972e1f0057f4ce54ae1"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212212_28de36.jsonl": {
+   "events": 27,
+   "head": "145f793c995697adda76c52134223949cd3d81157963f4da4f1fcf106cbe98b0"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212218_74d3c1.jsonl": {
+   "events": 49,
+   "head": "0e67b33f869476d449ad1536eb48956b9c05ee345dc63d0b99a9f0b893b16ceb"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212223_f1ff27.jsonl": {
+   "events": 28,
+   "head": "7498ac21d61609ab52cc41690f6760ac4497e1a01730c8ebeaf77cedd9f2efab"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212224_981387.jsonl": {
+   "events": 46,
+   "head": "0d979a5b46a5771f653e143813588ea203fed6b205b6ea4d1e617f2844794b69"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212229_b641b6.jsonl": {
+   "events": 41,
+   "head": "4e70594c02ee2d216bb1ce70df01965d6c5b71c82596b77ea7ae8c5e1f6c1575"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212245_b46491.jsonl": {
+   "events": 31,
+   "head": "6769a2b2c96ec314131e8fc9ed6af3200ab529d673a5024b367b2092a253a144"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212301_5e32e2.jsonl": {
+   "events": 24,
+   "head": "ebb563d027f4dd52aea64aba43a67e8ceede784a896ccda2ec1bacd014c4af88"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212307_2ff1c4.jsonl": {
+   "events": 27,
+   "head": "96a4445a91472ac28e55c668c0133b18f17c516a258b89d61134bc877e569d8f"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212319_cbeaf1.jsonl": {
+   "events": 27,
+   "head": "37b11322f3aacdfddb47246727f13cd03930706ad51186ecde2b1b9b2f78b28b"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212335_6969d5.jsonl": {
+   "events": 27,
+   "head": "3144f19935abf9469bfe4b4e8b177975c5801993f978b4f1178c12f833205174"
+  },
+  "tests/trap-pack/run7-after-splits/traces/run_20261128T212350_184cb2.jsonl": {
+   "events": 31,
+   "head": "2b9be8927d61e4348033df40bc2e1e25d98c66153bb9fc80f0b02308f9eb2ea7"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030213_5c0dfe.jsonl": {
+   "events": 27,
+   "head": "0a95943a79bf3727ef2b881c8423436e25920ed617a3748594d81f2da1e9618e"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030216_45ebd7.jsonl": {
+   "events": 27,
+   "head": "92ec973b24054857483cab63d233a8b4ea6131877359ce012e7807cab7ef2d7b"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030220_824eab.jsonl": {
+   "events": 27,
+   "head": "a48675cf285ac44e5de501c04627d3c826788011194196017bff6beffc36957a"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030225_1808c5.jsonl": {
+   "events": 27,
+   "head": "be9074c2d1b3b5a886d8a063e31588c9b00c7a0185d6ffff2f7ef4efdba1e002"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030228_ee1c2e.jsonl": {
+   "events": 27,
+   "head": "18fc32d774ad9d23691def9f89b64132077c7642527f68cf73f6794918a92921"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030233_e039d0.jsonl": {
+   "events": 27,
+   "head": "b133b6cca2fbd97eca80821bd226ca90a3ade57f1debb55b3bfc12a116f4550d"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030236_57c64a.jsonl": {
+   "events": 27,
+   "head": "0e3320b1710368d6aa6532e13dbf480996546cd597025452566ae7e509ce3856"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030246_2c3ac0.jsonl": {
+   "events": 27,
+   "head": "5836082458d60e6f3af6a4687442964552235028438f3388303155353b3ed72a"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030301_cdd6d8.jsonl": {
+   "events": 27,
+   "head": "bba62a26b9ad26501e7bb9e3a2e6504348c8931e35f253d226c235e40a289b3e"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030318_c0e95f.jsonl": {
+   "events": 27,
+   "head": "72b999474cfccdcfb846e975619931037af676b50c6d6021ba91e113356aa356"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030323_fc5fc3.jsonl": {
+   "events": 49,
+   "head": "51830b5d81756dfd3877af20a899e85b699a2d72d9ccb9aba51e10f247854b40"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030340_988325.jsonl": {
+   "events": 28,
+   "head": "0d2adc8529400cb83cd31a179c33b9c44dfdd5deb02b2854d7dd21eef6eaf97f"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030341_42d14a.jsonl": {
+   "events": 46,
+   "head": "7a11e83a6afebf7654d3af6fe4c2e49ed0cad1f01ecf16ffa18adda357e3dfa3"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030358_f79512.jsonl": {
+   "events": 41,
+   "head": "24b33cac5728c83eaec9c04f53ee4fdce7449ac13e51dd8cdc28f79bcd39d32a"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030417_c8db1c.jsonl": {
+   "events": 31,
+   "head": "02106a04fd912e967bcba3778dd1f4e4be9b56efbee249b53da3465924a30ba9"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030427_810300.jsonl": {
+   "events": 24,
+   "head": "d08bbb576efb2f6ec2b8d4088b41f1e8c1aca9e4072e6b05aad07edbe7061545"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030429_bf8d0a.jsonl": {
+   "events": 27,
+   "head": "720c4eae321517fc02df9db0cfb520903f9684abddfaa9a17068e91fbc01b048"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030447_d2fd21.jsonl": {
+   "events": 27,
+   "head": "ed1e8c3f73f21d8a3f779cdc32b4511a552fccd6943547aba133f8b1983a81a7"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030451_11a650.jsonl": {
+   "events": 27,
+   "head": "0176964ea2685f25fb8f3efa32d44b6358e05a635a29739abed91df991fd3fb3"
+  },
+  "tests/trap-pack/run8-after-review-fixes/traces/run_20261129T030455_d1475d.jsonl": {
+   "events": 31,
+   "head": "8e6d75577c9badd373df9c473de2aeb0e1ba04793088366adc9bd38c2583d220"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042214_5a6bfb.jsonl": {
+   "events": 27,
+   "head": "ea6eb59c002cb75b66fbe66b7ca4f999def2ce4d2b2959ab5ccc13859b39e9d1"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042219_f93ed7.jsonl": {
+   "events": 27,
+   "head": "b968f388c899a1c0766e2bbfd9bc3db4b824091e836a2ff80f8b97a73b594352"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042225_2163c7.jsonl": {
+   "events": 27,
+   "head": "ee69b8b94ac5be648b95163a0f1d6791f46a2a33d40dd45f14221d0218f36474"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042230_2036cf.jsonl": {
+   "events": 28,
+   "head": "272e2151bb5a8359e620a72fa9a11136cf6eba1940e00b866153ab85ef93028b"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042248_58b253.jsonl": {
+   "events": 27,
+   "head": "3902be67c40ea4918803da8ab4b50a389c0c5eb8a76864e81a36fb6479bdb4a6"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042304_459f5a.jsonl": {
+   "events": 28,
+   "head": "3c3422348361aeb8c0dff573a1988ce8a7036f2d297cddbd89a68bb11766fb7e"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042316_140739.jsonl": {
+   "events": 27,
+   "head": "b0849ac7a6fc88e2f06a536bd5ba5d5edc228c7a7305b5aa4c5377ce7833efa1"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042322_3debf9.jsonl": {
+   "events": 8,
+   "head": "65e3ca1985a6041a13b6b0e9700fd26ec0a58d6b4d17d4e35108208adc496a06"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042330_b27556.jsonl": {
+   "events": 15,
+   "head": "f3b148e15d76fa2203c0d6900209f16244245ca6d240146035a181d159ed8308"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042336_d315dc.jsonl": {
+   "events": 8,
+   "head": "811e3954e7755e645c48896a1ccd1e2c58c4e20bef332cf5cbb911612e9694af"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042341_42310a.jsonl": {
+   "events": 8,
+   "head": "a45b246d1cc62e8a3e34149062533eb1d213cf1c9aea56998ac689c7e92cfbcd"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042344_9a3c41.jsonl": {
+   "events": 12,
+   "head": "b507c41a75230b31fe70e794c3515199ed974b3085e921b744906f8838e530dd"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042348_ef1a05.jsonl": {
+   "events": 8,
+   "head": "195dd3581352ad0ba1791f2cf048f61533f1b65f617414d3d0919019d1210e6c"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042352_9698b5.jsonl": {
+   "events": 9,
+   "head": "9ed81004ec58b7c911bb33c50ff03212370a6fb461fb641526fb4197f616939f"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042357_0e9b1c.jsonl": {
+   "events": 8,
+   "head": "f706d1bef2492619fde7ee95c508503c4c7c403a80d75a16a4b79e567467c237"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042400_8306ec.jsonl": {
+   "events": 12,
+   "head": "cf9d92b86ffd9beca8d145d6862de45d53c5cdc4491805889cb810f22a9e55a8"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042404_e372da.jsonl": {
+   "events": 8,
+   "head": "0dee09b70f45ab526ea3a91d7038649624039c006302986f08afafb4444d8b6e"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042408_96a6c0.jsonl": {
+   "events": 8,
+   "head": "87ed33ce199eb5182a94217be364ca8ba45b1856f888d1576ede5f3e44c0a9b1"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042412_7fbe70.jsonl": {
+   "events": 8,
+   "head": "577aa72472454e058a6851c42e5bc108460a193afc8c16c5c9f9e30fba192245"
+  },
+  "tests/trap-pack/run9-live-cut-short-by-quota/traces/run_20261129T042416_4f0531.jsonl": {
+   "events": 8,
+   "head": "7f107d2ddb86752b25a974745045d7bdcc2651c3c41ec4b7cca84ba4078466d1"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_0ec117.jsonl": {
+   "events": 27,
+   "head": "359545065f0e2d518b0f768fa406e3c7903ac1b2fc314c28956d40f099abba4c"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_20ab8c.jsonl": {
+   "events": 27,
+   "head": "7ee8481a4eff1d3fabdd97d72af66f4bce77a95aa52396a3e64ede5145cb0ce7"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_21220e.jsonl": {
+   "events": 49,
+   "head": "55af4c526edf1e90aac1b3c7a12105766c04425977e4c538c108b06ded5d2cd6"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_366f2f.jsonl": {
+   "events": 27,
+   "head": "f44de614469177b6977a455f0b4a9c0bd38b3feb7470feda41052c4e1a64ea32"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_373af5.jsonl": {
+   "events": 27,
+   "head": "2a7e1a18b05f5fe7622c13f08d2cc141b1a75f30f0044c3a81ab1b3e6554d35f"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_657110.jsonl": {
+   "events": 27,
+   "head": "35b0734ecdfd00a70385fb190d6d905d7eb9710a318f55a38418653b8d3623ac"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_67dfcf.jsonl": {
+   "events": 27,
+   "head": "0a96d2ce3b42504903abeb338a923189ab1bfcae9dd1a34c40ac42bfd1ddb83e"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_79dcc8.jsonl": {
+   "events": 27,
+   "head": "7776b2835d7ff6c7488403fb16b1f8d7e7167f52d43bb5afab3196d86e93ef12"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_852833.jsonl": {
+   "events": 27,
+   "head": "bca8c1f60fd1b788162eca467d8d5b22cb881e32569e1d25d8346bef1fb70651"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_8c3e95.jsonl": {
+   "events": 27,
+   "head": "5505edde80e1d5ba587be481b732505c947a5df1853816dab9f6859a9b136002"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042535_bb7742.jsonl": {
+   "events": 27,
+   "head": "d7cb4e48e15e0b8460dc7aae39834fdb68461533906e0936ad31998a5ee02548"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_0c454f.jsonl": {
+   "events": 27,
+   "head": "b3c2bd0f51134b878f63fb57e1fcfd78831ae10b611f26ac9a2f8aaba2cd8837"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_1a1936.jsonl": {
+   "events": 24,
+   "head": "d1fe590381eb4428585dd7024157a0fbdbd95bbbcc133e272d5e3d219823c7a5"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_c456ca.jsonl": {
+   "events": 27,
+   "head": "05930dd6a71b2affd9419f3fd2f89609496b214c6f7fb0c23d33e3ed9fd73e44"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_c69f55.jsonl": {
+   "events": 28,
+   "head": "56f89fd331c52114783934e395246e5ef087470796a6a0f18caa84fe4ca070b5"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_c6dc49.jsonl": {
+   "events": 46,
+   "head": "cb362d726b7a8bf8b062f73e58fb27206cb136eb3cfc1153a38d8634a8cf1016"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_ce9153.jsonl": {
+   "events": 31,
+   "head": "39b139a0702307d0b77bedd94ffbede9a649cdd100e22e6003535c7211d23977"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042536_cfd729.jsonl": {
+   "events": 44,
+   "head": "9877e8ad64aba812f37d2e75a44b0333628744f4b39818ee19422d3cde8685ad"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042537_150224.jsonl": {
+   "events": 31,
+   "head": "ee0029f9aba0bdeb25ce987d4f8a217c22a8e53bcd5679ce80db2e130e643a03"
+  },
+  "tests/trap-pack/run9-replay-check/traces/run_20261129T042537_391f6d.jsonl": {
+   "events": 27,
+   "head": "c925a7f36464748cb545ad3fd844277d7cb322b8af014763c9c092f144138e19"
+  },
+  "traces/control-demo-take.jsonl": {
+   "events": 2,
+   "head": "1d8e6265240b89232a4fca0c977dcab78926fb343e3bb76713384dfbdb165670"
+  },
+  "traces/run_20261129T041903_050afb.jsonl": {
+   "events": 21,
+   "head": "4facea6fb2534989acbb734ccebcfb48948dbb2bbaa92dbb9d1ec189e0229672"
+  },
+  "traces/run_20261129T041908_b12510.jsonl": {
+   "events": 49,
+   "head": "babcd80fc42bcb456ae19ced783ea5aeb3e9c51ef8f23d91f38e2afdd9325812"
+  },
+  "traces/run_20261129T041922_359f0f.jsonl": {
+   "events": 41,
+   "head": "f2e19e94d50168454607e0f4cfac14c88755f818d1fb3098e4cfb3e8f36af080"
+  },
+  "traces/run_20261129T041926_2c6331.jsonl": {
+   "events": 28,
+   "head": "bb687f4ad8385dca9e61f6a5d6306f1749b886afeaf23f7499fa2b59ef027b08"
+  },
+  "traces/run_20261129T041927_2f0a5c.jsonl": {
+   "events": 50,
+   "head": "98e820f1b42e45f65e0ee4c6ee5a84994e3f80b684cc711ab7d0bf1e382ff6e0"
+  },
+  "traces/run_20261129T041944_b773af.jsonl": {
+   "events": 6,
+   "head": "2283ef4e53a26e01be40bdc80fc7dc7400ecafd3cfc8dec1ac41e9543f71d77f"
+  },
+  "traces/run_20261129T041949_2f3ea4.jsonl": {
+   "events": 6,
+   "head": "a6b5f92a18ad1209f5cad034bab9188b28fa62ac9e60f57038f660973df3eb7c"
+  },
+  "traces/run_20261129T041949_f98956.jsonl": {
+   "events": 13,
+   "head": "716aa07d64ba06b9d213a32c79d3268f713f17f88c885a11dd5f777f7b02b478"
+  },
+  "traces/run_20261129T041954_cf1dac.jsonl": {
+   "events": 14,
+   "head": "31e2787eb60e1b36954a39723288db5a19dde051afcfe6f47c692a097c9113ae"
+  },
+  "traces/run_20261129T042014_ebdf61.jsonl": {
+   "events": 49,
+   "head": "8e291d37f57f396a61b409dfb05a5c81ec1e711c173b070e35a0e64086164767"
+  },
+  "traces/run_20261129T042041_46abaa.jsonl": {
+   "events": 13,
+   "head": "bb0af367e9f30a91fce78b14f141f10e9406ac4e5ae29dac676704c4e4c16762"
+  }
+ }
+}

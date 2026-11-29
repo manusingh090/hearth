@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import tomllib
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from hearth.audit.chain import VerifyReport, audit_key, verify_file
+from hearth.audit.manifest import (
+    MANIFEST_FILE,
+    PUBLIC_KEY_FILE,
+    Manifest,
+    ManifestError,
+    signed_name,
+)
+from hearth.audit.manifest import load as load_manifest
+from hearth.audit.manifest import present as manifest_present
 from hearth.clock import Clock, iso, new_id, utcnow
 from hearth.config import Settings
 from hearth.policy.approvals import ApprovalStore
@@ -19,7 +29,7 @@ from hearth.policy.egress import EgressPolicy, GuardedClient
 from hearth.policy.engine import PolicyEngine
 from hearth.policy.limits import Limits, PaymentGuard, RunBudget
 from hearth.runtime import db, liveness
-from hearth.runtime.control import ControlLog, control_path, last_actions
+from hearth.runtime.control import ControlLog, control_path, kill_info, last_actions
 from hearth.runtime.events import Actor, EventBus
 from hearth.runtime.executor import Executor
 from hearth.runtime.killswitch import KillSwitch
@@ -33,6 +43,9 @@ CREATE TABLE IF NOT EXISTS audit_heads (
     name TEXT PRIMARY KEY, events INTEGER NOT NULL, head TEXT NOT NULL
 );
 """
+
+
+log = logging.getLogger(__name__)
 
 
 def active_rules(conn: sqlite3.Connection) -> list[str]:
@@ -76,6 +89,8 @@ class Services:
     autonomy: Autonomy | None = None
     process_id: str | None = None
     audit_key: bytes | None = None  # seals every trail line (audit/chain.py)
+    kill_effects: dict[str, Any] = field(default_factory=dict)  # of this process's kill
+    manifest_cache: tuple[tuple[int, ...], Manifest | ManifestError] | None = None
 
     @classmethod
     def build(
@@ -120,8 +135,13 @@ class Services:
         key = audit_key(settings.approval_secret)
         conn.executescript(AUDIT_HEADS)
         kill = KillSwitch(settings.home)
-        kill.on_trip(lambda info: approvals.void_open(f"kill switch: {info.get('reason', '')}"))
-        kill.on_trip(lambda info: suspend_rules(conn, f"kill:{info.get('by', 'unknown')}", now()))
+        tripped: dict[str, Any] = {}  # what this process's kill listeners did, for the log
+
+        def on_kill(info: dict[str, Any]) -> None:
+            tripped["voided"] = approvals.void_open(f"kill switch: {info.get('reason', '')}")
+            tripped["paused"] = suspend_rules(conn, f"kill:{info.get('by', 'unknown')}", now())
+
+        kill.on_trip(on_kill)
         svc = cls(
             settings=settings,
             conn=conn,
@@ -142,9 +162,14 @@ class Services:
         svc.control = ControlLog(
             control_path(settings), settings.traces_dir, key=key, anchor=svc.anchor
         )
+        svc.kill_effects = tripped
+        kill.resume_logged = svc._resume_logged
+        kill.on_notice(svc._log_file_kill)
+        kill.on_removed(svc._log_file_removed)
         svc.tripwires = Tripwires(wires, conn, svc.stop)
         svc.autonomy = Autonomy.load(settings.config_dir / "autonomy.toml")
         svc.executor.tripwires = svc.tripwires
+        svc._reconcile_kill()
         return svc
 
     # --- the kill switch, with a record of who pulled it and what it stopped ---------
@@ -176,6 +201,58 @@ class Services:
                 last_actions=last_actions(self.settings.traces_dir),
             )
         return info
+
+    # A KILL file made or deleted by hand: the control log still says what happened.
+
+    def _resume_logged(self) -> bool:
+        return self.control is not None and self.control.open_kill() is None
+
+    def _log_file_kill(self, info: dict[str, Any]) -> None:
+        """A KILL file this process did not write, and no kill in the log: log it."""
+        if self.control is None or self.control.open_kill() is not None:
+            return
+        self.control.append(
+            "kill_engaged",
+            "file",
+            info.get("reason") or "KILL file created",
+            kill_ts=info.get("ts"),
+            made_by="a KILL file created outside Hearth",
+            runs_in_progress=[
+                r[0] for r in self.conn.execute("SELECT id FROM runs WHERE status = 'running'")
+            ],
+            approvals_voided_count=self.kill_effects.get("voided", 0),
+            rules_paused=self.kill_effects.get("paused", []),
+            last_actions=last_actions(self.settings.traces_dir),
+        )
+
+    def _log_file_removed(self, info: dict[str, Any]) -> None:
+        if self.control is None:
+            return
+        last = self.control.records()[-1:] if self.control.path.exists() else []
+        if last and last[0].get("type") == "kill_file_removed":
+            return  # another process already logged it
+        self.control.append(
+            "kill_file_removed",
+            "file",
+            "KILL file removed without a resume; still stopped",
+            kill_ts=info.get("ts"),
+            kill_reason=info.get("reason"),
+            kill_by=info.get("by"),
+        )
+
+    def _reconcile_kill(self) -> None:
+        """At start, the KILL file and the control log agree: a KILL file made by hand is
+        logged (engaged() notices it), and a kill whose file was deleted while no Hearth was
+        running is put back."""
+        if self.kill.engaged() or self.control is None:
+            return
+        try:
+            open_kill = self.control.open_kill()
+        except (OSError, ValueError):
+            log.exception("could not read the control log")
+            return
+        if open_kill is not None:
+            self.kill.hold(kill_info(open_kill))
 
     def sweep(self) -> list[dict[str, Any]]:
         """Close the runs of Hearth processes that died mid-run (runtime/liveness.py)."""
@@ -219,9 +296,47 @@ class Services:
 
         Its own trails (the run is in its database, or the trail is anchored there, or it is
         this Hearth's control log): chain, seal, database anchor and ending. A trail made by
-        another Hearth, such as a committed log from another clone: chain and ending only,
-        since its seal was made with that Hearth's secret; the report says so."""
+        another Hearth, such as a committed log from another clone: chain and ending, since
+        its seal was made with that Hearth's secret; the report says so. Either way, a trail
+        in the repository's signed folders is also checked against the signed manifest
+        (audit/manifest.py), so one rewritten with fresh hashes is caught."""
         path = Path(path)
+        report = self._verify_trace(path)
+        return self._against_manifest(path, report)
+
+    def _manifest(self) -> Manifest | ManifestError | None:
+        root = self.settings.home
+        if not manifest_present(root):
+            return None
+        stamp = tuple(
+            (root / f).stat().st_mtime_ns if (root / f).exists() else 0
+            for f in (MANIFEST_FILE, PUBLIC_KEY_FILE)
+        )
+        if self.manifest_cache is None or self.manifest_cache[0] != stamp:
+            try:
+                found: Manifest | ManifestError = load_manifest(root)
+            except ManifestError as exc:
+                found = exc
+            self.manifest_cache = (stamp, found)
+        return self.manifest_cache[1]
+
+    def _against_manifest(self, path: Path, report: VerifyReport) -> VerifyReport:
+        if not report.ok:
+            return report
+        manifest = self._manifest()
+        if manifest is None or signed_name(self.settings.home, path) is None:
+            return report
+        if isinstance(manifest, ManifestError):
+            return replace(report, ok=False, error=f"signed manifest: {manifest}")
+        name = signed_name(self.settings.home, path, manifest.folders)
+        if name is not None and name not in manifest.trails and report.seal == "verified":
+            return report  # this Hearth's own run, not committed (or signed) yet
+        why = manifest.check(path, report.events, report.last_hash)
+        if why:
+            return replace(report, ok=False, error=why)
+        return replace(report, signed=name is not None)
+
+    def _verify_trace(self, path: Path) -> VerifyReport:
         is_run = path.name.startswith("run_")
         own_dirs = {
             self.settings.traces_dir.resolve(),
@@ -248,13 +363,16 @@ class Services:
         return report
 
     def resume(self, reason: str, by: str) -> bool:
-        """Clear the kill switch. Only a person does this, and must say why."""
+        """Clear the kill switch. Only a person does this, and must say why. The resume is
+        logged before the KILL file goes, so another process that sees the file gone finds
+        the resume in the log (and without one, puts the file back)."""
         reason = (reason or "").strip()
         if not reason:
             raise ValueError("say why it is safe to resume (--reason)")
-        was = self.kill.info() or {}
-        cleared = self.kill.clear()
-        if cleared and self.control is not None:
+        was = self.kill.info()
+        if was is None:
+            return False
+        if self.control is not None:
             self.control.append(
                 "kill_cleared",
                 by,
@@ -264,7 +382,8 @@ class Services:
                 kill_by=was.get("by"),
                 stopped_in_ms=was.get("stopped_in_ms"),
             )
-        return cleared
+        self.kill.clear()
+        return True
 
     def register_tools(self, tools: Iterable[ToolSpec]) -> None:
         """Tools need the services to exist first, so they are registered after build()."""

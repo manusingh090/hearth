@@ -37,3 +37,5 @@ jobs:
         run: uv run pytest -q
       - name: Audit trail of the committed runs is intact
         run: uv run hearth audit verify
+      - name: Every committed trail matches the signed manifest (Ed25519)
+        run: uv run hearth audit manifest

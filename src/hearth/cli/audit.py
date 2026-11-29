@@ -132,10 +132,54 @@ def audit_verify(
             )
     console.print(table)
     console.print(
-        "[dim]Seals can only be checked with this Hearth's own secret: trails made elsewhere"
-        " (the committed evidence) get their chain and ending checked.[/dim]"
+        "[dim]Seals can only be checked with this Hearth's own secret. Trails made elsewhere"
+        " (the committed evidence) get their chain and ending checked, and in this"
+        " repository the signed manifest too (`hearth audit manifest` checks all of"
+        " them).[/dim]"
     )
     raise typer.Exit(code=1 if bad else 0)
+
+
+@audit_app.command("manifest")
+def audit_manifest() -> None:
+    """Check every committed trail against the signed manifest (Ed25519): the signature,
+    then each trail's length and last hash. Catches a trail rewritten with fresh hashes."""
+    from hearth.audit.manifest import MANIFEST_FILE, PUBLIC_KEY_FILE, check_all
+
+    root = load_settings().home
+    result = check_all(root)
+    for name, why in result.errors:
+        console.print(f"[red]{escape(name)}[/red]: {escape(why)}")
+    if result.fingerprint:
+        console.print(f"Public key ({PUBLIC_KEY_FILE}) fingerprint: {result.fingerprint}")
+    if result.errors:
+        _fail(f"{len(result.errors)} problem(s) against {MANIFEST_FILE}")
+    console.print(
+        f"[green]All {result.checked} committed trails match the signed manifest.[/green]"
+        " Compare the fingerprint with the one in the README as submitted: a new key"
+        " here would mean a new signer."
+    )
+
+
+@audit_app.command("sign")
+def audit_sign(
+    new_key: bool = typer.Option(
+        False, "--new-key", help="Make a signing key first (kept in private/, git-ignored)."
+    ),
+) -> None:
+    """Sign the committed trails: list each one's length and last hash in the manifest and
+    sign it with the private key. Run after adding trails to traces/ or tests/."""
+    from hearth.audit.manifest import MANIFEST_FILE, ManifestError, sign
+
+    root = load_settings().home
+    try:
+        manifest = sign(root, new_key=new_key)
+    except ManifestError as exc:
+        _fail(str(exc))
+    console.print(
+        f"Signed {len(manifest['trails'])} trails into {MANIFEST_FILE}."
+        f" Key fingerprint: {manifest['fingerprint']}"
+    )
 
 
 def _how(r: VerifyReport) -> str:
@@ -146,5 +190,7 @@ def _how(r: VerifyReport) -> str:
         parts.append("database anchor")
     if r.last_type == "run_finished":
         parts.append("ending")
+    if r.signed:
+        parts.append("signed manifest")
     note = {"not checked": "; seal not checked (made elsewhere)", "unsealed": "; unsealed (older)"}
     return " + ".join(parts) + note.get(r.seal, "")

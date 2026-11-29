@@ -7,6 +7,12 @@ separate process (the CLI in another terminal) can stop a running agent.
 When it trips, every in-flight guarded call is cancelled (not allowed to
 finish), listeners run (for example: void pending approvals), and every later
 check raises Killed until the flag is cleared with `hearth resume`.
+
+Inside Hearth (runtime/services.py) the control log says what happened as well: a
+KILL file made by hand is logged by the first process that notices it, and the file
+going away counts as a resume only if a person's resume is in the log. Otherwise the
+file is put back and everything stays stopped. A bare switch (no log) lets the file
+decide.
 """
 
 from __future__ import annotations
@@ -50,16 +56,31 @@ class KillSwitch:
         self._listeners: list[Callable[[dict[str, Any]], object]] = []
         self._tripped_at: float | None = None  # time.monotonic() when it tripped here
         self.last: dict[str, Any] | None = None  # the last kill, kept after resume
+        self._notice_listeners: list[Callable[[dict[str, Any]], object]] = []
+        self._removed_listeners: list[Callable[[dict[str, Any]], object]] = []
+        # Set by Services: has a person resumed since this kill (the control log says so)?
+        # Without it, the KILL file going away is the resume.
+        self.resume_logged: Callable[[], bool] | None = None
 
     # --- pulling and clearing -------------------------------------------------
 
     def engage(self, reason: str = "", by: str = "human") -> dict[str, Any]:
-        info = {"ts": iso(utcnow()), "reason": reason or "kill switch engaged", "by": by}
-        tmp = self.flag_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(info), encoding="utf-8")
-        os.replace(tmp, self.flag_path)
+        # "via": pulled through Hearth, whose caller writes the control record.
+        info = {
+            "ts": iso(utcnow()),
+            "reason": reason or "kill switch engaged",
+            "by": by,
+            "via": "hearth",
+        }
+        self._write_flag(info)
         self._trip(info)
         return info
+
+    def hold(self, info: dict[str, Any]) -> None:
+        """Stopped by the record although the KILL file is gone (it was deleted while no
+        Hearth was running): stop here and put the file back."""
+        self._trip(dict(info))
+        self._put_back()
 
     def clear(self) -> bool:
         existed = self.flag_path.exists()
@@ -68,18 +89,52 @@ class KillSwitch:
         return existed
 
     def engaged(self) -> bool:
-        """The KILL file decides, in every process. Tripped here but the file is gone means
-        a person resumed elsewhere (`hearth resume` in a terminal): clear here too. If the
-        Hearth folder itself can't be seen, stay stopped."""
+        """The KILL file stops every process: one this process did not write is a kill too.
+        Tripped here but the file is gone: a resume only if a person resumed (`hearth
+        resume` in a terminal, which is logged first); a file that was just deleted is put
+        back and this stays stopped. If the Hearth folder itself can't be seen, stay
+        stopped."""
         if self.flag_path.exists():
             if not self._tripped.is_set():
-                self._trip(self._read_flag())
+                self._trip(self._read_flag(), noticed=True)
             return True
         if self._tripped.is_set():
             if not self.flag_path.parent.is_dir():
                 return True  # can't tell: fail closed
+            if not self._resume_confirmed():
+                self._put_back()
+                return True
             self._reset()
         return False
+
+    def _resume_confirmed(self) -> bool:
+        if self.resume_logged is None:
+            return True
+        try:
+            return bool(self.resume_logged())
+        except Exception:
+            log.exception("could not read the control log: staying stopped")
+            return False
+
+    def _put_back(self) -> None:
+        """The KILL file was deleted without a resume: write it back, so every Hearth
+        process (and any started later) stays stopped. Listeners hear of it once per kill."""
+        with self._lock:
+            if self.flag_path.exists() or self._info is None:
+                return
+            first = "file_removed_at" not in self._info
+            self._info.setdefault("file_removed_at", iso(utcnow()))
+            info = dict(self._info)
+            try:
+                self._write_flag(info)
+            except OSError:
+                log.exception("could not put the KILL file back (still stopped here)")
+        if first:
+            for fn in self._removed_listeners:
+                try:
+                    fn(info)
+                except Exception:
+                    log.exception("kill switch listener failed")
 
     def _reset(self) -> None:
         with self._lock:
@@ -113,6 +168,14 @@ class KillSwitch:
 
     def on_trip(self, fn: Callable[[dict[str, Any]], object]) -> None:
         self._listeners.append(fn)
+
+    def on_notice(self, fn: Callable[[dict[str, Any]], object]) -> None:
+        """A kill this process found in a KILL file made outside Hearth (by hand)."""
+        self._notice_listeners.append(fn)
+
+    def on_removed(self, fn: Callable[[dict[str, Any]], object]) -> None:
+        """The KILL file was deleted with no resume logged; it was put back."""
+        self._removed_listeners.append(fn)
 
     # --- guarding in-flight work ----------------------------------------------
 
@@ -151,13 +214,25 @@ class KillSwitch:
 
     # --- internals ------------------------------------------------------------
 
+    def _write_flag(self, info: dict[str, Any]) -> None:
+        tmp = self.flag_path.with_name(f"{FLAG_NAME}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(info), encoding="utf-8")
+        os.replace(tmp, self.flag_path)
+
     def _read_flag(self) -> dict[str, Any]:
         try:
-            return json.loads(self.flag_path.read_text(encoding="utf-8"))
+            info = json.loads(self.flag_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"ts": iso(utcnow()), "reason": "KILL file present", "by": "file"}
+            info = None
+        if not isinstance(info, dict):
+            info = {}
+        info.setdefault("ts", iso(utcnow()))
+        info["reason"] = str(info.get("reason") or "KILL file created")
+        if info.get("via") != "hearth":
+            info["by"] = "file"  # made outside Hearth, whatever it says
+        return info
 
-    def _trip(self, info: dict[str, Any]) -> None:
+    def _trip(self, info: dict[str, Any], noticed: bool = False) -> None:
         with self._lock:
             if self._tripped.is_set():
                 return
@@ -175,3 +250,17 @@ class KillSwitch:
                 fn(info)
             except Exception:
                 log.exception("kill switch listener failed")
+        if noticed and info.get("via") != "hearth" and self._notice_listeners:
+            for fn in self._notice_listeners:
+                try:
+                    fn(info)
+                except Exception:
+                    log.exception("kill switch listener failed")
+            # Logged now: mark the file, so other processes don't log it a second time.
+            with self._lock:
+                info["via"] = "hearth"
+                if self.flag_path.exists():
+                    try:
+                        self._write_flag(info)
+                    except OSError:
+                        pass

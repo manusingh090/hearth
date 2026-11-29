@@ -16,6 +16,7 @@ from hearth.config import Settings, load_settings, with_fresh_mail
 from hearth.connectors.mail import FetchReport, Mailbox
 from hearth.llm import Provider, build_provider, pick_model
 from hearth.runtime import db, liveness
+from hearth.runtime.control import ControlLog, control_path
 from hearth.runtime.services import AUDIT_HEADS, Services
 
 log = logging.getLogger(__name__)
@@ -202,7 +203,8 @@ def reset_state(settings: Settings) -> list[str]:
     is the database's record of every trail (each one's length and last hash), so the kept
     traces still verify fully afterwards. Refused while the kill switch is engaged: only a
     person resumes, with a reason, and a reset is not a way round that."""
-    if (settings.home / "KILL").exists():
+    in_log = ControlLog(control_path(settings), settings.traces_dir).open_kill()
+    if (settings.home / "KILL").exists() or in_log is not None:
         raise SetupNeeded(
             "the kill switch is engaged: resume it with a reason first"
             ' (hearth resume --reason "...")'

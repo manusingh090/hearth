@@ -21,6 +21,7 @@ dependencies = [
   "python-dotenv>=1.0",
   "truststore>=0.9",
   "pypdf>=4.0",
+  "cryptography>=43",
 ]
 
 [project.scripts]
