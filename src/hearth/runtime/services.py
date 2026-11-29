@@ -205,21 +205,31 @@ class Services:
         return (int(row[0]), str(row[1])) if row else None
 
     def verify_trace(self, path: Path) -> VerifyReport:
-        """Check a trail as fully as this Hearth can: chain, seal, anchor and ending for
-        its own trails; chain and ending for anyone else's (the seal key is theirs)."""
+        """Check a trail as fully as this Hearth can.
+
+        Its own trails (the run is in its database, or the trail is anchored there, or it is
+        this Hearth's control log): chain, seal, database anchor and ending. A trail made by
+        another Hearth, such as a committed log from another clone: chain and ending only,
+        since its seal was made with that Hearth's secret; the report says so."""
         path = Path(path)
         is_run = path.name.startswith("run_")
         own_dirs = {
             self.settings.traces_dir.resolve(),
             control_path(self.settings).parent.resolve(),
         }
-        if path.resolve().parent not in own_dirs:
+        in_own_dir = path.resolve().parent in own_dirs
+        expected = self.expected_head(path.name) if in_own_dir else None
+        row = self.runs.get(path.stem) if (in_own_dir and is_run) else None
+        is_control = path.resolve() == control_path(self.settings).resolve()
+        if expected is None and row is None and not is_control:
+            if self.audit_key is not None and in_own_dir:
+                mine = verify_file(path, key=self.audit_key)
+                if mine.ok and mine.seal == "verified":  # ours, but its record is gone
+                    return replace(
+                        mine, ok=False, error="sealed by this Hearth, but missing from its database"
+                    )
             return verify_file(path, require_end=is_run)
-        require_end = False
-        if is_run:
-            row = self.runs.get(path.stem)
-            require_end = row is None or row["status"] != "running"
-        expected = self.expected_head(path.name)
+        require_end = is_run and (row is None or row["status"] != "running")
         report = verify_file(path, key=self.audit_key, expected=expected, require_end=require_end)
         if report.ok and report.seal == "verified" and expected is None:
             return replace(

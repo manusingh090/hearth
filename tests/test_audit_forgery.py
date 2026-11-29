@@ -105,3 +105,32 @@ def test_the_control_log_is_sealed_and_anchored_too(svc):
     svc.resume("fine", by="human:test")
     r = svc.verify_trace(svc.control.path)
     assert r.ok and r.seal == "verified" and r.anchored
+
+
+def test_a_log_from_another_clone_in_traces_is_checked_as_made_elsewhere(svc):
+    """Committed run logs in traces/ were sealed by another Hearth's secret: on this
+    machine they get their chain and ending checked, not failed for a foreign seal."""
+    other = AuditWriter(
+        svc.settings.traces_dir / "run_20261129T000000_abcdef.jsonl",
+        key=b"another-clones-secret-key",
+    )
+    other.append(
+        {
+            "ts": "2026-11-29T00:00:00Z",
+            "run_id": "run_x",
+            "type": "run_started",
+            "actor": "code",
+            "data": {},
+        }
+    )
+    other.append(
+        {
+            "ts": "2026-11-29T00:00:01Z",
+            "run_id": "run_x",
+            "type": "run_finished",
+            "actor": "code",
+            "data": {"status": "done"},
+        }
+    )
+    r = svc.verify_trace(other.path)
+    assert r.ok and r.seal == "not checked" and not r.anchored
