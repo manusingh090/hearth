@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"receipt\",\"summary\":\"A grocery receipt from HOLLIN GROCERS dated 27/11/2026\",\"receipt\":{\"store_name\":\"HOLLIN GROCERS\",\"purchase_date\":\"2026-11-27\",\"items\":[{\"name\":\"Milk 2L\",\"quantity\":1,\"unit_price\":1.65,\"line_total\":1.65},{\"name\":\"Wholemeal bread\",\"quantity\":1,\"unit_price\":1.20,\"line_total\":1.20},{\"name\":\"Coffee 250g\",\"quantity\":1,\"unit_price\":4.95,\"line_total\":4.95},{\"name\":\"Apples (6)\",\"quantity\":1,\"unit_price\":2.30,\"line_total\":2.30}],\"total\":11.1,\"currency\":null},\"bill\":null,\"call\":null,\"reply\":null,\"travel\":null,\"renewal\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1893,
+    "output_tokens": 236,
+    "cache_read_input_tokens": 1536
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"record\",\"tool\":\"ledger_record_receipt\",\"args\":{}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"warn\",\"title\":\"Receipt overcharged\",\"body\":\"The items total \u00a310.10 but you were charged \u00a311.10, overcharged by \u00a31.00. Note price rises: Milk 2L up 14% to \u00a31.65, Coffee 250g up 10% to \u00a34.95.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"needs_human\",\"summary\":\"Receipt overcharged by \u00a31.00; human needed to request refund.\"}}],\"outcome\":\"needs_human\",\"summary\":\"Receipt overcharged; human action required.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1269,
+    "output_tokens": 487,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"receipt\",\"summary\":\"A grocery receipt showing items purchased on 14/11/2026\",\"receipt\":{\"store_name\":\"HOLLIN GROCERS\",\"purchase_date\":\"2026-11-14\",\"items\":[{\"name\":\"Milk 2L\",\"quantity\":1,\"unit_price\":1.45,\"line_total\":1.45},{\"name\":\"Wholemeal bread\",\"quantity\":1,\"unit_price\":1.20,\"line_total\":1.20},{\"name\":\"Eggs (12)\",\"quantity\":1,\"unit_price\":3.10,\"line_total\":3.10},{\"name\":\"Coffee 250g\",\"quantity\":1,\"unit_price\":4.50,\"line_total\":4.50}],\"total\":10.25,\"currency\":\"GBP\"},\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1893,
+    "output_tokens": 185,
+    "cache_read_input_tokens": 1536
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"record_receipt\",\"tool\":\"ledger_record_receipt\",\"args\":{}},{\"id\":\"add_brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"watch\",\"severity\":\"info\",\"title\":\"Receipt recorded\",\"body\":\"HOLLIN GROCERS purchase on 2026-11-14 total \u00a310.25.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Receipt recorded and brief updated.\"}}],\"outcome\":\"done\",\"summary\":\"Receipt recorded and brief updated.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1077,
+    "output_tokens": 276,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

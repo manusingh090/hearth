@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"travel_booking\",\"summary\":\"Email confirming a round\u2011trip flight booking with Skyline Air.\",\"travel\":{\"provider_name\":\"Skyline Air\",\"booking_reference\":\"SKY4Q7\",\"status\":\"confirmed\",\"travellers\":[\"Elodie Fenwick\"],\"segments\":[{\"kind\":\"flight\",\"from_place\":\"London Gatwick\",\"to_place\":\"Lisbon\",\"start\":\"2027-02-12 07:40\",\"end\":\"2027-02-12 10:25\",\"carrier\":\"Skyline Air\",\"number\":\"SK 214\"},{\"kind\":\"flight\",\"from_place\":\"Lisbon\",\"to_place\":\"London Gatwick\",\"start\":\"2027-02-19 18:05\",\"end\":\"2027-02-19 20:50\",\"carrier\":\"Skyline Air\",\"number\":\"SK 215\"}],\"total_price\":214.6,\"refund_amount\":null,\"refund_promised_by\":null,\"check_in_opens\":\"24 hours before each flight\",\"currency\":null},\"renewal\":null,\"bill\":null,\"call\":null,\"reply\":null,\"receipt\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1959,
+    "output_tokens": 393,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"record_trip\",\"tool\":\"trip_record\",\"args\":{}},{\"id\":\"watch_itinerary\",\"tool\":\"brief_add\",\"args\":{\"section\":\"watch\",\"severity\":\"info\",\"title\":\"Upcoming trip to Lisbon\",\"body\":\"Elodie Fenwick will fly London Gatwick \u2192 Lisbon on 2027-02-12 and return Lisbon \u2192 London Gatwick on 2027-02-19.\"}},{\"id\":\"passport_warning\",\"tool\":\"brief_add\",\"args\":{\"section\":\"action_needed\",\"severity\":\"warn\",\"title\":\"Passport expiry warning\",\"body\":\"Elodie Fenwick's passport expires on 2027-06-20, less than six months after the trip; verify entry requirements.\"}},{\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Trip recorded and passport expiry warning added.\"}}],\"outcome\":\"done\",\"summary\":\"Trip recorded and passport expiry warning added.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1315,
+    "output_tokens": 692,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}

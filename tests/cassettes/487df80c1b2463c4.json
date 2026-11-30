@@ -1,0 +1,28 @@
+{
+ "responses": [
+  {
+   "purpose": "extract",
+   "stop": "end",
+   "text": "{\"doc_type\":\"travel_booking\",\"summary\":\"A train journey was cancelled and a refund was promised.\",\"travel\":{\"provider_name\":\"Northway Rail\",\"booking_reference\":\"NR-55821\",\"status\":\"cancelled\",\"travellers\":[\"Elodie Fenwick\"],\"segments\":[{\"kind\":\"train\",\"from_place\":\"Larkfield\",\"to_place\":\"Ashcombe\",\"start\":\"2026-12-14 09:15\",\"end\":null,\"carrier\":\"Northway Rail\",\"number\":\"NR-55821\"}],\"total_price\":null,\"refund_amount\":48.2,\"refund_promised_by\":\"2026-12-11\",\"check_in_opens\":null,\"currency\":\"GBP\"},\"renewal\":null,\"bill\":null,\"call\":null,\"reply\":null,\"receipt\":null,\"uncertainties\":[]}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1923,
+    "output_tokens": 251,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-20b"
+  },
+  {
+   "purpose": "plan_batch",
+   "stop": "end",
+   "text": "{\"steps\":[{\"id\":\"trip\",\"tool\":\"trip_record\",\"args\":{}},{\"id\":\"ledger\",\"tool\":\"ledger_record_refund\",\"args\":{\"note\":\"Refund of 48.2 GBP for cancelled Northway Rail booking NR-55821\"}},{\"id\":\"brief\",\"tool\":\"brief_add\",\"args\":{\"section\":\"watch\",\"severity\":\"info\",\"title\":\"Refund expected\",\"body\":\"\u00a348.2 refund expected by 2026-12-11.\"}},{\"id\":\"finish\",\"tool\":\"finish_run\",\"args\":{\"outcome\":\"done\",\"summary\":\"Refund recorded and noted.\"}}],\"outcome\":\"done\",\"summary\":\"Refund recorded and noted.\"}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1143,
+    "output_tokens": 300,
+    "cache_read_input_tokens": 0
+   },
+   "model": "openai/gpt-oss-120b"
+  }
+ ]
+}
