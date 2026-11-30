@@ -214,3 +214,31 @@ def test_a_document_counted_as_handled_after_a_crash_is_run_again(out_settings):
     assert retried.status == "awaiting_approval", retried.reason
     assert duplicate.status == "done"
     assert "(waiting for approval" in duplicate.reason, "says what really happened"
+
+
+def test_a_model_reply_that_was_not_valid_json_is_sampled_again(tmp_path, monkeypatch):
+    """Groq answers 400 json_validate_failed when the model's sampled output isn't valid
+    JSON: asking again usually works, so it is retried like a 429. Any other 400 is not."""
+    import httpx
+
+    from hearth.llm import LLMError, OpenAICompatLLM
+
+    async def no_wait(_s):
+        return None
+
+    monkeypatch.setattr("hearth.llm.asyncio.sleep", no_wait)
+    bad = {"error": {"message": "Failed to generate JSON. Please adjust your prompt.",
+                     "code": "json_validate_failed"}}  # fmt: skip
+    replies = [httpx.Response(400, json=bad), httpx.Response(200, json={"ok": True})]
+
+    def handler(request):
+        return replies.pop(0)
+
+    llm = OpenAICompatLLM("groq", "https://api.example.test/v1", "key", tmp_path)
+    llm._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    assert asyncio.run(llm.post_chat({})) == {"ok": True}
+
+    other = [httpx.Response(400, json={"error": {"message": "model does not support tools"}})]
+    llm._client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: other.pop(0)))
+    with pytest.raises(LLMError, match="400"):
+        asyncio.run(llm.post_chat({}))

@@ -36,6 +36,12 @@ log = logging.getLogger(__name__)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
+# A 400 that only says the model's sampled output was not valid JSON (Groq:
+# json_validate_failed, failed_generation; a tool call it could not parse). Another
+# attempt samples again and usually succeeds; any other 400 is a real error.
+MODEL_OUTPUT_FAILED = re.compile(
+    r"json_validate_failed|failed to generate json|tool_use_failed", re.IGNORECASE
+)
 
 
 def tls_verify() -> Any:
@@ -259,9 +265,14 @@ class OpenAICompatLLM:
                     )
                 if resp.status_code == 404:
                     raise LLMUnavailable(f"{self.name}: model not available ({detail[:160]})")
-                if resp.status_code not in RETRY_STATUS:
+                bad_output = resp.status_code == 400 and MODEL_OUTPUT_FAILED.search(detail)
+                if resp.status_code not in RETRY_STATUS and not bad_output:
                     raise LLMError(f"{self.name} API error {resp.status_code}: {detail}")
-                last = f"HTTP {resp.status_code}"
+                last = (
+                    "HTTP 400: the model's output was not valid JSON"
+                    if bad_output
+                    else f"HTTP {resp.status_code}"
+                )
                 retry_after = resp.headers.get("retry-after")
                 if retry_after and retry_after.replace(".", "", 1).isdigit():
                     delay = min(float(retry_after), 60.0)
