@@ -208,3 +208,18 @@ def test_a_bill_reissued_under_a_new_reference_goes_to_a_person():
     assert a.action == "review"
     [why] = [f.message for f in a.findings if f.code == "bill_same_period"]
     assert "LM-2611-0448 (paid)" in why and "A person decides" in why
+
+
+def test_a_bill_for_the_same_days_at_another_amount_is_never_paid_alone():
+    """A corrected bill (or a second charge) for the same days at a different amount:
+    paying both would pay those days twice. Back-to-back months are not an overlap."""
+    from hearth.validate.bill import overlap_days, overlapping_bills
+
+    nov = {"id": "b1", "period_start": "2026-11-01", "period_end": "2026-11-30"}
+    corrected = (date(2026, 11, 1), date(2026, 11, 30))
+    december = (date(2026, 11, 30), date(2026, 12, 31))  # shares one boundary day
+    mid = (date(2026, 11, 15), date(2026, 12, 14))
+    assert overlapping_bills([nov], *corrected) == [nov]
+    assert overlapping_bills([nov], *mid) == [nov] and overlap_days(nov, *mid) == 16
+    assert overlapping_bills([nov], *december) == []
+    assert overlapping_bills([{"id": "b2"}], *corrected) == [], "no period, nothing to compare"

@@ -96,6 +96,26 @@ def same_bill_dates(
     return any(a and b and abs((a - b).days) <= SAME_BILL_DAYS for a, b in pairs)
 
 
+OVERLAP_DAYS = 3  # back-to-back periods may share a boundary day or two; more is the same days
+
+
+def overlap_days(row: dict[str, Any], start: date | None, end: date | None) -> int:
+    """How many days this ledger row's billing period shares with start..end."""
+    a, b = parse_date(row.get("period_start")), parse_date(row.get("period_end"))
+    if not (a and b and start and end):
+        return 0
+    return max(0, (min(b, end) - max(a, start)).days + 1)
+
+
+def overlapping_bills(
+    rows: list[dict[str, Any]], start: date | None, end: date | None
+) -> list[dict[str, Any]]:
+    """Bills (of one account) that charge for more than OVERLAP_DAYS of the same days,
+    whatever their amount: a corrected bill, or a second charge for the same days. Paying
+    both would pay those days twice, so neither code nor a standing rule pays it alone."""
+    return [r for r in rows if overlap_days(r, start, end) > OVERLAP_DAYS]
+
+
 def unsure_why(txn: dict[str, Any], window: tuple[str, str] | None, payee: str) -> str:
     """Why a bank payment might be a bill's but code won't say it is."""
     if txn.get("match") == "loose":
@@ -387,6 +407,35 @@ def analyse_bill(
                     "bill_seen_before",
                     "warn",
                     f"{name} was already received and is waiting: a person decides",
+                )
+            )
+
+    # Another bill for the same days at a different amount (the same amount is the same
+    # bill, above): a corrected bill, or a second charge. Paying both pays those days twice.
+    if account is not None and start and end:
+        handled = {r["id"] for r in same_period} | {r["id"] for r in same}
+        overlaps = [
+            r
+            for r in overlapping_bills(
+                ledger.rows("bills", "account_key = ?", (account.key,)), start, end
+            )
+            if r["id"] not in handled
+            and not (doc_sha and r.get("doc_sha256") == doc_sha)
+            and not (facts.bill_reference and r.get("bill_reference") == facts.bill_reference)
+        ]
+        if overlaps:
+            needs_person = True
+            first = overlaps[0]
+            findings.append(
+                Finding(
+                    "bill_period_overlaps",
+                    "warn",
+                    f"a {account.display} bill for"
+                    f" {cash(Decimal(first.get('printed_total_pence') or 0) / 100)}"
+                    f" ({first.get('period_start')} to {first.get('period_end')},"
+                    f" {'paid' if first.get('status') == 'paid' else 'not paid yet'}) already"
+                    f" covers {overlap_days(first, start, end)} of these days: a corrected"
+                    " bill, or a second charge for the same days? A person decides",
                 )
             )
 

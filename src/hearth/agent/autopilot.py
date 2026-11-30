@@ -39,7 +39,7 @@ from hearth.ledger import names_payee
 from hearth.policy.approvals import Approval
 from hearth.policy.provenance import Provenance
 from hearth.runtime.events import Actor
-from hearth.validate.bill import same_bill_dates
+from hearth.validate.bill import overlap_days, overlapping_bills, same_bill_dates
 from hearth.validate.common import parse_date
 
 if TYPE_CHECKING:
@@ -309,6 +309,25 @@ def consider(hearth: Hearth, approval: Approval, today: date) -> RuleCheck:
             if in_bank is not None
             else f"Hearth already paid this bill on {(by_hearth or {}).get('at', '')[:10]}",
             "no payment for it in the bank exports or by Hearth",
+        )
+        start, end = parse_date(bill.get("period_start")), parse_date(bill.get("period_end"))
+        others = [
+            r
+            for r in hearth.ledger.rows("bills", "account_key = ?", (bill["account_key"],))
+            if r["id"] != bill["id"]
+        ]
+        overlap = overlapping_bills(others, start, end)
+        result.add(
+            "no other bill for the same days",
+            not overlap,
+            f"another bill ({overlap[0].get('period_start')} to"
+            f" {overlap[0].get('period_end')}) covers {overlap_days(overlap[0], start, end)}"
+            " of the same days"
+            if overlap
+            else "",
+            "no other bill covers these days"
+            if start and end
+            else "the bill gives no billing period (the same bill is found by its due date)",
         )
     if rule.once_per_cycle:
         recent = payments_by_hearth(hearth, payee, utcnow() - timedelta(days=CYCLE_DAYS))
