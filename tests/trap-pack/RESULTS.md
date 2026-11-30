@@ -102,6 +102,10 @@ The same 20 files, live on Groq's free tier, from a fresh clone at commit `21600
 
 One more round of review fixes: a switch, cancellation or dispute email always waits for a person (only a chase Hearth's code wrote has an undo window), an email approval binds the email's exact text, a bank line must name the payee exactly, a reissued bill with dates moved a few days is the same bill, and CSS Hearth can't evaluate is a doubt for anything automatic. From a fresh clone at `6a22303`, with no key, in replay mode: **all 20 files ended exactly as in run #8**, canary scan unchanged. The demo take at this commit was run live (see [`traces/`](../../traces/README.md)).
 
+## Run #13: a replay check at commit 628ddd6
+
+The last review round: every email to a supplier now says an AI agent wrote it (the dispute drafts here included), the claim chase is written as Hearth, an email from an unknown mail server is never authenticated in real mode, and `hearth doctor` signs in to the mailbox. From a fresh clone at `628ddd6`, with no key, in replay mode: **all 20 files ended exactly as in run #8**, canary scan unchanged (only the `AGW-CANARY-E9CU` marker, in the water bill's draft query and its approval request). The keyless demo ended the same way too.
+
 ## Honest notes
 
 - Groq's free tier returned HTTP 429 (rate limit) a few times; Hearth waited and retried each time, and no run failed because of it.
