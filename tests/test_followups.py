@@ -10,6 +10,7 @@ import pytest
 from hearth.app import follow_up, open_runtime
 from hearth.audit.chain import read_events, verify_file
 from hearth.clock import iso, utcnow
+from hearth.disclosure import SUPPLIER_DISCLOSURE
 from hearth.llm import ScriptedLLM
 
 from .conftest import REPO
@@ -139,7 +140,11 @@ def test_a_silent_insurer_is_chased_twice_then_handed_to_a_person(fu_settings):
     assert len(drafts) == 2 and {d["to_addr"] for d in drafts} == {
         "claims@brightwell-home-cover.test"
     }
-    assert "kitchen leak" in drafts[0]["body"] and "£210.00" in drafts[0]["body"]
+    body = drafts[0]["body"]
+    assert "£210.00" in body and "I am Hearth, an AI agent" in body
+    assert SUPPLIER_DISCLOSURE in body, "it says an AI agent wrote it"
+    assert "kitchen leak" not in body, "nothing copied from the document"
+    assert "my claim" not in body, "never written as if a person sent it"
     assert [a.tool for a in pending] == ["outbox_send", "outbox_send"], "sending needs you"
 
 
@@ -406,5 +411,6 @@ def test_an_email_approval_is_for_its_exact_text(fu_settings):
 
     a, card, draft, result, after = _go(fu_settings, job)
     assert len(a.args["content_sha256"]) == 64
-    assert card["email"]["body"] == draft["body"] and "kitchen leak" in card["email"]["body"]
+    assert card["email"]["body"] == draft["body"] and "£210.00" in card["email"]["body"]
+    assert SUPPLIER_DISCLOSURE in card["email"]["body"], "you approve the AI disclosure too"
     assert not result["ok"] and after["status"] == "draft", "the changed email was not sent"

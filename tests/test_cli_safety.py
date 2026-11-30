@@ -135,3 +135,20 @@ def test_doctor_says_stopped_when_the_kill_file_was_deleted(cli_home):
 
     words = " ".join(re.findall(r"[A-Za-z]+", _run("doctor").output))  # the table wraps
     assert "engaged run hearth resume reason" in words and "but no one resumed" in words
+
+
+def test_a_kill_record_lists_only_this_hearths_own_actions(tmp_path):
+    """The kill record's "last actions" come from this Hearth's own runs, never from
+    another trail that sits in the same folder (the committed evidence)."""
+    import json
+
+    from hearth.runtime.control import last_actions
+
+    for run in ("run_ours", "run_evidence"):
+        event = {"type": "tool_call_finished", "ts": "2026-11-30T10:00:00Z", "run_id": run,
+                 "data": {"tool": "ledger_record_bill"}}  # fmt: skip
+        (tmp_path / f"{run}.jsonl").write_text(json.dumps(event) + "\n", encoding="utf-8")
+    everything = {a["run_id"] for a in last_actions(tmp_path)}
+    ours = {a["run_id"] for a in last_actions(tmp_path, run_ids={"run_ours"})}
+    assert ours == {"run_ours"} and "run_evidence" not in ours
+    assert everything == {"run_ours", "run_evidence"}

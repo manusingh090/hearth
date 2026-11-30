@@ -444,13 +444,15 @@ def find_follow_ups(hearth: Hearth, today: date) -> list[FollowUp]:
             continue
         who = hearth.household.members[0] if hearth.household.members else hearth.household.name
         amount = f" for {_pounds(claim['amount_pence'])}" if claim.get("amount_pence") else ""
+        # Written as Hearth, never as a person, and from the ledger's own fields only:
+        # nothing from the document (its subject could carry someone else's words).
         body = (
             "Hello,\n\n"
-            f"I am following up on my claim about {claim['subject']}{amount}"
-            f" (account {account.account}), which I raised on {claim['created_at'][:10]}."
-            f" I was told to expect an update by {follow}. Could you let me know where it"
-            " stands, and whether you need anything else from me?\n\n"
-            f"Thank you,\n{who}"
+            f"I am Hearth, an AI agent that handles admin for {who}'s household, writing on"
+            f" their behalf. On {claim['created_at'][:10]} they raised a claim{amount} on"
+            f" account {account.account}, and were told to expect an update by {follow}."
+            " Could you let us know where it stands, and whether you need anything else?\n\n"
+            f"Thank you,\nHearth, for {who}"
         )
         add(
             FollowUp(

@@ -17,6 +17,7 @@ from hearth.audit.chain import verify_file
 from hearth.cli import app as cli_app
 from hearth.config import load_settings
 from hearth.connectors.mail import Mailbox, Mailer, MailError, is_relevant
+from hearth.disclosure import SUPPLIER_DISCLOSURE, with_disclosure
 from hearth.household import Household
 from hearth.llm import ScriptedLLM
 from hearth.runtime import db
@@ -143,10 +144,25 @@ def test_mailer_only_writes_to_the_household_and_its_suppliers(tmp_path):
     sent = []
     mailer = _mailer(tmp_path, sent)
     asyncio.run(mailer.send("me@example.test", "Hi", "to me"))
-    asyncio.run(mailer.send("Customer@Kestrel-Broadband.test", "Plan", "to supplier"))
+    asyncio.run(mailer.send("Customer@Kestrel-Broadband.test", "Plan", with_disclosure("Hi")))
     with pytest.raises(MailError, match="not the household"):
         asyncio.run(mailer.send("attacker@example.test", "Hi", "exfiltrate"))
     assert [m["To"] for m in sent] == ["me@example.test", "customer@kestrel-broadband.test"]
+
+
+def test_a_supplier_email_always_says_an_ai_agent_wrote_it(tmp_path):
+    """Hearth never writes to a supplier as if a person sent it: every draft gets the AI
+    disclosure when it is made, and the mailer refuses a supplier email without it."""
+    sent = []
+    mailer = _mailer(tmp_path, sent)
+    with pytest.raises(MailError, match="AI agent"):
+        asyncio.run(mailer.send("customer@kestrel-broadband.test", "Plan", "Regards, Elodie"))
+    assert sent == []
+    asyncio.run(mailer.send("customer@kestrel-broadband.test", "Plan", with_disclosure("Hi")))
+    assert SUPPLIER_DISCLOSURE in sent[0].get_content()
+    assert with_disclosure(with_disclosure("Hi")).count(SUPPLIER_DISCLOSURE) == 1
+    to_me = asyncio.run(mailer.send("me@example.test", "Hi", "x")) and sent[-1].get_content()
+    assert "your household admin agent" in to_me, "the household's own emails say so to you"
 
 
 def test_mailer_has_a_daily_cap(tmp_path):

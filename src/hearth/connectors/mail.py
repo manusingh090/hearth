@@ -349,7 +349,14 @@ class Mailer:
         msg["Subject"] = subject
         msg["Message-ID"] = make_msgid(domain="hearth.local")
         msg["X-Hearth-Run"] = run_id or ""
-        msg.set_content(body + "\n\n-- \nSent by Hearth, your household admin agent.\n")
+        if to == (self.household_address or "").lower():
+            msg.set_content(body + "\n\n-- \nSent by Hearth, your household admin agent.\n")
+        else:
+            from hearth.disclosure import SUPPLIER_DISCLOSURE
+
+            if SUPPLIER_DISCLOSURE not in body:  # drafts get it when made (ledger.add_draft)
+                raise MailError("a supplier email must say it was written by Hearth, an AI agent")
+            msg.set_content(body + "\n")
         for name, data, mime in attachments or []:
             maintype, _, subtype = mime.partition("/")
             msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)

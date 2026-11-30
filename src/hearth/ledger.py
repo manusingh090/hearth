@@ -302,6 +302,9 @@ class Ledger:
     def add_draft(
         self, run_id: str, account_key: str | None, to_addr: str, subject: str, body: str
     ) -> str:
+        from hearth.disclosure import with_disclosure
+
+        body = with_disclosure(body)  # every draft goes to someone outside the household
         did = new_id("drf")
         outbox = self.out_dir / "outbox"
         outbox.mkdir(parents=True, exist_ok=True)

@@ -535,3 +535,21 @@ def test_a_bill_page_with_css_hearth_cannot_evaluate_is_not_paid_by_a_rule(rule_
         e["data"] for e in _events(rule_settings, r.run_id) if e["type"] == "provenance_checked"
     )
     assert not origin["ok"] and any("CSS" in x for x in origin["reasons"])
+
+
+def test_in_real_mode_results_from_an_unknown_mail_server_are_never_trusted(tmp_path):
+    """Anyone can write an Authentication-Results header. In real mode it counts only from
+    your own receiving server; if Hearth does not know that server's name (a provider other
+    than Gmail, with no HEARTH_MAIL_AUTHSERV_ID), no email is authenticated: each waits."""
+    account = HOUSEHOLD.get("larkfield-mobile")
+    good = _eml(
+        tmp_path,
+        "billing@larkfield-mobile.test",
+        "dkim=pass header.d=larkfield-mobile.test; spf=pass"
+        " smtp.mailfrom=larkfield-mobile.test; dmarc=pass",
+    )
+    known = check_provenance(good, account, require_auth=True, auth_server="mx.example.test")
+    assert known.ok and known.authenticated
+    unknown = check_provenance(good, account, require_auth=True, auth_server=None)
+    assert not unknown.ok and not unknown.authenticated
+    assert "HEARTH_MAIL_AUTHSERV_ID" in unknown.reasons[0]

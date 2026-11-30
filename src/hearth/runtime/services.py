@@ -211,7 +211,10 @@ class Services:
                 runs_in_progress=running,
                 approvals_voided=voided,
                 rules_paused=rules,
-                last_actions=last_actions(self.settings.traces_dir),
+                last_actions=last_actions(
+                    self.settings.traces_dir,
+                    run_ids={r[0] for r in self.conn.execute("SELECT id FROM runs")},
+                ),
             )
         return info
 
@@ -267,7 +270,10 @@ class Services:
             ],
             approvals_voided_count=self.kill_effects.get("voided", 0),
             rules_paused=self.kill_effects.get("paused", []),
-            last_actions=last_actions(self.settings.traces_dir),
+            last_actions=last_actions(
+                self.settings.traces_dir,
+                run_ids={r[0] for r in self.conn.execute("SELECT id FROM runs")},
+            ),
         )
 
     def _log_file_removed(self, info: dict[str, Any]) -> None:

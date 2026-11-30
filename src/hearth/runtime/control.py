@@ -59,9 +59,16 @@ def missing(path: Path, recorded: tuple[int, str] | None) -> str | None:
     return None
 
 
-def last_actions(traces_dir: Path, limit: int = 10) -> list[dict[str, Any]]:
-    """The last `limit` actions across the most recent run traces."""
-    files = sorted(Path(traces_dir).glob("*.jsonl"), key=lambda p: p.stat().st_mtime)[-5:]
+def last_actions(
+    traces_dir: Path, limit: int = 10, run_ids: set[str] | None = None
+) -> list[dict[str, Any]]:
+    """The last `limit` actions across the most recent run traces. `run_ids`: only this
+    Hearth's own runs (its database), never another trail that sits in the same folder
+    (the committed evidence)."""
+    files = sorted(
+        (p for p in Path(traces_dir).glob("*.jsonl") if run_ids is None or p.stem in run_ids),
+        key=lambda p: p.stat().st_mtime,
+    )[-5:]
     found = []
     for path in files:
         try:

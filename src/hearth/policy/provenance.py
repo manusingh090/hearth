@@ -95,7 +95,12 @@ def check_provenance(
     if require_auth:
         if not email.auth:
             reasons.append("no authentication results from your mail server")
-        elif auth_server and email.auth_server != auth_server:
+        elif not auth_server:  # anyone can write that header: trust it only from a known server
+            reasons.append(
+                "Hearth does not know your mail server's name, so it cannot tell its"
+                " results from forged ones (set HEARTH_MAIL_AUTHSERV_ID, REAL_LIFE.md)"
+            )
+        elif email.auth_server != auth_server:
             reasons.append(
                 f"the authentication results are from {email.auth_server or 'an unnamed server'},"
                 f" not your mail server ({auth_server})"
