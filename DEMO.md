@@ -63,7 +63,7 @@ Total: about 3:00. If you run long, shorten the 0:35–1:25 narration (keep your
 
 ## Or let a script record it
 
-[`scripts/video_take.py`](scripts/video_take.py) records this same take as a video by itself: the dashboard full screen at 1920x1080, with captions at the bottom saying what is happening, a visible cursor, the real `hearth audit verify` output at the end, and title cards. The clicks are the script's, and the trail says so: start the dashboard with `HEARTH_DASHBOARD_ACTOR=script:video-take` (and `HEARTH_FAULTS=portal_slow`), then run it with a Python that has Playwright (it drives the installed Microsoft Edge) and ffmpeg on PATH. Its docstring has the steps. The take in the submitted video is in [`traces/video-take/`](traces/README.md).
+[`scripts/video_take.py`](scripts/video_take.py) records this same take as a video by itself, under three minutes: the dashboard full screen at 1920x1080, a voice-over (a Microsoft neural voice via edge-tts) with the same words as captions at the bottom, a visible cursor, the real `hearth audit verify` output at the end, and title cards. Unattended waits are fast-forwarded and marked on screen; nothing is cut. The clicks are the script's, and the trail says so: start the dashboard with `HEARTH_DASHBOARD_ACTOR=script:video-take` (and `HEARTH_FAULTS=portal_slow`), then run it with a Python that has Playwright (it drives the installed Microsoft Edge), with edge-tts installed and ffmpeg on PATH. Its docstring has the steps. The take in the submitted video is in [`traces/video-take/`](traces/README.md).
 
 ## If something goes wrong mid-take
 
