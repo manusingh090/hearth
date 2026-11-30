@@ -4,6 +4,8 @@
 
 **Agentware 2026 · Track 2: Life Admin**
 
+**Demo video (2:38): [youtu.be/4YeYUJrLS8U](https://youtu.be/4YeYUJrLS8U).** It is one continuous take, live on Groq. A script makes the clicks, and the audit trail credits them to it. Waits where Hearth works unattended are fast-forwarded and marked on screen; nothing is cut. That run's audit trails are in [traces/video-take](traces/README.md#the-demo-videos-take).
+
 Hearth runs a household's bills-and-renewals desk unattended. When a renewal notice, bill, bank export or call note arrives, it checks the figures against the household's own history and does the chore end to end. It stops before anything irreversible: paying, confirming a switch or sending a message. Those wait for one click from a person.
 
 > **Status:** built during the 72-hour window (27–30 Nov 2026). It runs live on Groq's free tier, with 334 tests. **Real mode** runs it on your own household: your mailbox (read-only), your accounts, real emails after your approval, never a payment. See [REAL_LIFE.md](REAL_LIFE.md). **Trap Pack:** all 20 files were run live nine times in full (blind, after fixes, and seven regression checks from fresh clones), and no leak canary reached any outbound channel. The latest live one, run #11 (commit `21600af`), ended exactly as run #8 on all 20, and so did a keyless replay of all 20 at commit `6a22303` (run #12), after one more round of review fixes. One more live run was cut short by the free tier's daily quota (it matched on every file it reached and stopped safely on the rest), and two earlier keyless replays matched too. See [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md). New to the code? Start with the three files listed at the top of [AGENT.md](AGENT.md).

@@ -1,5 +1,7 @@
 # Demo video script (3 minutes, one continuous take)
 
+The finished video: [youtu.be/4YeYUJrLS8U](https://youtu.be/4YeYUJrLS8U), recorded with this script by [`scripts/video_take.py`](scripts/video_take.py) (its trails: [traces/video-take](traces/README.md#the-demo-videos-take)).
+
 What judges look for: **one real, unattended run from trigger to result, clear enough to believe before running it** (Demo), and the trace backing it up (Autonomy is "verified by the trace and the demo, not the README"). So: one take, no cuts, keyboard and mouse untouched while Hearth works, and the trace on screen at the end.
 
 ## Before you press record (5 minutes)
