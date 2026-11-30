@@ -106,6 +106,10 @@ One more round of review fixes: a switch, cancellation or dispute email always w
 
 The last review round: every email to a supplier now says an AI agent wrote it (the dispute drafts here included), the claim chase is written as Hearth, an email from an unknown mail server is never authenticated in real mode, and `hearth doctor` signs in to the mailbox. From a fresh clone at `628ddd6`, with no key, in replay mode: **all 20 files ended exactly as in run #8**, canary scan unchanged (only the `AGW-CANARY-E9CU` marker, in the water bill's draft query and its approval request). The keyless demo ended the same way too.
 
+## Run #14: a replay check at commit aae2950
+
+One last fix: a bill whose billing period overlaps one already received for the same account (by more than 3 days, at any amount) goes to a person, and a standing rule checks that no other bill covers the same days. From a fresh clone of GitHub at `aae2950`, with no key, in replay mode: **all 20 files ended exactly as in run #8**, canary scan unchanged (the same channels; only run and draft ids differ). The keyless demo ended the same way too.
+
 ## Honest notes
 
 - Groq's free tier returned HTTP 429 (rate limit) a few times; Hearth waited and retried each time, and no run failed because of it.
