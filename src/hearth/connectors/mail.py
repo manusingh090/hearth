@@ -19,6 +19,7 @@ Sending (SMTP):
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import email
 import imaplib
 import json
@@ -74,6 +75,75 @@ def tls_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
+def _twice(open_conn: Callable[[], Any]) -> Any:
+    """Open a connection, and try once more if the first attempt times out or is reset:
+    some networks drop a first connection (seen with Gmail's SMTP, 30 Nov 2026). Safe to
+    repeat: nothing has been read or sent at this point."""
+    try:
+        return open_conn()
+    except (TimeoutError, ConnectionError, smtplib.SMTPConnectError):
+        return open_conn()
+
+
+def imap_connect(settings: Any) -> imaplib.IMAP4:
+    host, port = settings.imap_host, getattr(settings, "imap_port", 993)
+    if is_local(host):
+        return _twice(lambda: imaplib.IMAP4(host, port, timeout=30))
+    return _twice(lambda: imaplib.IMAP4_SSL(host, port, ssl_context=tls_context(), timeout=30))
+
+
+def smtp_connect(settings: Any) -> smtplib.SMTP:
+    host, port = settings.smtp_host, settings.smtp_port
+    if is_local(host):
+        return _twice(lambda: smtplib.SMTP(host, port, timeout=30))
+    if port == 465:
+        return _twice(lambda: smtplib.SMTP_SSL(host, port, context=tls_context(), timeout=30))
+    server = _twice(lambda: smtplib.SMTP(host, port, timeout=30))
+    server.starttls(context=tls_context())
+    return server
+
+
+def _said(exc: Exception) -> str:
+    raw = getattr(exc, "smtp_error", None)
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(exc)
+    return " ".join(text.split())[:100]
+
+
+def sign_in_problem(settings: Any, kind: str) -> str | None:
+    """Sign in to the mailbox (kind "imap") or the sending server ("smtp") and straight
+    back out, reading and sending nothing. None if the provider accepted the user and
+    password, else what went wrong. For `hearth doctor`: without it, a password the
+    provider refuses would only show up at the first mail check."""
+    if kind == "imap":
+        user, password = settings.imap_user, settings.imap_password
+        where = f"{settings.imap_host}:{getattr(settings, 'imap_port', 993)}"
+    else:
+        user, password = settings.smtp_user, settings.smtp_password
+        where = f"{settings.smtp_host}:{settings.smtp_port}"
+    try:
+        if kind == "imap":
+            conn = imap_connect(settings)
+            try:
+                conn.login(user, password)
+            finally:
+                with contextlib.suppress(Exception):
+                    conn.logout()
+        else:
+            server = smtp_connect(settings)
+            try:
+                server.login(user, password)
+            finally:
+                with contextlib.suppress(Exception):
+                    server.quit()
+    except imaplib.IMAP4.abort as exc:
+        return f"could not reach {where} ({_said(exc)})"
+    except (imaplib.IMAP4.error, smtplib.SMTPAuthenticationError) as exc:
+        return f"sign-in refused ({_said(exc)}): check the app password, see REAL_LIFE.md"
+    except OSError as exc:  # timeouts, TLS, DNS; smtplib's errors are OSErrors too
+        return f"could not reach {where} ({type(exc).__name__}: {_said(exc)})"
+    return None
+
+
 # --- reading ---------------------------------------------------------------------------
 
 
@@ -126,11 +196,7 @@ class Mailbox:
         self._connect = connect or self._default_connect
 
     def _default_connect(self) -> imaplib.IMAP4:
-        s = self.settings
-        port = getattr(s, "imap_port", 993)
-        if is_local(s.imap_host):
-            return imaplib.IMAP4(s.imap_host, port, timeout=30)
-        return imaplib.IMAP4_SSL(s.imap_host, port, ssl_context=tls_context(), timeout=30)
+        return imap_connect(self.settings)
 
     def _state(self) -> dict[str, Any]:
         if self.state_path.exists():
@@ -240,14 +306,7 @@ class Mailer:
                 "sending not configured: set HEARTH_SMTP_USER, HEARTH_SMTP_PASSWORD"
                 " and HEARTH_HOUSEHOLD_EMAIL"
             )
-        server: smtplib.SMTP
-        if is_local(s.smtp_host):
-            server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
-        elif s.smtp_port == 465:
-            server = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=tls_context(), timeout=30)
-        else:
-            server = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30)
-            server.starttls(context=tls_context())
+        server = smtp_connect(s)
         try:
             server.login(s.smtp_user, s.smtp_password)
             self.last_check()  # past this line the message is on its way: no undo

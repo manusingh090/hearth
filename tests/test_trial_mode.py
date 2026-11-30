@@ -184,3 +184,40 @@ def test_the_trial_server_stamps_its_own_authentication_results():
     assert forged.auth_server == AUTHSERV_ID and forged.auth.get("dkim") == "none"
     assert sample.count(b"Authentication-Results") == 1
     assert stamp(sample, genuine=False).count(b"Authentication-Results") == 1
+
+
+def test_doctor_signs_in_so_a_wrong_app_password_shows_up_there(tmp_path):
+    """`hearth doctor` used to check only that the password was set, and showed green while
+    Gmail refused it. It now signs in and straight back out, reading and sending nothing."""
+    from hearth.connectors.mail import sign_in_problem
+
+    imap, smtp = _port(), _port()
+    server = TestMailServer(tmp_path / "mail", imap, smtp, TRIAL_ADDRESS, TRIAL_PASSWORD)
+    for eml in sorted((REPO / "fixtures" / "trial-mail").glob("*.eml")):
+        server.store.add(eml.read_bytes(), eml.name, genuine=True)
+    assert server.start()
+    try:
+        good = SimpleNamespace(
+            imap_host="127.0.0.1",
+            imap_port=imap,
+            imap_user=TRIAL_ADDRESS,
+            imap_password=TRIAL_PASSWORD,
+            smtp_host="127.0.0.1",
+            smtp_port=smtp,
+            smtp_user=TRIAL_ADDRESS,
+            smtp_password=TRIAL_PASSWORD,
+        )
+        assert sign_in_problem(good, "imap") is None
+        assert sign_in_problem(good, "smtp") is None
+        bad = SimpleNamespace(**{**vars(good), "imap_password": "x", "smtp_password": "x"})
+        assert "sign-in refused" in (sign_in_problem(bad, "imap") or "")
+        assert "sign-in refused" in (sign_in_problem(bad, "smtp") or "")
+        log = _log(server)
+        assert "LOGIN" in log and "AUTH" in log
+        for read in ("SELECT", "EXAMINE", "FETCH", "SEARCH", "MAIL FROM", "DATA"):
+            assert read not in log, f"doctor only signs in: no {read}"
+        assert not list(server.store.sent.glob("*.eml")), "nothing sent"
+    finally:
+        server.stop()
+    closed = SimpleNamespace(**{**vars(good), "imap_port": _port()})
+    assert "could not reach" in (sign_in_problem(closed, "imap") or "")

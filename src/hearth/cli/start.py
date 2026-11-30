@@ -107,18 +107,36 @@ def doctor() -> None:
         ),
     ]
     if s.real:
+        # Real mode signs in and straight back out (nothing read, nothing sent), so a
+        # password the provider refuses shows up here. Trial mode's test server runs only
+        # while Hearth does, so there doctor checks the settings alone.
+        from hearth.connectors.mail import sign_in_problem
+
+        imap_problem = sign_in_problem(s, "imap") if s.mail_ready and not s.trial else None
+        smtp_problem = sign_in_problem(s, "smtp") if s.smtp_ready and not s.trial else None
+        signed_in = "" if s.trial else ": signed in and out, nothing read"
         checks += [
             (
                 "Mailbox (read-only)",
-                s.mail_ready,
-                f"{s.imap_user} on {s.imap_host}/{s.imap_folder}"
+                s.mail_ready and imap_problem is None,
+                (
+                    f"{s.imap_user} on {s.imap_host}/{s.imap_folder}"
+                    + (f": {imap_problem}" if imap_problem else signed_in)
+                )
                 if s.mail_ready
                 else "set HEARTH_IMAP_USER and HEARTH_IMAP_PASSWORD (see REAL_LIFE.md)",
             ),
             (
                 "Email to you",
-                s.smtp_ready,
-                f"{s.household_email} via {s.smtp_host}:{s.smtp_port}"
+                s.smtp_ready and smtp_problem is None,
+                (
+                    f"{s.household_email} via {s.smtp_host}:{s.smtp_port}"
+                    + (
+                        f": {smtp_problem}"
+                        if smtp_problem
+                        else ("" if s.trial else ": signed in and out, nothing sent")
+                    )
+                )
                 if s.smtp_ready
                 else "set HEARTH_SMTP_PASSWORD (or HEARTH_IMAP_PASSWORD) and"
                 " HEARTH_HOUSEHOLD_EMAIL",

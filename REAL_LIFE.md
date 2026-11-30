@@ -42,7 +42,7 @@ Trial mode is real mode with the fictional household and a **local test mail ser
 
 2. **An app password for your mailbox.** Hearth signs in to your mailbox with an app password, not your normal password. For Gmail:
    - Turn on 2-Step Verification for your Google account if it is not on already.
-   - Go to <https://myaccount.google.com/apppasswords>, create a password named "Hearth" and copy the 16 characters.
+   - Go to <https://myaccount.google.com/apppasswords> **while signed in to the mailbox Hearth will read** (the address in `HEARTH_IMAP_USER`), create a password named "Hearth" and copy the 16 characters. An app password made on another Google account is refused with `Invalid credentials`. The spaces Google shows can stay.
    - Put it in `.env` yourself, as `HEARTH_IMAP_PASSWORD=...`, or type it into `hearth setup` (the input is hidden). It stays in `.env`, which is never committed. A running dashboard or `hearth watch` looks in `.env` every 30 seconds until the mailbox is set up, so no restart is needed.
 
    Other providers that support app passwords over IMAP and SMTP (Yahoo, Zoho, Fastmail, many work accounts) work the same way. Set `HEARTH_IMAP_HOST` and `HEARTH_SMTP_HOST` in `.env`. Providers that only allow OAuth sign-in (such as personal Outlook.com accounts) are not supported yet.
@@ -53,7 +53,9 @@ Trial mode is real mode with the fictional household and a **local test mail ser
    uv run hearth doctor
    ```
 
-   In real mode it also checks the mailbox and the sending settings.
+   In real mode it also signs in to your mailbox and to the sending server and straight back out, reading and sending nothing. A password your provider refuses shows up here as `sign-in refused`, and a network that blocks the mail ports as `could not reach`.
+
+4. **Try it with one email.** From your own address, forward one bill to the mailbox Hearth reads, keeping `Fwd:` at the start of the subject, then run `uv run hearth mail`. A forward from your own address is always read; everything else that isn't from a supplier or bill-like is counted and left unopened. You should see the bill read and checked, and get an email with a reminder and a calendar invite. `uv run hearth mail` again says `Checked 0 new email(s)`: Hearth reads only mail it hasn't seen.
 
 **Not Gmail?** Hearth trusts only the `Authentication-Results` header your own receiving server adds to each message (it decides whether an email really came from your supplier before any standing rule can act on it). For Gmail that server is `mx.google.com` and nothing needs setting. For another provider, open one of your emails' original headers, find the topmost `Authentication-Results:` line, and put the name right after the colon in `.env` as `HEARTH_MAIL_AUTHSERV_ID`. Without it, every email simply waits for you.
 
@@ -91,6 +93,12 @@ You do not have to let Hearth near your personal inbox at all.
 1. Create a new mailbox just for Hearth (for example a second Gmail account), turn on 2-step verification there and make an app password for it.
 2. In your personal mail, add a filter that forwards your suppliers' mail to it (or forward bills by hand when you want Hearth to deal with one).
 3. Run `hearth setup` with the new mailbox's address and app password.
+4. In `.env`, set `HEARTH_HOUSEHOLD_EMAIL` to **your own** address (setup puts the new mailbox's address there). The two addresses do different jobs:
+
+   | `.env` | Which address | What Hearth does with it |
+   |---|---|---|
+   | `HEARTH_IMAP_USER` | Hearth's mailbox | Reads it (read-only) and sends from it |
+   | `HEARTH_HOUSEHOLD_EMAIL` | Your own address | Emails you reminders and questions there; a `Fwd:` from it is always read |
 
 Hearth then only ever sees what you chose to send it. Mail forwarded from your own address with a subject starting `Fwd:` or `FW:` is always read, even if the supplier is not in your profile yet. A forwarded email is never acted on by a standing rule, because its sender is you, not the supplier: it always waits for you.
 
@@ -106,5 +114,6 @@ Free tiers (Groq, Gemini) may keep or use what they are sent under their own ter
 
 - Switching a plan in real mode means *asking* the supplier by email. Hearth reminds you a week before the renewal date to check they replied. It cannot log in to a supplier's website.
 - A scanned PDF with no text layer cannot be read; Hearth files it under "Needs you".
-- The mail code is tested with Python's standard IMAP and SMTP clients against Hearth's local test mail server (`tests/test_trial_mode.py`), not against Gmail itself. Your first `hearth mail` is its first run against your provider, so read the log.
+- The mail code is tested with Python's standard IMAP and SMTP clients against Hearth's local test mail server (`tests/test_trial_mode.py`), and was run live against Gmail on 30 Nov 2026. A separate Hearth mailbox was used, and a water bill was forwarded to it from the household's own address. `hearth mail` checked 40 new emails and opened only the forward; the other 39 were left unread and never sent to a model. It read the bill (INR 600, due 15 Dec), recorded it, set a reminder 3 days before, and emailed it to the household with a calendar invite. Its audit trail verified: chain, seal, database anchor and ending. That run's trace stays in `private/` because it holds a real household's mail. Other providers (Yahoo, Zoho, Fastmail) have not been tried yet, so read the log of your first `hearth mail` there.
+- On one network Gmail's sending server dropped the first connection; Hearth now tries a connection that times out once more (nothing has been sent at that point).
 - Bank holidays are not counted when working out working days.
